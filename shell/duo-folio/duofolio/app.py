@@ -397,6 +397,15 @@ def _build_class():
             if message.get("event") == "power_menu":
                 self.show_power_menu(message.get("output"))
                 return
+            if message.get("event") == "top_colour":
+                # The app open under a panel's bar: the bar takes its colour (null: home).
+                bar = self.bars.get(message.get("output"))
+                if bar is not None:
+                    rgb = message.get("rgb")
+                    bar.view.set_tint(
+                        tuple(rgb) if isinstance(rgb, list) and len(rgb) == 3 else None
+                    )
+                return
             if message.get("event") != "drawer":
                 return
             output, name, state = message.get("output"), message.get("name"), message.get("state")

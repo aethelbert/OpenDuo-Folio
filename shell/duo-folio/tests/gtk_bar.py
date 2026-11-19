@@ -77,6 +77,27 @@ left.set_status(
 check(
     left.mobile_button.get_visible() and left.operator.get_text() == "", "a locked SIM: icon only"
 )
+# An app open under the bar: the bar takes its colour (and readable text), and goes back after.
+# (Checked through the style GTK resolves: a fresh snapshot after a restyle is empty here.)
+left.set_tint((200, 40, 40))
+spin(200)
+fg = left.get_color()
+check(
+    (round(fg.red, 2), round(fg.green, 2)) == (1.0, 1.0),
+    "light text on the app's dark colour: %s" % fg.to_string(),
+)
+check(left.tint_foreground() == "#FFFFFF", "light text on a dark tint")
+check(
+    "rgb(200,40,40)" in left._tint_provider.to_string().replace(" ", ""),
+    "the bar's background is the app's",
+)
+left.set_tint((245, 245, 240))
+check(left.tint_foreground() == tokens.INK, "dark text on a light tint")
+left.set_tint(None)
+spin(200)
+fg = left.get_color()
+check(fg.red < 0.5, "home again: the panel's own text colour: %s" % fg.to_string())
+check(left._tint_provider.to_string().strip() == "", "home again: no tint")
 w1.close()
 
 # The right panel's bar: the pill for a window, five waiting apps (3 glyphs and +2).

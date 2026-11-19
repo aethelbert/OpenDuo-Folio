@@ -60,6 +60,51 @@ pub fn capture(
     Ok((size.w, size.h, pixels.to_vec()))
 }
 
+/// The colour most of a strip of RGBA `pixels` is (pure): colours bucketed to 4 bits a
+/// channel, the fullest bucket's average. A title or an icon in the strip does not move it;
+/// None for no pixels.
+pub fn dominant_colour(pixels: &[u8]) -> Option<[u8; 3]> {
+    let mut buckets: std::collections::HashMap<u16, (u32, [u32; 3])> = std::collections::HashMap::new();
+    for px in pixels.chunks_exact(4) {
+        let key = ((px[0] as u16 >> 4) << 8) | ((px[1] as u16 >> 4) << 4) | (px[2] as u16 >> 4);
+        let entry = buckets.entry(key).or_insert((0, [0; 3]));
+        entry.0 += 1;
+        for c in 0..3 {
+            entry.1[c] += px[c] as u32;
+        }
+    }
+    let (count, sum) = buckets.into_values().max_by_key(|(n, _)| *n)?;
+    Some([(sum[0] / count) as u8, (sum[1] / count) as u8, (sum[2] / count) as u8])
+}
+
+/// Render the scene off-screen and read back only `strip` (buffer px, the output upright):
+/// RGBA pixels. The status bar's tint samples the top of the app under it this way.
+pub fn capture_strip(
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    elements: &[Element],
+    strip: Rectangle<i32, BufferCoords>,
+) -> Result<Vec<u8>> {
+    let mode = output.current_mode().context("the output has no mode")?;
+    let size = output.current_transform().transform_size(mode.size);
+    let scale = output.current_scale().fractional_scale();
+    let buffer_size: Size<i32, BufferCoords> = (size.w, size.h).into();
+    let mut target: GlesRenderbuffer = renderer
+        .create_buffer(Fourcc::Abgr8888, buffer_size)
+        .context("failed to create an off-screen buffer")?;
+    let mut framebuffer = renderer.bind(&mut target).context("failed to bind the off-screen buffer")?;
+    let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+    damage
+        .render_output(renderer, &mut framebuffer, 0, elements, crate::backend::BACKGROUND)
+        .map_err(|err| anyhow::anyhow!("failed to render the scene: {err}"))?;
+    let mapping = renderer
+        .copy_framebuffer(&framebuffer, strip, Fourcc::Abgr8888)
+        .map_err(|err| anyhow::anyhow!("failed to read the strip: {err}"))?;
+    let pixels =
+        renderer.map_texture(&mapping).map_err(|err| anyhow::anyhow!("failed to map the strip: {err}"))?;
+    Ok(pixels.to_vec())
+}
+
 /// Write RGBA pixels out as a PNG (fast compression: the picture is for
 /// looking at, not for keeping). Runs in any thread.
 pub fn write_png(path: &Path, width: i32, height: i32, pixels: &[u8]) -> Result<()> {
@@ -71,4 +116,25 @@ pub fn write_png(path: &Path, width: i32, height: i32, pixels: &[u8]) -> Result<
     let mut writer = encoder.write_header().context("failed to write the header")?;
     writer.write_image_data(pixels).context("failed to write the image")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dominant_colour_ignores_a_little_text() {
+        // 90 px of a header's dark blue, 10 px of white text
+        let mut px = Vec::new();
+        for i in 0..100 {
+            let (r, g, b) = if i % 10 == 0 { (255, 255, 255) } else { (15, 21, 38) };
+            px.extend_from_slice(&[r, g, b, 255]);
+        }
+        assert_eq!(dominant_colour(&px), Some([15, 21, 38]));
+        assert_eq!(dominant_colour(&[]), None);
+        // a light header: its own colour, averaged within the bucket
+        let light: Vec<u8> = (0..50).flat_map(|i| [240 + (i % 3) as u8, 238, 230, 255]).collect();
+        let c = dominant_colour(&light).unwrap();
+        assert!((239..=242).contains(&c[0]) && c[1] == 238 && c[2] == 230);
+    }
 }

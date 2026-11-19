@@ -40,6 +40,7 @@ pub mod snap;
 pub mod split;
 pub mod spring;
 pub mod stitch;
+pub mod tint;
 pub mod trust;
 
 mod backend;
@@ -528,6 +529,8 @@ pub fn run(options: cli::Options) -> Result<()> {
     state.xwl_init(config.xwayland);
     info!(socket = ?socket_name, control = ?control_socket, admin = ?admin_socket, "duo-wc is up");
 
+    // The status bar's tint (Folio): the top of the app under it (crate::tint).
+    tint::start(&mut state);
     // The first frame on every panel: the background, before any client. The
     // idle timer starts counting now.
     state.queue_redraw_all();

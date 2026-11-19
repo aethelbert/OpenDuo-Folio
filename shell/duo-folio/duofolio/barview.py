@@ -117,6 +117,49 @@ class BarView(Gtk.Box):
 
     # -- content ------------------------------------------------------------------
 
+    # -- the colour of the app under it -------------------------------------------
+
+    def _tint_css(self) -> Gtk.CssProvider:
+        """This bar's own stylesheet (above Folio's), by its widget name."""
+        if getattr(self, "_tint_provider", None) is None:
+            self._tint_provider = Gtk.CssProvider()
+            self.set_name("folio-bar-%x" % id(self))
+            display = self.get_display()
+            Gtk.StyleContext.add_provider_for_display(
+                display, self._tint_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER
+            )
+            self.tint = None
+        return self._tint_provider
+
+    def tint_foreground(self) -> str | None:
+        """The text colour on the tint: dark on a light app, light on a dark one."""
+        if getattr(self, "tint", None) is None:
+            return None
+        r, g, b = self.tint
+        light = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55
+        return tokens.INK if light else "#FFFFFF"
+
+    def set_tint(self, rgb) -> None:
+        """An app is open under the bar: take its colour (duo-wc samples the app's top, the
+        top_colour event); None: no app there, the panel's own colours again."""
+        provider = self._tint_css()
+        self.tint = tuple(rgb) if rgb is not None else None
+        if self.tint is None:
+            provider.load_from_data(b"")
+            return
+        fg = self.tint_foreground()
+        css = (
+            "#%(n)s { background-color: rgb(%(r)d, %(g)d, %(b)d); color: %(fg)s; }\n"
+            "#%(n)s label, #%(n)s image { color: %(fg)s; }\n"
+        ) % {
+            "n": self.get_name(),
+            "r": self.tint[0],
+            "g": self.tint[1],
+            "b": self.tint[2],
+            "fg": fg,
+        }
+        provider.load_from_data(css.encode())
+
     def set_paper(self, paper: bool) -> None:
         """The Journal's panel (paper) or Today's (night): the bar takes its panel's colours."""
         self.left = paper
