@@ -404,8 +404,13 @@ pub enum Request {
         output: String,
         /// `apps` or `shade`.
         name: String,
-        /// Open (true) or closed (false).
-        open: bool,
+        /// Open (true) or closed (false); absent: as it is.
+        #[serde(default)]
+        open: Option<bool>,
+        /// Whether its content is at the closing end (the app list at its
+        /// top): only then a drag inside closes it; absent: as it is.
+        #[serde(default)]
+        closable: Option<bool>,
     },
     /// Ask a window to close (what the overview's X does).
     CloseWindow {
@@ -1517,7 +1522,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             tracing::info!(atomic_wake = state.atomic_wake, "atomic wake");
             Ok(serde_json::json!({ "atomic_wake": state.atomic_wake }))
         }
-        Request::SetDrawer { output, name, open } => {
+        Request::SetDrawer { output, name, open, closable } => {
             let Some(ns) = crate::drawer::namespace(&name) else {
                 anyhow::bail!("set_drawer: name is apps or shade, not {name}");
             };
@@ -1526,17 +1531,24 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             }
             let now = std::time::Instant::now();
             crate::drawer::with(|d| {
-                if d.get(&output, ns).is_none() {
-                    d.begin(&output, ns, now);
+                if let Some(closable) = closable {
+                    d.set_closable(&output, ns, closable);
                 }
-                if let Some(drawer) = d.get_mut(&output, ns) {
-                    drawer.set_open(open, now);
+                if let Some(open) = open {
+                    if d.get(&output, ns).is_none() {
+                        d.begin(&output, ns, now);
+                    }
+                    if let Some(drawer) = d.get_mut(&output, ns) {
+                        drawer.set_open(open, now);
+                    }
                 }
             });
-            let word = if open { "open" } else { "closed" };
-            crate::ipc::broadcast(state, &crate::drawer::event(&output, ns, word));
-            state.queue_redraw_all();
-            Ok(serde_json::json!({ "drawer": name, "output": output, "open": open }))
+            if let Some(open) = open {
+                let word = if open { "open" } else { "closed" };
+                crate::ipc::broadcast(state, &crate::drawer::event(&output, ns, word));
+                state.queue_redraw_all();
+            }
+            Ok(serde_json::json!({ "drawer": name, "output": output, "open": open, "closable": closable }))
         }
         Request::Overview { action } => {
             match action.as_deref().unwrap_or("toggle") {
@@ -1947,6 +1959,7 @@ mod tests {
             r#"{"request":"set_touch_wake","touch_wake":"on"}"#,
             r#"{"request":"overview"}"#,
             r#"{"request":"set_drawer","output":"DSI-1","name":"apps","open":false}"#,
+            r#"{"request":"set_drawer","output":"DSI-1","name":"apps","closable":true}"#,
             r#"{"request":"home"}"#,
             r#"{"request":"set_hinge_gap","gap":"off"}"#,
             r#"{"request":"set_ring","ring":"loud"}"#,

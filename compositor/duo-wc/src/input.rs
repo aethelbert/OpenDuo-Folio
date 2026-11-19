@@ -367,6 +367,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.pending_focus.clear();
             state.osk_keys.clear();
             state.held_touches.clear();
+            crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
             for touch in swipes {
                 if let Some(timer) = touch.timer {
@@ -500,6 +501,29 @@ pub(crate) fn touch_down(
             return;
         }
     }
+    // Inside an open drawer whose content is at its closing end: held until it
+    // is clear whether it pushes the drawer closed (crate::drawer::inside).
+    let now = std::time::Instant::now();
+    let inside = crate::drawer::with(|d| d.interactive_on(&output, now).filter(|ns| d.closable(&output, ns)));
+    if let (Some(ns), Some(area)) = (inside, output_area(state, &output)) {
+        let partners = drawer_partners(state, &output, ns, true);
+        state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
+        crate::drawer::with(|d| {
+            d.inside.insert(
+                slot_id,
+                crate::drawer::InsideTouch {
+                    output: output.clone(),
+                    namespace: ns,
+                    start: (location.x, location.y),
+                    start_time: time,
+                    panel_h: area.h,
+                    dragging: false,
+                    partners,
+                },
+            )
+        });
+        return;
+    }
     begin_touch(state, slot_id, &output, location, time);
 }
 
@@ -569,20 +593,18 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 if let (Some(ns), false) = (touch.drawer, touch.done) {
                     let share = touch.swipe.travel() / touch.panel_h.max(1.0);
                     let shown = if touch.drawer_closing { 1.0 - share } else { share };
-                    pulled = Some((touch.output.clone(), ns, shown));
+                    let panels: Vec<String> = std::iter::once(touch.output.clone())
+                        .chain(touch.drawer_partners.iter().cloned())
+                        .collect();
+                    pulled = Some((panels, ns, shown));
                 }
                 moved && touch.swipe.edge == crate::gesture::Edge::Bottom
             }
             None => false,
         };
-        if let Some((output, ns, shown)) = pulled {
-            // The drawer follows the finger, this very frame.
-            let now = std::time::Instant::now();
-            crate::drawer::with(|d| {
-                if let Some(drawer) = d.get_mut(&output, ns) {
-                    drawer.drag(shown, now);
-                }
-            });
+        if let Some((panels, ns, shown)) = pulled {
+            // The drawer follows the finger, this very frame (and its partners with it).
+            drag_drawers(&panels, ns, shown);
             state.queue_redraw_all();
         }
         if restart {
@@ -590,6 +612,50 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         }
         update_back_arrow(state, slot_id);
         return;
+    }
+    if let Some(touch) = crate::drawer::with(|d| d.inside.get(&slot_id).cloned()) {
+        let Some(location) = touch_location(state, &touch.output, |w| fx * w as f64, |h| fy * h as f64)
+        else {
+            return;
+        };
+        state.note_activity();
+        let panels: Vec<String> =
+            std::iter::once(touch.output.clone()).chain(touch.partners.iter().cloned()).collect();
+        let along = (location.y - touch.start.1) * crate::drawer::closing_sign(touch.namespace);
+        if touch.dragging {
+            drag_drawers(&panels, touch.namespace, 1.0 - along.max(0.0) / touch.panel_h.max(1.0));
+            state.queue_redraw_all();
+            return;
+        }
+        match crate::drawer::inside(touch.namespace, touch.start, (location.x, location.y)) {
+            crate::drawer::Inside::Holding => return,
+            crate::drawer::Inside::Close(_) => {
+                // The finger pushes the drawer closed: it takes it where it is.
+                let now = std::time::Instant::now();
+                crate::drawer::with(|d| {
+                    if let Some(t) = d.inside.get_mut(&slot_id) {
+                        t.dragging = true;
+                    }
+                    for output in &panels {
+                        if let Some(drawer) = d.get_mut(output, touch.namespace) {
+                            drawer.grab(now);
+                        }
+                    }
+                });
+                drag_drawers(&panels, touch.namespace, 1.0 - along / touch.panel_h.max(1.0));
+                state.queue_redraw_all();
+                return;
+            }
+            crate::drawer::Inside::Release => {
+                // A scroll or a slide: the shell's after all, from where it went down.
+                crate::drawer::with(|d| d.inside.remove(&slot_id));
+                let start = Point::from(touch.start);
+                if begin_touch(state, slot_id, &touch.output, start, touch.start_time) {
+                    return;
+                }
+                // ... and on to the motion below.
+            }
+        }
     }
     if let Some(held) = state.held_touches.get(&slot_id).cloned() {
         let Some(location) = touch_location(state, &held.output, |w| fx * w as f64, |h| fy * h as f64) else {
@@ -619,13 +685,25 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // An open drawer of the other edge (the shade, when the
                 // swipe comes up from the bottom) is pushed back instead.
                 let now = std::time::Instant::now();
-                let open_other = crate::drawer::with(|d| d.open_on(&held.output, now))
+                let open_now = crate::drawer::with(|d| d.open_on(&held.output, now));
+                // A pull from the edge of a drawer that is open already: the
+                // shell hears "again" (the shade's second pull: every setting).
+                let again = open_now.filter(|ns| crate::drawer::for_edge(edge) == Some(*ns));
+                if let Some(ns) = again {
+                    crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "again"));
+                }
+                let open_other = open_now
+                    .filter(|_| again.is_none())
                     .filter(|ns| crate::drawer::for_edge(edge).is_some_and(|mine| mine != *ns));
                 let drawer_closing = open_other.is_some() && panel_h > 0.0;
                 let drawer = open_other.filter(|_| drawer_closing).or_else(|| {
                     crate::drawer::for_edge(edge)
+                        .filter(|_| again.is_none())
                         .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
                 });
+                let drawer_partners = drawer
+                    .map(|ns| drawer_partners(state, &held.output, ns, drawer_closing))
+                    .unwrap_or_default();
                 state.swipes.insert(
                     slot_id,
                     SwipeTouch {
@@ -635,29 +713,37 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         gen: 0,
                         // A swipe down from the top is decided now:
                         // the quick menu comes at once (a drawer follows instead).
-                        done: edge == crate::gesture::Edge::Top && drawer.is_none(),
+                        done: (edge == crate::gesture::Edge::Top && drawer.is_none()) || again.is_some(),
                         timer: None,
                         furthest: swipe.travel(),
                         drawer,
                         drawer_closing,
+                        drawer_partners: drawer_partners.clone(),
                     },
                 );
                 if let Some(ns) = drawer {
+                    let share = swipe.travel() / panel_h;
+                    let shown = if drawer_closing { 1.0 - share } else { share };
+                    let panels: Vec<String> =
+                        std::iter::once(held.output.clone()).chain(drawer_partners.iter().cloned()).collect();
                     crate::drawer::with(|d| {
-                        if drawer_closing {
-                            if let Some(open) = d.get_mut(&held.output, ns) {
-                                open.grab(now);
-                                open.drag(1.0 - swipe.travel() / panel_h, now);
+                        for output in &panels {
+                            if drawer_closing {
+                                if let Some(open) = d.get_mut(output, ns) {
+                                    open.grab(now);
+                                }
+                            } else {
+                                d.begin(output, ns, now);
                             }
-                        } else {
-                            d.begin(&held.output, ns, now);
-                            if let Some(drawer) = d.get_mut(&held.output, ns) {
-                                drawer.drag(swipe.travel() / panel_h, now);
+                            if let Some(drawer) = d.get_mut(output, ns) {
+                                drawer.drag(shown, now);
                             }
                         }
                     });
                     if !drawer_closing {
-                        crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "opening"));
+                        for output in &panels {
+                            crate::ipc::broadcast(state, &crate::drawer::event(output, ns, "opening"));
+                        }
                     }
                     state.queue_redraw_all();
                 }
@@ -772,17 +858,32 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
             }
         } else if let (Some(ns), false) = (touch.drawer, touch.done) {
             // Let go: the drawer settles open or closed on its spring.
-            let now = std::time::Instant::now();
-            let open =
-                crate::drawer::with(|d| d.get_mut(&touch.output, ns).map(|drawer| drawer.release(now)));
-            let word = if open == Some(true) { "open" } else { "closed" };
-            info!(output = touch.output, drawer = ns, state = word, "drawer let go");
-            crate::ipc::broadcast(state, &crate::drawer::event(&touch.output, ns, word));
-            state.queue_redraw_all();
+            let panels: Vec<String> =
+                std::iter::once(touch.output.clone()).chain(touch.drawer_partners.iter().cloned()).collect();
+            release_drawers(state, &panels, ns);
         } else if !touch.done {
             swipe_finished(state, &touch, touch.swipe.lifted(touch.panel_h));
         }
         return;
+    }
+    if let Some(touch) = crate::drawer::with(|d| d.inside.remove(&slot_id)) {
+        if touch.dragging {
+            state.touch_slots.remove(&slot_id);
+            let panels: Vec<String> =
+                std::iter::once(touch.output.clone()).chain(touch.partners.iter().cloned()).collect();
+            release_drawers(state, &panels, touch.namespace);
+            return;
+        }
+        // Lifted before anything was decided: a tap, delivered now.
+        let start = Point::from(touch.start);
+        if begin_touch(state, slot_id, &touch.output, start, touch.start_time) {
+            if !state.overview_touch_up(slot_id, time) {
+                state.divider_touch_up(slot_id);
+            }
+            state.touch_slots.remove(&slot_id);
+            return;
+        }
+        // ... and on: the up below lifts it.
     }
     if let Some(held) = state.held_touches.remove(&slot_id) {
         // Lifted before anything was decided: a tap at the edge.
@@ -936,6 +1037,47 @@ const SHADE_NAMESPACES: &[&str] = &["duo-quick"];
 /// a question). The home screen's edit mode ends on a back on a panel with
 /// no window (`to: none`).
 const BACK_CLOSES: &[&str] = &["duo-quick", "duo-launcher", "duo-confirm", "duo-sim-pin"];
+
+/// The other panels whose drawer of `namespace` moves with one on `output`:
+/// the shade comes down over every lit panel that has one (closing: the
+/// ones where it shows).
+fn drawer_partners(state: &DuoWc, output: &str, namespace: &'static str, closing: bool) -> Vec<String> {
+    if namespace != crate::drawer::SHADE {
+        return Vec::new();
+    }
+    let now = std::time::Instant::now();
+    let names: Vec<String> = state.outputs.iter().map(|o| o.name()).collect();
+    names
+        .into_iter()
+        .filter(|o| o != output && state.is_lit(o) && state.layer_shown(o, &[namespace]))
+        .filter(|o| !closing || crate::drawer::with(|d| d.get(o, namespace).is_some_and(|x| x.visible(now))))
+        .collect()
+}
+
+/// The finger is at `shown` for these panels' drawer.
+fn drag_drawers(panels: &[String], namespace: &'static str, shown: f64) {
+    let now = std::time::Instant::now();
+    crate::drawer::with(|d| {
+        for output in panels {
+            if let Some(drawer) = d.get_mut(output, namespace) {
+                drawer.drag(shown, now);
+            }
+        }
+    });
+}
+
+/// Let go of these panels' drawer: each settles open or closed on its spring
+/// (the same finger: the same decision), and the shell hears it.
+fn release_drawers(state: &mut DuoWc, panels: &[String], namespace: &'static str) {
+    let now = std::time::Instant::now();
+    for output in panels {
+        let open = crate::drawer::with(|d| d.get_mut(output, namespace).map(|drawer| drawer.release(now)));
+        let word = if open == Some(true) { "open" } else { "closed" };
+        info!(output, drawer = namespace, state = word, "drawer let go");
+        crate::ipc::broadcast(state, &crate::drawer::event(output, namespace, word));
+    }
+    state.queue_redraw_all();
+}
 
 /// Close a drawer (crate::drawer) on its spring and tell the shell.
 pub(crate) fn close_drawer(state: &mut DuoWc, output: &str, namespace: &'static str) {

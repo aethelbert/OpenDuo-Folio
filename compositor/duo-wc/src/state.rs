@@ -343,6 +343,8 @@ pub struct SwipeTouch {
     pub drawer: Option<&'static str>,
     /// It pushes an open drawer back (from the opposite edge) instead.
     pub drawer_closing: bool,
+    /// The other panels whose drawer moves with it (the shade over both lit panels).
+    pub drawer_partners: Vec<String>,
 }
 
 /// The data of a window, which every mapped window has.

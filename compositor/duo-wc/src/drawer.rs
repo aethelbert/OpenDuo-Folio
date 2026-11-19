@@ -165,10 +165,72 @@ impl Drawer {
     }
 }
 
+/// How far a touch inside an open drawer moves before it is decided.
+pub const INSIDE_DECIDE: f64 = 14.0;
+
+/// What a touch that went down inside an open drawer is, so far.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Inside {
+    /// Not decided yet (held back from the shell).
+    Holding,
+    /// It pushes the drawer closed: this far along the closing direction.
+    Close(f64),
+    /// Anything else (a scroll, a tap that slid): the shell's after all.
+    Release,
+}
+
+/// The closing direction of a drawer on screen: +1 down (the app menu goes
+/// back down), -1 up (the shade goes back up).
+pub fn closing_sign(namespace: &str) -> f64 {
+    if namespace == SHADE {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// Classify a touch inside an open drawer that went down at `start` and is
+/// now at `at` (logical px, y down). Pure.
+pub fn inside(namespace: &str, start: (f64, f64), at: (f64, f64)) -> Inside {
+    let along = (at.1 - start.1) * closing_sign(namespace);
+    let across = (at.0 - start.0).abs();
+    if along >= INSIDE_DECIDE && along > 1.5 * across {
+        Inside::Close(along)
+    } else if along.abs().max(across) >= INSIDE_DECIDE {
+        Inside::Release
+    } else {
+        Inside::Holding
+    }
+}
+
 /// Every drawer, by (panel, namespace).
 #[derive(Debug, Default)]
 pub struct Drawers {
     map: HashMap<(String, &'static str), Drawer>,
+    /// Whether the shell's content is at its closing end (the app list at its
+    /// top): only then a drag inside closes the drawer. Unset: yes.
+    closable: HashMap<(String, &'static str), bool>,
+    /// Touches that went down inside an open drawer, by touch slot.
+    pub inside: HashMap<u32, InsideTouch>,
+}
+
+/// A touch inside an open drawer, held until it is decided ([`inside`]).
+#[derive(Debug, Clone)]
+pub struct InsideTouch {
+    /// The panel.
+    pub output: String,
+    /// The drawer.
+    pub namespace: &'static str,
+    /// Where it went down (global logical px).
+    pub start: (f64, f64),
+    /// When it went down (the input event's time).
+    pub start_time: u32,
+    /// The panel's height (logical px).
+    pub panel_h: f64,
+    /// It became a close drag.
+    pub dragging: bool,
+    /// The other panels whose drawer moves with this one (a linked shade).
+    pub partners: Vec<String>,
 }
 
 impl Drawers {
@@ -197,9 +259,29 @@ impl Drawers {
         self.map.iter().find(|((o, _), d)| o == output && d.visible(now) && d.opening()).map(|((_, n), _)| *n)
     }
 
+    /// The shell says whether its content is at the closing end.
+    pub fn set_closable(&mut self, output: &str, namespace: &'static str, closable: bool) {
+        self.closable.insert((output.to_owned(), namespace), closable);
+    }
+
+    /// Whether a drag inside may close the drawer now.
+    pub fn closable(&self, output: &str, namespace: &str) -> bool {
+        self.closable
+            .iter()
+            .find(|((o, n), _)| o == output && *n == namespace)
+            .map(|(_, c)| *c)
+            .unwrap_or(true)
+    }
+
+    /// The drawer open and settled on `output` (it covers the panel).
+    pub fn interactive_on(&self, output: &str, now: Instant) -> Option<&'static str> {
+        self.map.iter().find(|((o, _), d)| o == output && d.interactive(now)).map(|((_, n), _)| *n)
+    }
+
     /// A panel went away: its drawers too.
     pub fn forget(&mut self, output: &str) {
         self.map.retain(|(o, _), _| o != output);
+        self.closable.retain(|(o, _), _| o != output);
     }
 }
 
@@ -377,6 +459,17 @@ mod tests {
         let t1 = open + Duration::from_millis(120);
         assert!(!d.release(t1));
         assert!(!d.visible(t1 + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_touch_inside_closes_only_when_it_goes_the_closing_way() {
+        // the app menu closes downwards, the shade upwards
+        assert_eq!(inside(APPS, (100.0, 300.0), (102.0, 305.0)), Inside::Holding);
+        assert_eq!(inside(APPS, (100.0, 300.0), (104.0, 330.0)), Inside::Close(30.0));
+        assert_eq!(inside(APPS, (100.0, 300.0), (100.0, 280.0)), Inside::Release); // a scroll
+        assert_eq!(inside(APPS, (100.0, 300.0), (130.0, 316.0)), Inside::Release); // sideways
+        assert_eq!(inside(SHADE, (100.0, 300.0), (100.0, 270.0)), Inside::Close(30.0));
+        assert_eq!(inside(SHADE, (100.0, 300.0), (100.0, 330.0)), Inside::Release);
     }
 
     #[test]
