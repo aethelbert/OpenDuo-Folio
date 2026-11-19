@@ -296,10 +296,11 @@ def _build_class():
             return FolioHome(self, monitor, child, drawers=name in (self.left, self.right))
 
         def dock_wanted(self, st, name):
-            # No permanent dock on the home: the Journal owns the bottom. A short swipe up
-            # still peeks the dock, and the overview and desks keep theirs.
+            # No classic dock in Folio: not on the home (the Journal owns the bottom), not in the
+            # overview (Folio's columns), not on a swipe (a swipe up carries the app). A desk (a
+            # display plugged in) keeps its taskbar.
             want = super().dock_wanted(st, name)
-            return None if want == "home" else want
+            return want if want == "taskbar" else None
 
         # -- keeping the views current ------------------------------------------------
 
