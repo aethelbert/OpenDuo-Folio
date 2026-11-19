@@ -326,8 +326,9 @@ class Window(Adw.ApplicationWindow):
         self.set_content(self.toasts)
         penscroll.install(self)  # the pen scrolls the pages like a finger (GTK: touch only)
 
-        side = Adw.ToolbarView()
+        side = self.side = Adw.ToolbarView()
         side.add_top_bar(Adw.HeaderBar())
+        self._hinge_size = None
         self.list = Gtk.ListBox()
         self.list.add_css_class("navigation-sidebar")
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -357,6 +358,32 @@ class Window(Adw.ApplicationWindow):
         bp.add_setter(self.split, "collapsed", True)
         self.add_breakpoint(bp)
         self.connect("close-request", self._closing)
+
+    def do_size_allocate(self, width, height, baseline):
+        Adw.ApplicationWindow.do_size_allocate(self, width, height, baseline)
+        if (width, height) != self._hinge_size:
+            self._hinge_size = (width, height)
+            GLib.idle_add(self._fit_hinge, width, height)
+
+    def _fit_hinge(self, width, height):
+        """Spread over both panels side by side, the sidebar ends at the hinge and the page
+        starts after the gap (hingelayout.py); otherwise Settings' own split."""
+        from . import hingelayout, system
+
+        try:
+            from duoshell import hinge
+        except ImportError:
+            return False
+        split = hinge.split(width, height, hinge.panels_from(system.wc_request("get_outputs")))
+        low, high, margin = hingelayout.sidebar_for(split)
+        self.split.set_min_sidebar_width(low)
+        self.split.set_max_sidebar_width(high)
+        if split.spanned:
+            self.split.set_sidebar_width_fraction(1.0)  # held to exactly the panel by min = max
+        else:
+            self.split.set_sidebar_width_fraction(0.25)
+        self.side.set_margin_end(margin)
+        return False
 
     def open(self, page):
         if self.current is not None and self.current is not page:
