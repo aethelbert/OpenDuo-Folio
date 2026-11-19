@@ -36,11 +36,15 @@ Two windows open: **duo-wc simulator** (the two panels) and **Duo
 simulator controls**. Closing the simulator window, Ctrl+C in the terminal,
 or Ctrl+Alt+Backspace in the simulator ends it all.
 
-- **Mouse:** the left button is a finger. Tap, drag, swipe from the edges
+- **Mouse:** the left button is a finger: tap, drag, swipe from the edges
   (up from the bottom, in from the sides, down from the top). A drag that
   crosses the hinge lifts on one panel and touches down on the other, as on
-  the phone; duo-wc stitches the two into one drag.
+  the phone, for duo-wc to stitch into one drag. Only the left button: the
+  right and middle buttons and the wheel do nothing, and there is no mode
+  yet in which the mouse is a pointer instead of a finger.
 - **Keyboard:** types into the focused window, as a plugged keyboard does.
+  **F12** is the phone's power key (held for a second: a long press). Keys
+  held when the window loses focus are released.
 - **Controls:** the posture (book, flat, tent, folded back, peek, closed,
   sent the way duo-posed sends them, with the pose its posture table
   gives), each panel's rotation, the power key (press, hold) and the hinge
@@ -57,6 +61,17 @@ foot &                     # or gnome-text-editor, kate, ...
 python3 compositor/duo-wc/dist/duoctl get_state
 ```
 
+## What has been tried
+
+On CachyOS with KDE Plasma (Wayland), November 2026: both panels with the
+shell (status bars, home screen, dock, app grid opened by tapping its
+button), an app placed on a panel and spanned across the hinge, a panel
+switched off, the power key from the control panel (short: screen off and
+on; long: ignored, as on the phone), the tent posture (one panel lit), a
+second launch refused, a launch after a killed one. **Not tried yet:** the
+edge swipes, a drag across the hinge, releasing the button outside the
+window, rotation, F12. None of it has been tried on a phone.
+
 ## What is simulated, what is not
 
 | | In the simulator |
@@ -64,13 +79,14 @@ python3 compositor/duo-wc/dist/duoctl get_state
 | Panels, hinge gap, poses, spanning | duo-wc's own (two outputs DSI-1 / DSI-2, 1344x1892, scale 2.5) |
 | Touch | the mouse, one finger; no multi-touch |
 | Postures, rotation | the control panel, through duo-wc's control socket |
-| Power key | the control panel (`duoctl sim_power_key short\|long`) |
+| Power key | the control panel, F12, or `duoctl sim_power_key short\|long` |
 | Panel power | a dark panel is drawn black |
 | Pen | none |
 | Sensors, automatic brightness, proximity | none |
 | Calls, SMS, mobile data, eSIM, GPS | none (the shell shows them as absent) |
 | WiFi, Bluetooth, battery | the host computer's, as the shell reads them |
 | Android apps (Waydroid) | none |
+| Rotation animation, laptop mode's keyboard panel, screenshots and screen capture | none |
 | GPU buffers (linux-dmabuf) | none: clients draw in shared memory; GTK uses its software renderer (`GSK_RENDERER=cairo`) |
 
 ## Where things go
@@ -82,8 +98,9 @@ python3 compositor/duo-wc/dist/duoctl get_state
   Wayland and control sockets, `session.env`), removed at the end.
 - **D-Bus:** a private session bus (`dbus-run-session`): the shell's
   notification daemon and keyboard never take the desktop's names.
-- One simulator at a time (`~/.local/share/duo-sim/duo-sim.lock`); a run
-  left over from a killed launcher is cleared by the next one.
+- One simulator at a time per login, whatever the profile
+  (`/run/user/UID/duo-sim.lock`); a run left over from a killed launcher is
+  cleared by the next one.
 
 ## Files
 

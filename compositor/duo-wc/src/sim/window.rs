@@ -12,17 +12,23 @@ use smithay::utils::Transform;
 use std::sync::atomic::Ordering;
 use tracing::info;
 
+use smithay::backend::input::KeyState;
 use smithay::backend::input::{
     AbsolutePositionEvent as _, ButtonState, Event, InputEvent, KeyboardKeyEvent as _,
     PointerButtonEvent as _,
 };
 use smithay::backend::winit::WinitInput;
+use smithay::input::keyboard::Keycode;
 
 use super::layout::{WindowLayout, PANEL};
 use super::touchmap::TouchOp;
 
 /// The left mouse button (evdev BTN_LEFT).
 const BTN_LEFT: u32 = 0x110;
+/// evdev KEY_F12 and KEY_POWER, and the xkb keycodes' offset from evdev's.
+const KEY_F12: u32 = 88;
+const KEY_POWER: u32 = 116;
+const XKB_OFFSET: u32 = 8;
 use super::Sim;
 use crate::state::DuoWc;
 
@@ -107,8 +113,16 @@ fn on_event(state: &mut DuoWc, event: WinitEvent) {
         WinitEvent::Redraw => super::draw::frame(state),
         WinitEvent::Focus(true) => {}
         WinitEvent::Focus(false) => {
+            // The desktop sends no releases for keys held while the window
+            // loses focus (Alt+Tab): release them here, or they stay held in
+            // duo-wc's seat (and repeat in the client).
+            let time = state.sim.as_ref().map_or(0, |sim| sim.last_time);
+            let held = state.seat.get_keyboard().map(|k| k.pressed_keys()).unwrap_or_default();
+            for key in keys_to_release(held) {
+                crate::input::key_input(state, key, KeyState::Released, time);
+            }
             let ops = state.sim.as_mut().map(|sim| sim.touch.leave()).unwrap_or_default();
-            deliver(state, ops, 0);
+            deliver(state, ops, time);
         }
         WinitEvent::Input(event) => input(state, event),
     }
@@ -125,6 +139,7 @@ fn input(state: &mut DuoWc, event: InputEvent<WinitInput>) {
             let size = sim.backend.window_size();
             let pos = (event.x_transformed(size.w), event.y_transformed(size.h));
             sim.cursor = Some(pos);
+            sim.last_time = Event::time_msec(&event);
             let hit = sim.layout.hit(pos);
             let ops = sim.touch.motion(hit);
             deliver(state, ops, Event::time_msec(&event));
@@ -144,10 +159,30 @@ fn input(state: &mut DuoWc, event: InputEvent<WinitInput>) {
         }
         InputEvent::Keyboard { event } => {
             let time = Event::time_msec(&event);
-            crate::input::key_input(state, event.key_code(), event.state(), time);
+            if let Some(sim) = state.sim.as_mut() {
+                sim.last_time = time;
+            }
+            crate::input::key_input(state, sim_key(event.key_code()), event.state(), time);
         }
         _ => {}
     }
+}
+
+/// The simulator's keys: F12 is the phone's power key (held for a second, a
+/// long press), everything else as it is.
+fn sim_key(key: Keycode) -> Keycode {
+    if key.raw() == KEY_F12 + XKB_OFFSET {
+        Keycode::new(KEY_POWER + XKB_OFFSET)
+    } else {
+        key
+    }
+}
+
+/// The keys still held when the window loses focus, in a fixed order.
+fn keys_to_release(held: std::collections::HashSet<Keycode>) -> Vec<Keycode> {
+    let mut keys: Vec<Keycode> = held.into_iter().collect();
+    keys.sort_by_key(|k| k.raw());
+    keys
 }
 
 /// Hand the finger's events to duo-wc's touch path.
@@ -166,4 +201,22 @@ fn deliver(state: &mut DuoWc, ops: Vec<TouchOp>, time: u32) {
         }
     }
     crate::input::touch_frame(state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f12_is_the_power_key() {
+        // xkb codes: evdev + 8. F12 = 88, KEY_POWER = 116.
+        assert_eq!(sim_key(Keycode::new(88 + 8)), Keycode::new(116 + 8));
+        assert_eq!(sim_key(Keycode::new(30 + 8)), Keycode::new(30 + 8), "A stays A");
+    }
+
+    #[test]
+    fn focus_loss_releases_every_held_key() {
+        let held = [Keycode::new(64), Keycode::new(37), Keycode::new(38)].into_iter().collect();
+        assert_eq!(keys_to_release(held), vec![Keycode::new(37), Keycode::new(38), Keycode::new(64)]);
+    }
 }

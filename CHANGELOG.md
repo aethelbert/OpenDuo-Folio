@@ -14,8 +14,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window
   on a Linux desktop, both panels and the hinge, the mouse as a finger, a
   control panel for postures, rotation, the power key and the hinge gap.
-  duo-wc's `windowed` cargo feature, off by default; tried on CachyOS with KDE
-  Plasma (Wayland), not tested on a phone.
+  duo-wc's `windowed` cargo feature, off by default. Tried on CachyOS with KDE
+  Plasma (Wayland): the shell on both panels, taps, spanning, panel power, the
+  power key, the tent posture; edge swipes, hinge drags and rotation not yet
+  (scripts/sim/README.md). Not tested on a phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

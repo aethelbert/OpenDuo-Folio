@@ -59,21 +59,25 @@ case $WAYLAND_DISPLAY in
 *) host_wayland=${XDG_RUNTIME_DIR:?}/$WAYLAND_DISPLAY ;;
 esac
 
-# The document portal (started on the private bus) mounts its FUSE file
-# system in the runtime directory; it has to go before the directory can.
+# The document portal and gvfs (started on the private bus) mount FUSE file
+# systems in the runtime directory; they have to go before the directory can.
 unmount_portal() {
-    if mountpoint -q "$1/doc" 2>/dev/null; then
-        fusermount3 -uz "$1/doc" 2>/dev/null || fusermount -uz "$1/doc" 2>/dev/null || true
-    fi
+    for mnt in "$1/doc" "$1/gvfs"; do
+        if mountpoint -q "$mnt" 2>/dev/null; then
+            fusermount3 -uz "$mnt" 2>/dev/null || fusermount -uz "$mnt" 2>/dev/null || true
+        fi
+    done
 }
 
 profile=${DUO_SIM_PROFILE:-$HOME/.local/share/duo-sim/profile}
 mkdir -p "$(dirname "$profile")"
-# One at a time: the lock is held while this script runs and goes with it,
-# also when it is killed.
-exec 9>"$(dirname "$profile")/duo-sim.lock"
+# One at a time per login, whatever the profile: the lock is held while this
+# script runs and goes with it, also when it is killed. The stale-run sweep
+# below relies on it covering every simulator of this user.
+lock=${XDG_RUNTIME_DIR:-/tmp}/duo-sim.lock
+exec 9>"$lock"
 if ! flock -n 9; then
-    echo "duo-sim: a simulator is already running (lock $(dirname "$profile")/duo-sim.lock)" >&2
+    echo "duo-sim: a simulator is already running (lock $lock)" >&2
     exit 1
 fi
 # With the lock held, any other simulator's runtime directory is left over
