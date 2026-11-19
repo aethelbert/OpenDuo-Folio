@@ -136,6 +136,33 @@ DRAWERS = """
 """
 
 
+# The classic shell's pieces Folio still runs (FolioShell is duo-shell's Shell): its notification
+# banners, volume display, SIM PIN dialog, overview labels and questions, in Folio's palette,
+# type and shapes (this stylesheet ranks above duo-shell's).
+CLASSIC = """
+.banner-card { background-color: %(SLAB)s; color: %(TEXT)s; border: none; border-radius: 18px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); font-family: %(font)s; }
+.banner-card.critical { border: 1px solid %(AMBER)s; }
+.banner-card .app { color: %(AMBER_TEXT)s; font-weight: 700; }
+.banner-card .when { color: %(MIST)s; }
+.banner-card .summary { font-weight: 600; color: %(TEXT)s; }
+.banner-card .body { color: %(MIST)s; }
+.banner-card .actions button { background-color: %(RAISED)s; border-radius: 12px; color: %(TEXT)s; }
+.volume-pill { background-color: %(SLAB)s; color: %(TEXT)s; border-radius: 18px; border: none;
+  font-family: %(font)s; }
+.volume-pill levelbar trough, .volume-pill levelbar block.empty { background-color: %(RAISED)s; }
+.volume-pill levelbar block.filled { background-color: %(TIDE_LIGHT)s; }
+.duo-overview-labels .card-label { color: %(TEXT)s; font-family: %(font)s; font-weight: 600; }
+.duo-sim-pin .sim-sheet { background-color: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s;
+  border-radius: 24px; }
+.duo-sim-pin button.key { background-color: %(SLAB)s; color: %(TEXT)s; border: none; }
+.duo-sim-pin button.key.ok { background-color: %(TIDE)s; color: #FFFFFF; }
+.duo-confirm .confirm-card { background-color: %(SLAB)s; color: %(TEXT)s; border-radius: 22px;
+  font-family: %(font)s; }
+.duo-confirm .confirm-buttons button { border-radius: 12px; }
+"""
+
+
 def _values() -> dict:
     values = {
         n: getattr(tokens, n)
@@ -150,4 +177,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY + BAR + DRAWERS) % values
+    return (JOURNAL + TODAY + BAR + DRAWERS + CLASSIC) % values
