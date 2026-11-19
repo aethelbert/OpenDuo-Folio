@@ -46,5 +46,11 @@ features = [
     "xwayland",
 ]
 
+[features]
+# A desktop simulator: duo-wc in a window on a Linux desktop, both panels side
+# by side (src/sim/, scripts/sim/). Off by default: the phone build does not
+# have it.
+windowed = ["smithay/backend_winit"]
+
 [profile.release]
 debug = "line-tables-only"
