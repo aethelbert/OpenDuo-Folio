@@ -9,10 +9,9 @@ change and when asked to (`flush`), turns lassoed ink into tasks or pins
 import datetime
 from collections.abc import Callable
 
-from gi.repository import GLib, Gtk  # noqa: E402,I001
+from gi.repository import GLib, Gtk
 
 from . import (
-    _gi,  # noqa: F401
     tokens,
 )
 from .canvas import InkCanvas
@@ -60,6 +59,7 @@ class JournalView(Gtk.Box):
         on_clips_changed: Callable[[], None],
         autosave_ms: int = 1000,
         today: Callable[[], str] = _today,
+        top_inset: int = 0,
     ):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.add_css_class("folio-journal")
@@ -69,6 +69,7 @@ class JournalView(Gtk.Box):
         self.today = today
         self._timer = 0
         self._dirty = False
+        self.top_inset = top_inset
 
         empty = Page(1, self.today(), [])
         self.page = empty
@@ -86,6 +87,8 @@ class JournalView(Gtk.Box):
 
     def _build(self) -> None:
         pad = MOCK(24)
+        if self.top_inset:  # the bar's band: the page is under it
+            self.append(Gtk.Box(height_request=self.top_inset))
         head = Gtk.Box(spacing=8)
         head.set_margin_start(pad)
         head.set_margin_end(pad - 8)

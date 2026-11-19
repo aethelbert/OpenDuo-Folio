@@ -11,13 +11,13 @@ its tap target is a full 44 px.
 
 from collections.abc import Callable
 
-from gi.repository import Gtk  # noqa: E402,I001
+from gi.repository import Gtk
 
 from . import (
-    _gi,  # noqa: F401
     tokens,
 )
 from .barmodel import BarContent, battery_icon_name
+from .shellfacade import desktop_app_info
 
 PAD = tokens.px(16)
 
@@ -29,6 +29,14 @@ def _icon(name: str, size: int = 18) -> Gtk.Image:
 
 
 def _glyph_image(icon: str) -> Gtk.Image:
+    if icon.startswith("desktop:"):
+        info = desktop_app_info(icon[len("desktop:") :] + ".desktop")
+        gicon = info.get_icon() if info is not None else None
+        if gicon is not None:
+            image = Gtk.Image.new_from_gicon(gicon)
+            image.set_pixel_size(20)
+            return image
+        icon = ""
     if icon.startswith("/"):
         image = Gtk.Image.new_from_file(icon)
         image.set_pixel_size(20)

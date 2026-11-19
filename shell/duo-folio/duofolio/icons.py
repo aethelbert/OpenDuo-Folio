@@ -1,8 +1,6 @@
 """Folio's small drawn icons: SVG text, tinted and sized into a `Gtk.Image`."""
 
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402,I001
-
-from . import _gi  # noqa: F401
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 SVGS = {
     "eraser": (

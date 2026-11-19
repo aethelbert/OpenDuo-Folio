@@ -74,6 +74,18 @@ BAR = """
 .folio-more { color: %(MIST)s; font-size: %(p11)dpx; }
 """
 
+APPS = """
+.folio-applist { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
+.folio-applist-title { font-size: %(p26)dpx; font-weight: 300; }
+.folio-applist-note { font-size: %(p11)dpx; font-weight: 600; color: %(DIM)s; }
+.folio-applist entry { min-height: 44px; background: %(SLAB)s; color: %(TEXT)s; border-radius: 12px;
+  border: none; box-shadow: none; padding: 0 12px; }
+.folio-applist list { background: transparent; }
+.folio-applist row { min-height: 56px; padding: 0 12px; border-radius: 12px; background: transparent; }
+.folio-applist row:hover { background: alpha(%(SLAB)s, 0.6); }
+.folio-applist .folio-chip { background: %(SLAB)s; color: %(TEXT)s; }
+"""
+
 
 def _values() -> dict:
     values = {
@@ -89,4 +101,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY + BAR) % values
+    return (JOURNAL + TODAY + BAR + APPS) % values

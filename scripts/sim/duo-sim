@@ -82,12 +82,15 @@ unmount_portal() {
     done
 }
 
-profile=${DUO_SIM_PROFILE:-$HOME/.local/share/duo-sim/profile}
+# Each checkout (worktree) has its own simulator: its lock, runtime directories and default
+# profile carry a tag made from the checkout's path, so two checkouts can run side by side.
+tag=$(printf %s "$repo" | cksum | cut -d' ' -f1)
+profile=${DUO_SIM_PROFILE:-$HOME/.local/share/duo-sim/profile-$tag}
 mkdir -p "$(dirname "$profile")"
-# One at a time per login, whatever the profile: the lock is held while this
+# One at a time per checkout, whatever the profile: the lock is held while this
 # script runs and goes with it, also when it is killed. The stale-run sweep
-# below relies on it covering every simulator of this user.
-lock=${XDG_RUNTIME_DIR:-/tmp}/duo-sim.lock
+# below relies on it covering every simulator of this checkout.
+lock=${XDG_RUNTIME_DIR:-/tmp}/duo-sim-$tag.lock
 exec 9>"$lock"
 if ! flock -n 9; then
     echo "duo-sim: a simulator is already running (lock $lock)" >&2
@@ -96,7 +99,7 @@ fi
 # With the lock held, any other simulator's runtime directory is left over
 # from a launcher that was killed (SIGKILL: no cleanup): end its session's
 # process group and remove it.
-for stale in "${XDG_RUNTIME_DIR:-/tmp}"/duo-sim.*; do
+for stale in "${XDG_RUNTIME_DIR:-/tmp}"/duo-sim-"$tag".*; do
     [ -d "$stale" ] || continue
     if [ -s "$stale/session.pid" ]; then
         kill -TERM -- "-$(cat "$stale/session.pid")" 2>/dev/null || true
@@ -116,7 +119,7 @@ fi
 wc=$repo/compositor/duo-wc/target/debug/duo-wc
 [ -x "$wc" ] || { echo "duo-sim: no $wc (run without --no-build)" >&2; exit 1; }
 
-run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/duo-sim.XXXXXX")
+run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/duo-sim-$tag.XXXXXX")
 cleanup() {
     # The session's process group (sim-session's keepers, the shell, the
     # keyboard, the panel): gone with the simulator.

@@ -8,10 +8,9 @@ assigns the `on_*` callbacks. Where data is missing a slab shows an empty state.
 import datetime
 from collections.abc import Callable
 
-from gi.repository import Gdk, Gtk  # noqa: E402,I001
+from gi.repository import Gdk, Gtk
 
 from . import (
-    _gi,  # noqa: F401
     tokens,
 )
 from .clips import Clip

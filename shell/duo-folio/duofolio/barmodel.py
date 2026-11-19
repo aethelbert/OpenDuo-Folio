@@ -72,6 +72,16 @@ class Waiting:
     icon: str
 
 
+def _icon_text(icon) -> str:
+    """notifystore's `icon()` gives ('file', path), ('name', icon-name), ('desktop', id) or None;
+    as text: the path, the name, or `desktop:<id>`."""
+    value = icon() if callable(icon) else icon
+    if isinstance(value, tuple) and len(value) == 2:
+        kind, target = value
+        return "desktop:%s" % target if kind == "desktop" else str(target)
+    return value if isinstance(value, str) else ""
+
+
 def distinct_apps(notifications: Iterable) -> list[Waiting]:
     """One entry per app, in the order given (newest first). Notifications with
     no app key group once, under their app name or "Unknown"."""
@@ -81,8 +91,7 @@ def distinct_apps(notifications: Iterable) -> list[Waiting]:
         if key in seen:
             continue
         seen.add(key)
-        icon = n.icon() if callable(n.icon) else n.icon
-        out.append(Waiting(key, n.app_name or key or "Unknown", icon or ""))
+        out.append(Waiting(key, n.app_name or key or "Unknown", _icon_text(n.icon)))
     return out
 
 

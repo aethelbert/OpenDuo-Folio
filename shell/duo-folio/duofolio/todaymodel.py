@@ -22,6 +22,15 @@ def date_line(d: datetime.date, weather: str | None) -> str:
     return "%s · %s" % (line, weather) if weather else line
 
 
+def weather_line(lines: tuple[str, str] | None, place_set: bool) -> str | None:
+    """duo-shell's weather `lines` (temperature, "sky, place") as "21 \u00b0C clear sky"; `None`
+    when no place is set or nothing is known yet."""
+    if not place_set or not lines or not lines[0] or lines[0] == "--":
+        return None
+    sky = (lines[1] or "").split(",")[0].strip().lower()
+    return ("%s %s" % (lines[0], sky)).strip()
+
+
 def _plain(value):
     """A D-Bus hint arrives as a GLib.Variant; unwrap it."""
     return value.unpack() if hasattr(value, "unpack") else value

@@ -118,6 +118,26 @@ class Bar(unittest.TestCase):
         ten = [Waiting("k%d" % i, "n", "i") for i in range(10)]
         self.assertEqual(bar_content(RIGHT, LEFT, RIGHT, None, ten, True).more, 7)
 
+    def test_icons_from_notifystore_become_text(self):
+        class Real:
+            def __init__(self, icon):
+                self._icon, self.app_name = icon, "App"
+
+            def key(self):
+                return "k%s" % id(self)
+
+            def icon(self):
+                return self._icon
+
+        icons = [
+            ("file", "/tmp/a.png"),
+            ("name", "mail-unread-symbolic"),
+            ("desktop", "org.x.App"),
+            None,
+        ]
+        got = [w.icon for w in distinct_apps([Real(i) for i in icons])]
+        self.assertEqual(got, ["/tmp/a.png", "mail-unread-symbolic", "desktop:org.x.App", ""])
+
     def test_unnamed_group_gets_a_name(self):
         apps = distinct_apps([Fake("", "")])
         self.assertEqual(apps[0].name, "Unknown")

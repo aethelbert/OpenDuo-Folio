@@ -10,10 +10,9 @@ Coordinates in those methods are widget px; the page stores page units.
 from collections.abc import Callable
 
 import cairo
-from gi.repository import Gdk, Gtk  # noqa: E402,I001
+from gi.repository import Gdk, Gtk
 
 from . import (
-    _gi,  # noqa: F401
     inkdraw,
     tokens,
 )

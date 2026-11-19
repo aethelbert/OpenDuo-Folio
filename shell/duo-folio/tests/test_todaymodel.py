@@ -9,7 +9,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import tokens
 from duofolio.clips import Clip
 from duofolio.strokes import Point, Stroke
-from duofolio.todaymodel import NextList, date_line, is_message, messages_slab, weekday
+from duofolio.todaymodel import (
+    NextList,
+    date_line,
+    is_message,
+    messages_slab,
+    weather_line,
+    weekday,
+)
 
 
 class Note:
@@ -27,6 +34,17 @@ class Text(unittest.TestCase):
         self.assertEqual(weekday(d), "Thursday")
         self.assertEqual(date_line(d, "21° clear"), "19 November · 21° clear")
         self.assertEqual(date_line(d, None), "19 November")
+
+
+class Weather(unittest.TestCase):
+    def test_weather_line(self):
+        self.assertEqual(
+            weather_line(("21 \u00b0C", "Clear sky, Lisbon"), True), "21 \u00b0C clear sky"
+        )
+        self.assertEqual(weather_line(("21 \u00b0C", ""), True), "21 \u00b0C")
+        self.assertIsNone(weather_line(("21 \u00b0C", "Clear"), False))
+        self.assertIsNone(weather_line(("--", ""), True))
+        self.assertIsNone(weather_line(None, True))
 
 
 class Messages(unittest.TestCase):

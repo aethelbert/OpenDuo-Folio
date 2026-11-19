@@ -57,7 +57,7 @@ The app grid starts the desktop's own apps inside the simulator. From a
 terminal:
 
 ```sh
-. /run/user/$(id -u)/duo-sim.*/session.env
+. /run/user/$(id -u)/duo-sim-*/session.env   # (one run dir per checkout: pick yours)
 foot &                     # or gnome-text-editor, kate, ...
 python3 compositor/duo-wc/dist/duoctl get_state
 ```
@@ -92,16 +92,17 @@ window, rotation, F12. None of it has been tried on a phone.
 
 ## Where things go
 
-- **Profile:** `~/.local/share/duo-sim/profile` (or `$DUO_SIM_PROFILE`):
+- **Profile:** `~/.local/share/duo-sim/profile-TAG` (or `$DUO_SIM_PROFILE`), TAG made from the
+  checkout's path so each checkout has its own:
   the simulator's own home and XDG folders, so the shell's settings and the
   apps it starts never touch the desktop's. `--fresh` empties it.
-- **Runtime:** a private directory `/run/user/UID/duo-sim.XXXXXX` (the
+- **Runtime:** a private directory `/run/user/UID/duo-sim-TAG.XXXXXX` (the
   Wayland and control sockets, `session.env`), removed at the end.
 - **D-Bus:** a private session bus (`dbus-run-session`): the shell's
   notification daemon and keyboard never take the desktop's names.
-- One simulator at a time per login, whatever the profile
-  (`/run/user/UID/duo-sim.lock`); a run left over from a killed launcher is
-  cleared by the next one.
+- One simulator at a time per checkout, whatever the profile
+  (`/run/user/UID/duo-sim-TAG.lock`); two checkouts (worktrees) run side by side. A run left over
+  from a killed launcher is cleared by the next launch of the same checkout.
 
 ## Files
 
