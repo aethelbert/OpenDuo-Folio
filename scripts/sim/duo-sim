@@ -2,8 +2,10 @@
 # duo-sim: run OpenDuo's interface (duo-wc and duo-shell) in a window on a
 # Linux desktop: the desktop simulator (scripts/sim/README.md).
 #
-#   scripts/sim/duo-sim [--fresh] [--sim-scale N] [--no-build]
+#   scripts/sim/duo-sim [--fresh] [--sim-scale N] [--no-build] [--shell folio|classic]
 #
+#   --shell NAME    which shell to run: classic (default, duo-shell) or folio
+#                   (shell/duo-folio)
 #   --fresh         start from an empty profile (the simulator's own home)
 #   --sim-scale N   the window's scale, 0.25..1 (default: fitted, 0.5)
 #   --no-build      do not run cargo first
@@ -16,7 +18,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-fresh='' scale='' build=1
+fresh='' scale='' build=1 shell_name=classic
 while [ $# -gt 0 ]; do
     case $1 in
     --fresh) fresh=1 ;;
@@ -27,14 +29,25 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --sim-scale=*) scale=${1#*=} ;;
+    --shell)
+        [ $# -ge 2 ] || { echo "duo-sim: --shell needs a value" >&2; exit 2; }
+        shell_name=$2
+        shift
+        ;;
+    --shell=*) shell_name=${1#*=} ;;
     -h | --help)
-        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *) echo "duo-sim: unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
 done
+
+case $shell_name in
+classic | folio) ;;
+*) echo "duo-sim: --shell is classic or folio, not $shell_name" >&2; exit 2 ;;
+esac
 
 # What the host needs (Arch / CachyOS package names).
 missing=()
@@ -119,6 +132,7 @@ host_runtime=${XDG_RUNTIME_DIR:-}
 export HOME=$profile/home XDG_CONFIG_HOME=$profile/config XDG_DATA_HOME=$profile/data \
     XDG_STATE_HOME=$profile/state XDG_CACHE_HOME=$profile/cache
 export XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=$host_wayland
+export DUO_SIM_SHELL=$shell_name
 export DUO_SIM_REPO=$repo DUO_SIM_HOST_WAYLAND=$host_wayland DUO_SIM_HOST_RUNTIME=$host_runtime
 echo "duo-sim: runtime $run, profile $profile"
 # In the background, so a SIGTERM or SIGINT to this script reaches the

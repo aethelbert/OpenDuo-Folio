@@ -15,7 +15,10 @@ set -u
 repo=${DUO_SIM_REPO:?run scripts/sim/duo-sim}
 run=${XDG_RUNTIME_DIR:?}
 duoctl=$repo/compositor/duo-wc/dist/duoctl
-shell=$repo/shell/duo-shell/duo-shell
+case ${DUO_SIM_SHELL:-classic} in
+folio) shell=$repo/shell/duo-folio/duo-folio ;;
+*) shell=$repo/shell/duo-shell/duo-shell ;;
+esac
 
 # The simulator offers clients no GPU buffers (no linux-dmabuf): GTK draws
 # with its software renderer, which needs none (Vulkan crashed without).

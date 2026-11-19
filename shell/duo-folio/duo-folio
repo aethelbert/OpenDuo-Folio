@@ -1,0 +1,28 @@
+#!/usr/bin/python3 -sE
+"""duo-folio: the Folio shell (GTK4 + gtk4-layer-shell), for the desktop simulator.
+
+Like duo-shell it is started by the session with a trusted Wayland connection
+(WAYLAND_SOCKET) and the trust factory (DUO_WC_TRUST_FD): first of all it
+becomes non-dumpable and takes the factory out of the environment, and
+libgtk4-layer-shell is loaded before GTK is. It reuses duo-shell's service
+modules, which sit next to this directory (shell/duo-shell), so that
+directory goes on the path first.
+"""
+
+import ctypes
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(here), "duo-shell"))
+sys.path.insert(0, here)
+from duoshell import trust  # noqa: E402
+
+trust.make_undumpable()
+trust.take()
+ctypes.CDLL("libgtk4-layer-shell.so.0")
+
+from duofolio.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())
