@@ -68,12 +68,21 @@ enable)
     duo2_ssh 'test -x /usr/local/bin/duo-folio || { echo "duo-folio is not installed: ./install.sh first" >&2; exit 1; }
 sudo install -d -m 0755 /etc/duo2 && sudo touch /etc/duo2/folio
 sudo sh -c "rm -f /run/duo-wc/folio-starts /run/user/*/folio-starts"'
+    # Dragging a window into the central area spans it (the owner): Folio's span band, in
+    # duo-wc's config (the classic shell keeps its own); duo-wc reads it when it starts.
+    # shellcheck disable=SC2016 # expanded on the phone
+    duo2_ssh 'conf=/etc/duo-wc/duo-wc.conf
+if ! grep -q "^# Folio: span band" "$conf"; then
+    printf "\n# Folio: span band (shell/duo-folio/install.sh; disable removes it)\nsnap_hinge_band = 56\nsnap_pad_from = 0.2\nsnap_pad_to = 0.8\n" | sudo tee -a "$conf" >/dev/null
+    echo "duo-wc.conf: Folio span band added (used from the next duo-wc start)"
+fi'
     # The Folio look for every app, as the GUI user (duofolio/theme.py).
     duo2_user "duo-folio-theme apply"
     restart_shell
     ;;
 disable)
-    duo2_ssh 'sudo rm -f /etc/duo2/folio'
+    duo2_ssh 'sudo rm -f /etc/duo2/folio
+sudo sed -i "/^# Folio: span band/,/^snap_pad_to = 0.8\$/d" /etc/duo-wc/duo-wc.conf'
     duo2_user "duo-folio-theme remove"
     restart_shell
     ;;

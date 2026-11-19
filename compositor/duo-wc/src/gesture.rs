@@ -191,7 +191,7 @@ fn travel_from(edge: Edge, start: (f64, f64), at: (f64, f64)) -> (f64, f64) {
 }
 
 /// How long a swiping finger must stand still to open the overview.
-pub const HOLD_MS: u64 = 300;
+pub const HOLD_MS: u64 = 600;
 
 /// How far a standing finger may wander and still be holding, in logical px.
 pub const HOLD_SLOP: f64 = 10.0;
