@@ -357,6 +357,10 @@ pub struct DuoWc {
 
     /// The display hardware: one DRM device, one surface per connected connector.
     pub tty: Tty,
+    /// The desktop simulator's window and panels, when running as one
+    /// ([`crate::sim`]).
+    #[cfg(feature = "windowed")]
+    pub sim: Option<crate::sim::Sim>,
     /// The outputs, one per panel, in the order they came up.
     pub outputs: Vec<Output>,
     /// Whether the hinge takes room in the global space.

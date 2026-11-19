@@ -162,12 +162,31 @@ pub fn run(options: cli::Options) -> Result<()> {
     let display: Display<DuoWc> = Display::new().context("Display::new")?;
     let display_handle = display.handle();
 
-    let (session, session_notifier) = LibSeatSession::new().context("failed to open a libseat session")?;
-    let seat_name = session.seat();
+    // The desktop simulator (crate::sim) opens no seat, no device, no input.
+    #[cfg(feature = "windowed")]
+    let windowed = options.windowed;
+    #[cfg(not(feature = "windowed"))]
+    let windowed = false;
+    let (session, session_notifier) = if windowed {
+        (None, None)
+    } else {
+        let (session, notifier) = LibSeatSession::new().context("failed to open a libseat session")?;
+        (Some(session), Some(notifier))
+    };
+    let seat_name = session.as_ref().map_or_else(|| "seat0".to_owned(), |session| session.seat());
     info!(seat = seat_name, "session opened");
 
-    let mut tty = Tty::new(session.clone());
-    tty.open_device()?;
+    let tty = match &session {
+        Some(session) => {
+            let mut tty = Tty::new(session.clone());
+            tty.open_device()?;
+            tty
+        }
+        #[cfg(feature = "windowed")]
+        None => Tty::without_session(),
+        #[cfg(not(feature = "windowed"))]
+        None => unreachable!("only the simulator runs without a session"),
+    };
 
     let mut seat_state = SeatState::<DuoWc>::new();
     let mut seat = seat_state.new_wl_seat(&display_handle, seat_name.clone());
@@ -347,10 +366,19 @@ pub fn run(options: cli::Options) -> Result<()> {
         xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState::new::<DuoWc>(
             &display_handle,
         ),
+        #[cfg(feature = "windowed")]
+        sim: None,
     };
 
     // Every connected connector, each on its own CRTC. The panels never hotplug,
     // so this happens once.
+    #[cfg(feature = "windowed")]
+    let outputs = if windowed {
+        sim::window::init(&mut state, &event_loop.handle(), options.sim_scale)?
+    } else {
+        state.tty.init_outputs(config.scale)?
+    };
+    #[cfg(not(feature = "windowed"))]
     let outputs = state.tty.init_outputs(config.scale)?;
     if outputs.is_empty() {
         anyhow::bail!("no connected connector");
@@ -412,39 +440,45 @@ pub fn run(options: cli::Options) -> Result<()> {
 
     // Hotplug: a udev "change" on the DRM device (an external display on the
     // USB-C port, crate::extout).
-    match smithay::backend::udev::UdevBackend::new(&seat_name) {
-        Ok(udev) => {
-            event_loop
-                .handle()
-                .insert_source(udev, |event, _, state| {
-                    if let smithay::backend::udev::UdevEvent::Changed { .. } = event {
-                        state.ext_hotplug();
-                    }
-                })
-                .map_err(|err| anyhow!("failed to insert the udev source: {err}"))?;
+    if !windowed {
+        match smithay::backend::udev::UdevBackend::new(&seat_name) {
+            Ok(udev) => {
+                event_loop
+                    .handle()
+                    .insert_source(udev, |event, _, state| {
+                        if let smithay::backend::udev::UdevEvent::Changed { .. } = event {
+                            state.ext_hotplug();
+                        }
+                    })
+                    .map_err(|err| anyhow!("failed to insert the udev source: {err}"))?;
+            }
+            Err(err) => warn!(?err, "no udev monitor: external displays are seen only at the start"),
         }
-        Err(err) => warn!(?err, "no udev monitor: external displays are seen only at the start"),
     }
 
-    event_loop
-        .handle()
-        .insert_source(session_notifier, |event, _, state| {
-            state.events_dirty = true;
-            backend::on_session_event(
-                state,
-                matches!(event, smithay::backend::session::Event::ActivateSession),
-            );
-        })
-        .map_err(|err| anyhow!("failed to insert the session source: {err}"))?;
+    if let Some(session_notifier) = session_notifier {
+        event_loop
+            .handle()
+            .insert_source(session_notifier, |event, _, state| {
+                state.events_dirty = true;
+                backend::on_session_event(
+                    state,
+                    matches!(event, smithay::backend::session::Event::ActivateSession),
+                );
+            })
+            .map_err(|err| anyhow!("failed to insert the session source: {err}"))?;
+    }
 
-    let libinput = input::init(&session, &seat_name)?;
-    event_loop
-        .handle()
-        .insert_source(libinput, |event, _, state| {
-            state.events_dirty = true;
-            input::handle(state, event);
-        })
-        .map_err(|err| anyhow!("failed to insert the input source: {err}"))?;
+    if let Some(session) = &session {
+        let libinput = input::init(session, &seat_name)?;
+        event_loop
+            .handle()
+            .insert_source(libinput, |event, _, state| {
+                state.events_dirty = true;
+                input::handle(state, event);
+            })
+            .map_err(|err| anyhow!("failed to insert the input source: {err}"))?;
+    }
 
     let socket = ListeningSocketSource::new_auto().context("failed to bind a wayland socket")?;
     let socket_name = socket.socket_name().to_os_string();

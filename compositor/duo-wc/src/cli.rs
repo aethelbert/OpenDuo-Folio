@@ -19,6 +19,13 @@ pub struct Options {
     /// Everything after `--`. It inherits `WAYLAND_DISPLAY` and `DUO_WC_SOCKET`,
     /// and when it exits the compositor stops.
     pub session: Option<Vec<String>>,
+    /// Run in a window on a desktop instead of on the phone's panels (the
+    /// simulator, [`crate::sim`]).
+    #[cfg(feature = "windowed")]
+    pub windowed: bool,
+    /// The simulator window's scale, 0.25..=1 (default 0.5).
+    #[cfg(feature = "windowed")]
+    pub sim_scale: Option<f64>,
 }
 
 /// What to do instead of running.
@@ -65,11 +72,30 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<(Options, Option
                 );
             }
             "--scale" => options.scale = Some(crate::config::parse_scale(&value("--scale")?)?),
+            #[cfg(feature = "windowed")]
+            "--windowed" => options.windowed = true,
+            #[cfg(feature = "windowed")]
+            "--sim-scale" => {
+                let word = value("--sim-scale")?;
+                let scale: f64 = word.parse().map_err(|_| format!("--sim-scale is a number, not {word}"))?;
+                if !(0.25..=1.0).contains(&scale) {
+                    return Err(format!("--sim-scale is 0.25..1, not {word}"));
+                }
+                options.sim_scale = Some(scale);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
     Ok((options, None))
 }
+
+/// The simulator's options, printed after [`USAGE`] in a simulator build.
+#[cfg(feature = "windowed")]
+pub const SIM_USAGE: &str = "\
+Simulator build:
+  --windowed           run in a window on a desktop (crate::sim)
+  --sim-scale N        the window's scale, 0.25..1 (default 0.5)
+";
 
 /// The usage text.
 pub const USAGE: &str = "\
@@ -124,5 +150,21 @@ mod tests {
         assert!(parse_args(&["--hinge-gap", "wide"]).is_err());
         assert!(parse_args(&["--scale"]).is_err());
         assert!(parse_args(&["--sesion", "x"]).is_err());
+    }
+
+    #[cfg(feature = "windowed")]
+    #[test]
+    fn the_simulator_window() {
+        let (options, _) = parse_args(&["--windowed", "--sim-scale", "0.4"]).unwrap();
+        assert!(options.windowed);
+        assert_eq!(options.sim_scale, Some(0.4));
+        assert!(parse_args(&["--windowed", "--sim-scale", "3"]).is_err());
+        assert!(parse_args(&["--sim-scale", "0.1"]).is_err());
+    }
+
+    #[cfg(not(feature = "windowed"))]
+    #[test]
+    fn no_simulator_window_in_the_phone_build() {
+        assert!(parse_args(&["--windowed"]).is_err());
     }
 }

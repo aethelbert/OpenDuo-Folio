@@ -12,6 +12,8 @@ fn main() -> Result<()> {
     match early {
         Some(duo_wc::cli::Early::Help) => {
             print!("{}", duo_wc::cli::USAGE);
+            #[cfg(feature = "windowed")]
+            print!("{}", duo_wc::cli::SIM_USAGE);
             return Ok(());
         }
         Some(duo_wc::cli::Early::Version) => {

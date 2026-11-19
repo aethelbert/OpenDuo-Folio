@@ -185,7 +185,12 @@ pub fn connector_blob(drm: &DrmDevice, handle: connector::Handle, name: &str) ->
 
 /// The display side of the compositor.
 pub struct Tty {
+    #[cfg(not(feature = "windowed"))]
     session: LibSeatSession,
+    /// The seat session; none in the desktop simulator ([`crate::sim`]),
+    /// which opens no device.
+    #[cfg(feature = "windowed")]
+    session: Option<LibSeatSession>,
     /// The DRM device, once opened.
     pub device: Option<Device>,
     /// The DRM event source, handed to the event loop once after opening.
@@ -195,7 +200,15 @@ pub struct Tty {
 impl Tty {
     /// The display side, before anything is opened.
     pub fn new(session: LibSeatSession) -> Self {
+        #[cfg(feature = "windowed")]
+        let session = Some(session);
         Tty { session, device: None, notifier: None }
+    }
+
+    /// The display side of the desktop simulator: no session, no device.
+    #[cfg(feature = "windowed")]
+    pub fn without_session() -> Self {
+        Tty { session: None, device: None, notifier: None }
     }
 
     /// Open the DRM device that has connectors, and bring up a renderer on it.
@@ -203,8 +216,11 @@ impl Tty {
         let path = display_device().context("no DRM device with a connector")?;
         info!(?path, "opening the display device");
 
-        let fd = self
-            .session
+        #[cfg(feature = "windowed")]
+        let session = self.session.as_mut().context("no seat session (the simulator opens no device)")?;
+        #[cfg(not(feature = "windowed"))]
+        let session = &mut self.session;
+        let fd = session
             .open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)
             .context("failed to open the DRM device through the session")?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
@@ -496,8 +512,16 @@ impl Tty {
     }
 
     /// Whether the session currently owns the device.
+    #[cfg(not(feature = "windowed"))]
     pub fn is_active(&self) -> bool {
         self.session.is_active()
+    }
+
+    /// Whether the session currently owns the device (always, in the
+    /// simulator: it has no session to lose).
+    #[cfg(feature = "windowed")]
+    pub fn is_active(&self) -> bool {
+        self.session.as_ref().is_none_or(|s| s.is_active())
     }
 }
 
