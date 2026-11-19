@@ -111,7 +111,17 @@ class JournalView(Gtk.Box):
         self.next_button = _icon_button("go-next-symbolic", "Next page", self._next)
         self.undo_button = _icon_button("edit-undo-symbolic", "Undo", self.canvas.undo)
         self.redo_button = _icon_button("edit-redo-symbolic", "Redo", self.canvas.redo)
-        for b in (self.prev_button, self.next_button, self.undo_button, self.redo_button):
+        # Clear the page (undo brings it back).
+        self.clear_button = _icon_button(
+            "edit-clear-all-symbolic", "Clear page", self.canvas.clear_page
+        )
+        for b in (
+            self.prev_button,
+            self.next_button,
+            self.undo_button,
+            self.redo_button,
+            self.clear_button,
+        ):
             head.append(b)
         self.append(head)
 
@@ -207,6 +217,7 @@ class JournalView(Gtk.Box):
         self.next_button.set_sensitive(self.store.next_number(self.page.number) is not None)
         self.undo_button.set_sensitive(self.history.can_undo)
         self.redo_button.set_sensitive(self.history.can_redo)
+        self.clear_button.set_sensitive(bool(self.page.strokes))
 
     # -- saving -------------------------------------------------------------------
 
@@ -217,6 +228,7 @@ class JournalView(Gtk.Box):
         self._timer = GLib.timeout_add(self.autosave_ms, self._autosave)
         self.undo_button.set_sensitive(self.history.can_undo)
         self.redo_button.set_sensitive(self.history.can_redo)
+        self.clear_button.set_sensitive(bool(self.page.strokes))
 
     def _autosave(self) -> bool:
         self._timer = 0

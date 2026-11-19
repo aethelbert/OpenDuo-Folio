@@ -139,6 +139,13 @@ class InkCanvas(Gtk.DrawingArea):
         if ids and self.history.remove(ids):
             self._after_change()
 
+    def clear_page(self) -> None:
+        """Every stroke goes, as one step (one undo brings them all back)."""
+        ids = [s.id for s in self.page.strokes]
+        if ids and self.history.remove(ids):
+            self.clear_selection()
+            self._after_change()
+
     # -- lasso --------------------------------------------------------------------
 
     def lasso_begin(self, x_px: float, y_px: float) -> None:

@@ -84,6 +84,15 @@ check(len(page.strokes) == 2, "two strokes: %d" % len(page.strokes))
 check(page.strokes[1].is_dot, "the tap is a dot")
 check(len(page.strokes[0].points) >= 2, "the stroke has points")
 
+# Clear the page: every stroke goes in one step, and one undo brings them all back.
+check(view.clear_button.get_sensitive(), "a page with ink can be cleared")
+inked = len(page.strokes)
+view.clear_button.emit("clicked")
+check(len(view.page.strokes) == 0, "the page is clear")
+check(not view.clear_button.get_sensitive(), "an empty page has nothing to clear")
+canvas.undo()
+check(len(view.page.strokes) == inked, "one undo brings the ink back: %d" % len(view.page.strokes))
+
 # Erase the tap; undo brings it back.
 canvas.tool = "eraser"
 canvas.erase_at(300, 300)
