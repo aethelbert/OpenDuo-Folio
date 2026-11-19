@@ -284,8 +284,10 @@ class ShadeView(Gtk.Box):
         self._report()
 
     def set_single(self, single: bool) -> None:
-        """One panel lit: the notes face offers the second pull."""
+        """One panel lit: the notes face offers the second pull and keeps the quick icons. Two:
+        the other panel shows every setting, so the icons would only repeat them."""
         self.footer.set_visible(single)
+        self.quick.set_visible(single)
 
     def set_header(self, time_text: str, date_line: str, show_time: bool) -> None:
         self.time.set_text(time_text)

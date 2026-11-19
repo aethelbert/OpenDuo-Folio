@@ -14,6 +14,7 @@ from duofolio.barmodel import (
     WindowInfo,
     bar_content,
     battery_icon_name,
+    content_roles,
     distinct_apps,
     front_window,
     layout_roles,
@@ -164,6 +165,14 @@ class Bar(unittest.TestCase):
         self.assertEqual(seconds_until_next_minute(12.4), 48)
         self.assertEqual(seconds_until_next_minute(59.9), 1)  # never 0: no busy loop at :00
         self.assertEqual(seconds_until_next_minute(59.0), 1)
+
+    def test_content_stays_on_its_screen_whatever_the_rotation(self):
+        # the Journal on DSI-1, Today on DSI-2: by the screen, not by where it is laid out
+        self.assertEqual(content_roles(["DSI-2", "DSI-1"]), ("DSI-1", "DSI-2"))
+        self.assertEqual(content_roles(["DSI-1", "DSI-2", "DP-1"]), ("DSI-1", "DSI-2"))
+        self.assertEqual(content_roles(["DSI-1"]), ("DSI-1", None))
+        self.assertEqual(content_roles(["HDMI-A-1", "DP-1"]), ("DP-1", "HDMI-A-1"))
+        self.assertEqual(content_roles([]), (None, None))
 
     def test_side_by_side_panels_split_the_bar(self):
         roles = layout_roles([("DSI-1", 0, 0), ("DSI-2", 600, 0)])

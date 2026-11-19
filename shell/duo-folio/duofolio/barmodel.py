@@ -185,6 +185,16 @@ class Roles:
         return "status" if output == self.first else "menu"
 
 
+def content_roles(connectors: list[str]) -> tuple[str | None, str | None]:
+    """(the Journal's panel, Today's panel): fixed by the screen, so a rotation never moves the
+    content from one screen to the other (the bar moves, layout_roles). The phone's panels
+    (DSI-*) in connector order; without them the connectors in order."""
+    panels = sorted(c for c in connectors if c.startswith("DSI")) or sorted(connectors)
+    if not panels:
+        return (None, None)
+    return (panels[0], panels[1] if len(panels) > 1 else None)
+
+
 def layout_roles(outputs: list[tuple[str, int, int]]) -> Roles:
     """(connector, x, y) outputs -> Roles. The phone's panels (DSI-*) when there are any. Stacked
     when they share a column: the bar then goes to the absolute top, the upper panel."""

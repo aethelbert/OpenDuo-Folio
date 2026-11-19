@@ -23,6 +23,7 @@ from .appinfo import desktop_app_info
 from .appmenu import menu_entries
 from .barmodel import (
     Roles,
+    content_roles,
     distinct_apps,
     front_window,
     layout_roles,
@@ -231,6 +232,7 @@ def _build_class():
             self.today_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             self.today_scroll.set_child(self.today)
             self._roles_now = None
+            self._placed = False
             self.today.on_task_toggle = self.task_toggle
             self.today.on_task_open = self.task_open
             self.today.on_messages_tap = lambda: self.launch_desktop_id(MESSAGES_DESKTOP_ID)
@@ -251,6 +253,16 @@ def _build_class():
 
         # -- the panels ---------------------------------------------------------------
 
+        def _content(self):
+            """(the Journal's panel, Today's panel): by the screen, never by the layout."""
+            return content_roles(
+                [
+                    self.monitors.get_item(i).get_connector()
+                    for i in range(self.monitors.get_n_items())
+                    if self.monitors.get_item(i).get_connector()
+                ]
+            )
+
         def _layout(self) -> Roles:
             monitors = [self.monitors.get_item(i) for i in range(self.monitors.get_n_items())]
             return layout_roles(
@@ -262,16 +274,14 @@ def _build_class():
             )
 
         def make_bar(self, monitor):
-            roles = self._layout()
-            self.left, self.right = roles.first, roles.second
+            self.left, self.right = self._content()
             # A rotation changes the layout: the roles follow (the bar to the top, Today wide).
             monitor.connect("notify::geometry", lambda *_a: GLib.idle_add(self._relayout))
             log("bar on", monitor.get_connector())
             return FolioBar(self, monitor, left=monitor.get_connector() == self.left)
 
         def make_home(self, monitor):
-            roles = self._layout()
-            self.left, self.right = roles.first, roles.second
+            self.left, self.right = self._content()
             name = monitor.get_connector()
             # Only the phone's two panels carry the Journal and Today; a display plugged in
             # gets an empty home (a desk, as in the classic shell).
@@ -301,7 +311,7 @@ def _build_class():
             roles = self._roles_now or self._layout()
             role = roles.bar(bar.name)
             bar.window.set_visible(role != "none")
-            bar.view.set_paper(bar.name == roles.first)  # the Journal's panel: paper
+            bar.view.set_paper(bar.name == self.left)  # the Journal's panel: paper
             if role in ("status", "all"):
                 percent, charge = state.get("battery") or (None, None)
                 try:
@@ -326,25 +336,33 @@ def _build_class():
             the second, the bar at the absolute top (stacked: the upper panel's), Today wide
             on its side. Idle-safe (returns False)."""
             roles = self._layout()
-            if roles != self._roles_now:
+            content = self._content()
+            if (roles, content) != (self._roles_now, (self.left, self.right)) or not self._placed:
                 self._roles_now = roles
-                self.left, self.right = roles.first, roles.second
+                self.left, self.right = content
+                # The Journal and Today stay on their screens; only the bar follows the layout.
                 for home in self.homes.values():
                     if home.window.get_child() in (self.journal, self.today_scroll):
                         home.window.set_child(None)
-                if roles.first in self.homes:
-                    self.homes[roles.first].window.set_child(self.journal)
-                if roles.second in self.homes and roles.second != roles.first:
-                    self.homes[roles.second].window.set_child(self.today_scroll)
+                if self.left in self.homes:
+                    self.homes[self.left].window.set_child(self.journal)
+                if self.right in self.homes and self.right != self.left:
+                    self.homes[self.right].window.set_child(self.today_scroll)
+                self._placed = bool(self.homes)
                 log(
-                    "roles: first %s, second %s%s"
-                    % (roles.first, roles.second, ", stacked" if roles.stacked else "")
+                    "Journal on %s, Today on %s; bar on %s%s"
+                    % (
+                        self.left,
+                        self.right,
+                        roles.first,
+                        " (stacked)" if roles.stacked else "",
+                    )
                 )
                 if refresh:
                     super().refresh()
-            second = self.homes.get(roles.second)
-            if second is not None:
-                g = second.monitor.get_geometry()
+            today = self.homes.get(self.right)
+            if today is not None:
+                g = today.monitor.get_geometry()
                 self.today.set_wide(g.width > g.height)
             return False
 
@@ -467,7 +485,8 @@ def _build_class():
             from duoshell import system
 
             lit = list((self.wc_state or {}).get("lit") or [])
-            panels = [p for p in (self.left, self.right) if p]
+            layout = self._roles_now or self._layout()
+            panels = [p for p in (layout.first, layout.second) if p]
             two = len(panels) == 2 and len(set(panels)) == 2 and all(p in lit for p in panels)
             # Both panels lit: the notes face on the first, every setting on the second, and
             # the time on the second only (one clock). One panel: notes, a second pull for more.
