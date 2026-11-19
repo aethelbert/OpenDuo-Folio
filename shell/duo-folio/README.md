@@ -1,12 +1,13 @@
 # duo-folio
 
-Folio: a dual-screen shell for OpenDuo, inspired by an ink-first home: a
-Journal you write on, a Today panel, and one status bar over both panels.
-Designed in `docs/superpowers/specs/2026-11-19-folio-slice1-home-design.md`
-(slice 1 of five). GTK 4 and gtk4-layer-shell, in Python, like duo-shell.
+Folio: a dual-screen shell for OpenDuo with an ink-first home: a Journal you
+write on (left panel), a Today panel (right panel), and one status bar over
+both panels. Designed in
+`docs/superpowers/specs/2026-11-19-folio-slice1-home-design.md` (slice 1 of
+five). GTK 4 and gtk4-layer-shell, in Python, like duo-shell.
 
-**Status:** under construction, simulator only. Not tested on a phone, and
-not in the phone's image or session.
+**Status:** simulator only. Not tested on a phone, and not in the phone's
+image or session.
 
 ## Run
 
@@ -15,13 +16,63 @@ scripts/sim/duo-sim --shell folio     # the desktop simulator with this shell
 scripts/sim/duo-sim --shell classic   # the default: duo-shell
 ```
 
+In the simulator the mouse is a finger ("Finger writes" is on by default, so
+dragging draws); there is no pen there.
+
+## What slice 1 has
+
+- **Status bar** over both panels: the clock, Wi-Fi and battery on the left
+  panel only; on the right panel a pill with the name of the front window
+  (its popover lists the window's actions) and a glyph per waiting
+  notification (messages in amber).
+- **Journal** (left): dotted pages of ink with a pen in three colours, an
+  eraser, a lasso, undo and redo, previous and next page. A page saves itself
+  (atomically; a damaged page file is kept aside as `.bad`). Lasso ink to make
+  a task (it appears under "Next" on Today) or pin it (the "Pinned note").
+- **Today** (right): the weekday and date, weather when one is configured,
+  the next two tasks (ticking one strikes it through, then it leaves the
+  list), a Messages slab, Now playing (any MPRIS player), Battery, Pinned
+  note.
+- **Notifications** reuse duo-shell's daemon and banners.
+- A stopgap app list (a long swipe up from the bottom edge) to start apps.
+
+Not in slice 1 (the spec's non-goals): the phone itself (no lock screen,
+calls, SIM PIN), the real app menu, open-apps view, shade, window handle,
+spanning by drag, keyboard, single-screen layouts, postures, laptop mode,
+handwriting recognition, calendar data, export or sync of the Journal.
+
+## Where data lives
+
+- `$XDG_DATA_HOME/duo-folio/journal/page-NNNN.json`, `tasks.json`,
+  `pins.json`
+- `$XDG_CONFIG_HOME/duo-folio/settings.json`
+
+The simulator keeps these in its own profile (`~/.local/share/duo-sim/profile-TAG`)
+unless `--fresh`; the desktop's folders are never used.
+
+## What it reuses from duo-shell
+
+`duo-folio` puts `shell/duo-shell` on the import path and imports from
+`duoshell`: `wc` (the compositor link), `status` (battery, Wi-Fi), `timefmt`,
+`weather`, `notifications` (with `notifystore`) and `trust`. Nothing in
+duo-shell depends on Folio.
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `duo-folio` | the entry script (trust, layer-shell preload) |
-| `duofolio/` | the package |
-| `tests/` | unit tests (`python3 -m unittest discover -s tests`) |
+| `duofolio/` | the package: models (`strokes`, `history`, `selection`, `clips`, `barmodel`, `todaymodel`, `mpris`, ...), stores, GTK views (`canvas`, `journalview`, `todayview`, `barview`), `app.py` |
+| `tests/` | unit tests, GTK picture tests (`run-gtk.sh`), `seed_journal.py` |
 
-Checks, from this directory: `python3 -m unittest discover -s tests` and
-`ruff format --check . && ruff check .` (ruff 0.17.5).
+## Checks
+
+From this directory:
+
+```sh
+python3 -m unittest discover -s tests
+ruff format --check . && ruff check .          # ruff 0.17.5
+tests/run-gtk.sh tests/gtk_journal.py          # also gtk_today.py, gtk_bar.py (a container)
+tests/mpris_integration.sh                     # a fake media player on a private bus
+python3 tests/seed_journal.py DATA_DIR         # a page, two tasks and a pin for a proof run
+```

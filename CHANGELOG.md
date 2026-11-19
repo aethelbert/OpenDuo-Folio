@@ -18,6 +18,16 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   Plasma (Wayland): the shell on both panels, taps, spanning, panel power, the
   power key, the tent posture; edge swipes, hinge drags and rotation not yet
   (scripts/sim/README.md). Not tested on a phone.
+- Folio (`shell/duo-folio`), an ink-first dual-screen shell, slice 1: a Journal
+  of ink pages on the left panel (pen, eraser, lasso, undo, tasks and pins
+  cut from ink), a Today panel on the right (date, Next tasks, Messages,
+  Now playing, Battery, Pinned note) and one status bar over both panels.
+  `duo-sim --shell folio|classic` picks the shell; the simulator's lock, run
+  directories and profile are now per checkout. Tried only in the desktop
+  simulator on CachyOS with KDE Plasma (both panels, a seeded Journal,
+  a notification, a terminal named in the bar, a clean stop); drawing by hand
+  not yet. Not tested on a phone, and not in the phone's image
+  (shell/duo-folio/README.md).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

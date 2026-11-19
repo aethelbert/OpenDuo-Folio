@@ -69,9 +69,14 @@ shell (status bars, home screen, dock, app grid opened by tapping its
 button), an app placed on a panel and spanned across the hinge, a panel
 switched off, the power key from the control panel (short: screen off and
 on; long: ignored, as on the phone), the tent posture (one panel lit), a
-second launch refused, a launch after a killed one. **Not tried yet:** the
-edge swipes, a drag across the hinge, releasing the button outside the
-window, rotation, F12. None of it has been tried on a phone.
+second launch refused, a launch after a killed one. With `--shell folio`: both
+panels (Journal and bar, Today and bar), a seeded page, tasks and pin, a
+notification from `notify-send`, a terminal started from the control socket
+(the bar's pill names it), a clean stop that keeps the ink, and a second
+checkout's simulator running at the same time. **Not tried yet:** the edge
+swipes, a drag across the hinge, releasing the button outside the window,
+rotation, F12, and drawing, erasing and lassoing by hand in Folio. None of it
+has been tried on a phone.
 
 ## What is simulated, what is not
 
