@@ -30,8 +30,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   SIM PIN, notifications), with a Folio look for duo-lock and the pen routed
   to the Journal by duo-wc. Tried on one Surface Duo 2: Folio starts on both
   panels; writing and erasing with the Surface Pen work. Not tried there yet:
-  the lock screen, calls, the SIM PIN dialog, landscape. Not in the phone's
-  image (shell/duo-folio/README.md).
+  calls, the SIM PIN dialog, landscape. Not in the phone's image
+  (shell/duo-folio/README.md). Folio's lock screen shows the clock on the
+  rightmost lit panel only (tried on the phone). Folio's own app menu and
+  shade are drawers that duo-wc moves with the finger (`drawer.rs`: drawn
+  where the finger pulls them every frame, settled on a spring); tried on the
+  phone with synthetic swipes and in the simulator.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

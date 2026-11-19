@@ -11,6 +11,12 @@ one phone, 19 November 2026: Folio starts as the shell on both panels, and writi
 with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
 Folio lock screen, a call, the SIM PIN dialog, landscape (Today's lower tiles are cut off).
 
+Swipes: up from the bottom edge pulls Folio's app menu, down from the top edge its shade; both
+follow the finger (duo-wc moves them, `compositor/duo-wc/src/drawer.rs`) and settle open or closed
+on a spring. A swipe from the other edge pushes an open one back; swipe up and hold is the task
+overview. Tried on the phone with synthetic swipes (duo-wc/tools/touch.py) and in the simulator;
+how fluid it feels is for the owner's fingers to judge.
+
 Install on a phone: `shell/duo-shell/install.sh`, `compositor/duo-wc/install.sh` (the pen
 change), `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh enable`. Back to the
 classic shell: `shell/duo-folio/install.sh disable` (or delete `/etc/duo2/folio`); three failed
