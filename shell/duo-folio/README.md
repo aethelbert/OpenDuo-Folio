@@ -23,8 +23,8 @@ scripts/sim/duo-sim --shell folio     # the desktop simulator with this shell
 scripts/sim/duo-sim --shell classic   # the default: duo-shell
 ```
 
-In the simulator the mouse is a finger ("Finger writes" is on by default, so
-dragging draws); there is no pen there.
+Only the pen writes in the Journal by default; "Finger writes" (in the bar's menu) lets a
+finger write too. In the simulator the mouse is a finger and there is no pen, so turn it on there.
 
 ## What slice 1 has
 

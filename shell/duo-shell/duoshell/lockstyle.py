@@ -47,6 +47,20 @@ def anchor(style: Style, w: float, h: float) -> Anchor:
     """Where the clock and the date go on a w x h panel."""
     if style.align == "left":
         size = min(96.0, w * 0.26)  # the clock never outgrows a narrow panel
-        clock_y = h * 0.21
-        return Anchor(w * 0.09, clock_y, h * 0.255, clock_y - size * 0.95, size, 18.0, "left")
+        # the rule above the clock keeps a margin from the top edge, also on its side
+        clock_y = max(h * 0.21, size * 0.95 + h * 0.06)
+        date_y = clock_y + max(28.0, size * 0.36)
+        return Anchor(w * 0.09, clock_y, date_y, clock_y - size * 0.95, size, 18.0, "left")
     return Anchor(w / 2, h * 0.17, h * 0.225, None, 84.0, 17.0, "centre")
+
+
+def clock_panels(style: Style, panels: dict[str, float], lit: list[str]) -> set[str]:
+    """The lock panels that show the clock and the date. Classic: every panel. Folio: one, the
+    rightmost lit panel (by its x in the compositor's layout), or the rightmost panel when none
+    is lit yet (the screens come on after the lock is drawn)."""
+    if style.align != "left":
+        return set(panels)
+    candidates = [name for name in panels if name in lit] or list(panels)
+    if not candidates:
+        return set()
+    return {max(candidates, key=lambda name: panels[name])}

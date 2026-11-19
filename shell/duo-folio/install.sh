@@ -55,7 +55,11 @@ sudo mv /usr/local/lib/duo-folio.new /usr/local/lib/duo-folio
 sudo rm -rf /usr/local/lib/duo-folio.old
 sudo ln -sf /usr/local/lib/duo-folio/duo-folio /usr/local/bin/duo-folio
 rm -rf $stage
-echo 'installed: /usr/local/lib/duo-folio (not enabled: ./install.sh enable)'"
+if [ -e /etc/duo2/folio ]; then
+    echo 'installed: /usr/local/lib/duo-folio (enabled: the next shell start is Folio)'
+else
+    echo 'installed: /usr/local/lib/duo-folio (not enabled: ./install.sh enable)'
+fi"
     ;;
 enable)
     duo2_ssh 'test -x /usr/local/bin/duo-folio || { echo "duo-folio is not installed: ./install.sh first" >&2; exit 1; }

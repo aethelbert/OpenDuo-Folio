@@ -27,7 +27,7 @@ from .compositor import WcLink, window_request
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
-from .settings import FINGER_WRITES, SettingsStore
+from .settings import SettingsStore, finger_writes
 from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
@@ -173,7 +173,7 @@ def _build_class():
             self.pins = ClipStore(data / "pins.json")
             self.next_list = NextList(2)
             self._next_key = None
-            self.finger_writes = bool(self.settings.get(FINGER_WRITES, True))
+            self.finger_writes = finger_writes(self.settings)
             self.link = WcLink(lambda _state: None)  # requests only; the classic shell listens
             self.journal = JournalView(
                 self.store,

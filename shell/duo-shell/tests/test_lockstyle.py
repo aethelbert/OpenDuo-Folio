@@ -40,10 +40,49 @@ class Styles(unittest.TestCase):
         self.assertLess(folio.rule_y, folio.clock_y - folio.clock_size * 0.6)  # the rule is above
         self.assertGreater(folio.clock_size, 80)
 
+    def test_folio_rule_keeps_a_margin_in_landscape(self):
+        # on its side (757 x 538) the rule sat 22 px from the top edge
+        a = lockstyle.anchor(lockstyle.get("folio"), 757, 538)
+        self.assertGreaterEqual(a.rule_y, 538 * 0.06)
+        for w, h in ((757, 538), (538, 757)):  # the date clears the clock's baseline, both ways
+            b = lockstyle.anchor(lockstyle.get("folio"), w, h)
+            self.assertGreaterEqual(b.date_y - b.clock_y, 28)
+
     def test_folio_clock_fits_a_narrow_panel(self):
         # 12 characters of date at its size must not leave the panel: the clock scales down
         a = lockstyle.anchor(lockstyle.get("folio"), 300, 500)
         self.assertLessEqual(a.clock_size, 300 * 0.28)
+
+
+class ClockPanels(unittest.TestCase):
+    PANELS = {"DSI-1": 0.0, "DSI-2": 600.0}
+
+    def test_classic_shows_the_clock_on_every_panel(self):
+        self.assertEqual(
+            lockstyle.clock_panels(lockstyle.get("classic"), self.PANELS, ["DSI-1"]),
+            {"DSI-1", "DSI-2"},
+        )
+
+    def test_folio_shows_it_on_the_rightmost_lit_panel(self):
+        folio = lockstyle.get("folio")
+        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["DSI-1", "DSI-2"]), {"DSI-2"})
+        # only the left panel lit (folded back, the right one dark): the clock is there
+        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["DSI-1"]), {"DSI-1"})
+
+    def test_folio_with_nothing_lit_uses_the_rightmost_panel(self):
+        folio = lockstyle.get("folio")
+        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, []), {"DSI-2"})
+
+    def test_position_decides_not_the_name(self):
+        # rotated: DSI-2 laid out to the left of DSI-1
+        folio = lockstyle.get("folio")
+        swapped = {"DSI-1": 600.0, "DSI-2": 0.0}
+        self.assertEqual(lockstyle.clock_panels(folio, swapped, []), {"DSI-1"})
+
+    def test_lit_names_that_are_not_lock_panels_are_ignored(self):
+        folio = lockstyle.get("folio")
+        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["HDMI-A-1"]), {"DSI-2"})
+        self.assertEqual(lockstyle.clock_panels(folio, {}, ["DSI-1"]), set())
 
 
 if __name__ == "__main__":

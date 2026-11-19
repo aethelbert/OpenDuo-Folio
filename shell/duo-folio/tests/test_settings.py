@@ -36,5 +36,17 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue((self.path.parent / "settings.json.bad").exists())
 
 
+class FingerWrites(unittest.TestCase):
+    def test_off_unless_the_owner_turns_it_on(self):
+        # Only the pen writes by default; a finger writes only with the setting on.
+        from duofolio.settings import finger_writes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SettingsStore(pathlib.Path(tmp) / "settings.json")
+            self.assertFalse(finger_writes(store))
+            store.set("finger_writes", True)
+            self.assertTrue(finger_writes(store))
+
+
 if __name__ == "__main__":
     unittest.main()

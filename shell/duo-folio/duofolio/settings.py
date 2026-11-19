@@ -4,7 +4,7 @@ import pathlib
 
 from .journalstore import atomic_write_json, read_or_aside
 
-FINGER_WRITES = "finger_writes"  # default True: a finger draws in the Journal, not only the pen
+FINGER_WRITES = "finger_writes"  # off by default: only the pen writes; on, a finger writes too
 
 
 def _object(data) -> dict:
@@ -24,3 +24,8 @@ class SettingsStore:
     def set(self, key: str, value) -> None:
         self._data[key] = value
         atomic_write_json(self.path, self._data)
+
+
+def finger_writes(store: "SettingsStore") -> bool:
+    """Whether a finger writes in the Journal (the setting; off unless the owner turned it on)."""
+    return bool(store.get(FINGER_WRITES, False))

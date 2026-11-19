@@ -41,7 +41,7 @@ class InkCanvas(Gtk.DrawingArea):
         self.tool = "pen"  # "pen" | "eraser" | "lasso"
         self._eraser_end = False  # the Surface Pen's eraser end is the one down
         self.color = tokens.INK
-        self.finger_writes = True
+        self.finger_writes = False  # only the pen writes unless the setting says so
         self.selection: list[str] = []
         self.page = page
         self.history = history

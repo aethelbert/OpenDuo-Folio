@@ -20,7 +20,7 @@ from .clips import ClipStore
 from .history import History
 from .icons import svg_image
 from .journalstore import JournalStore
-from .settings import FINGER_WRITES, SettingsStore
+from .settings import FINGER_WRITES, SettingsStore, finger_writes
 from .strokes import PEN_COLORS, Page
 from .todaymodel import MONTHS, WEEKDAYS
 
@@ -80,7 +80,7 @@ class JournalView(Gtk.Box):
         self.canvas = InkCanvas(
             empty, self.history, on_changed=self._changed, on_selection=self._selection_changed
         )
-        self.canvas.finger_writes = bool(settings.get(FINGER_WRITES, True))
+        self.canvas.finger_writes = finger_writes(settings)
 
         self._build()
         store.prune_trailing_empty()

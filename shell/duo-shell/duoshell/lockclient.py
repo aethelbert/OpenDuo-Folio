@@ -636,6 +636,10 @@ class LockClient:
             self.paint_emergency(ctx, w, h, held)
             return
         now = time.localtime()
+        if panel.name not in self.clock_panels():
+            # Folio: the clock and the date on one panel only; this one keeps the way to unlock.
+            self.paint_unlock_parts(ctx, w, h, panel, held)
+            return
         spot = lockstyle.anchor(self.look, w, h)
         put = left_text if spot.align == "left" else centred
         if spot.rule_y is not None:  # Folio's accent rule above the clock
@@ -649,6 +653,10 @@ class LockClient:
         ctx.set_source_rgba(0.95, 0.953, 0.96, 0.62)
         put(ctx, time.strftime(timefmt.date_long("%d"), now), spot.x, spot.date_y, spot.date_size)
 
+        self.paint_unlock_parts(ctx, w, h, panel, held)
+
+    def paint_unlock_parts(self, ctx, w, h, panel, held):
+        """Below the clock: the call card, the emergency button, the swipe hint or the PIN pad."""
         if self.card_shown():
             self.paint_card(ctx, w, h, panel, held)
         else:
@@ -735,6 +743,25 @@ class LockClient:
             size = r * (0.55 if key != "ok" else 0.45)
             # Digits share one baseline (that of "0"), so they sit alike in their circles.
             middle(ctx, label, cx, cy, size, ref="0" if key.isdigit() else None)
+
+    def clock_panels(self):
+        """The panels that show the clock (lockstyle.clock_panels), from the compositor's layout
+        and which panels are lit; asked again at most every 2 s."""
+        cached = getattr(self, "_clock_cache", None)
+        if cached is not None and time.monotonic() - cached[0] < 2:
+            return cached[1]
+        names = [p.name for p in self.panels if p.name]
+        positions = {name: float(i) for i, name in enumerate(sorted(names))}  # if wc is mute
+        lit = []
+        try:
+            layout = wallpaper.panels_from_outputs(wc.request("get_outputs").get("outputs"))
+            positions.update({n: float(layout[n][0]) for n in names if n in layout})
+            lit = list(wc.request("get_state").get("lit") or [])
+        except (OSError, RuntimeError, ValueError, AttributeError, TypeError, KeyError):
+            pass
+        chosen = lockstyle.clock_panels(self.look, positions, lit)
+        self._clock_cache = (time.monotonic(), chosen)
+        return chosen
 
     def call_status(self):
         call = self.call or {}
