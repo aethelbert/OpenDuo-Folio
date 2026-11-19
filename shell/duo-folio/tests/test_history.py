@@ -1,0 +1,67 @@
+"""Tests of the undo history."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from duofolio import tokens
+from duofolio.history import History
+from duofolio.strokes import Page, Point, Stroke
+
+
+def stroke(name):
+    return Stroke(name, tokens.INK, 0.004, [Point(0.1, 0.1)])
+
+
+def ids(page):
+    return [s.id for s in page.strokes]
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.page = Page(1, "2026-11-19", [])
+        self.h = History(self.page)
+
+    def test_undo_redo_order(self):
+        self.h.add(stroke("s1"))
+        self.h.add(stroke("s2"))
+        self.assertTrue(self.h.undo())
+        self.assertEqual(ids(self.page), ["s1"])
+        self.assertTrue(self.h.redo())
+        self.assertEqual(ids(self.page), ["s1", "s2"])
+        self.assertFalse(self.h.redo())
+
+    def test_add_after_undo_clears_redo(self):
+        self.h.add(stroke("s1"))
+        self.h.undo()
+        self.assertTrue(self.h.can_redo)
+        self.h.add(stroke("s2"))
+        self.assertFalse(self.h.can_redo)
+        self.assertEqual(ids(self.page), ["s2"])
+
+    def test_remove_is_undoable_and_restores_position(self):
+        for n in ("a", "b", "c"):
+            self.h.add(stroke(n))
+        removed = self.h.remove(["a", "c"])
+        self.assertEqual([s.id for s in removed], ["a", "c"])
+        self.assertEqual(ids(self.page), ["b"])
+        self.assertTrue(self.h.undo())
+        self.assertEqual(ids(self.page), ["a", "b", "c"])
+        self.assertTrue(self.h.redo())
+        self.assertEqual(ids(self.page), ["b"])
+
+    def test_unknown_ids_record_nothing(self):
+        self.assertEqual(self.h.remove(["nope"]), [])
+        self.assertFalse(self.h.can_undo)
+
+    def test_limit(self):
+        h = History(self.page, limit=3)
+        for n in range(5):
+            h.add(stroke("s%d" % n))
+        self.assertEqual([h.undo() for _ in range(4)], [True, True, True, False])
+        self.assertEqual(ids(self.page), ["s0", "s1"])
+
+
+if __name__ == "__main__":
+    unittest.main()
