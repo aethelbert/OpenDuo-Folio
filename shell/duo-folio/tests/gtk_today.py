@@ -131,19 +131,17 @@ render(empty, empty_picture, background=tokens.NIGHT)
 check(len(colours(empty_picture)) > 4, "the empty picture has colours")
 check(not has_colour(empty_picture, tokens.AMBER_TEXT), "no amber when there is nothing waiting")
 print("pictures:", picture, empty_picture)
-# On its side (wider than tall): the four tiles in one row, the weekday smaller, nothing cut off.
+# On its side (wider than tall): the tiles move to a column of their own beside the day and Next
+# (two by two), so nothing is cut off; upright they go back under Next.
 wide = TodayView()
 wide.set_wide(True)
 check(wide.has_css_class("wide"), "the wide look is on")
+check(wide.grid.get_parent() is wide.side, "on its side the tiles are in the side column")
 spots = [
     wide.grid.query_child(c)[:2]
     for c in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab)
 ]
-check(spots == [(0, 0), (1, 0), (2, 0), (3, 0)], "four tiles in one row: %r" % spots)
+check(spots == [(0, 0), (1, 0), (0, 1), (1, 1)], "two by two: %r" % spots)
 wide.set_wide(False)
-spots = [
-    wide.grid.query_child(c)[:2]
-    for c in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab)
-]
-check(spots == [(0, 0), (1, 0), (0, 1), (1, 1)], "upright again: two by two: %r" % spots)
+check(wide.grid.get_parent() is wide.body, "upright the tiles are back under Next")
 sys.exit(1 if failures else 0)

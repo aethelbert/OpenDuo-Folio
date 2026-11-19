@@ -66,11 +66,20 @@ class TodayView(Gtk.Box):
         pad = MOCK(24)
         if top_inset:
             self.append(Gtk.Box(height_request=top_inset))
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        # The day and Next on the left; on its side (set_wide) the tiles get a column of
+        # their own on the right, so the panel's short height is not overrun.
+        row = Gtk.Box(spacing=pad)
+        self.append(row)
+        body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         body.set_margin_start(pad)
         body.set_margin_end(pad)
         body.set_margin_top(MOCK(18))
-        self.append(body)
+        row.append(body)
+        self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        self.side.set_margin_end(pad)
+        self.side.set_margin_top(MOCK(18))
+        self.side.set_visible(False)
+        row.append(self.side)
         self.weekday = _label("", "folio-weekday")
         self.dateline = _label("", "folio-dateline")
         body.append(self.weekday)
@@ -147,20 +156,17 @@ class TodayView(Gtk.Box):
     # -- the day ------------------------------------------------------------------
 
     def set_wide(self, wide: bool) -> None:
-        """The panel on its side (wider than tall): the four tiles in one row and a smaller
-        weekday, so nothing is cut off at the bottom; upright: two by two."""
+        """The panel on its side (wider than tall): the tiles in a column of their own beside
+        the day and Next, and a smaller weekday; upright: the tiles under Next."""
         if wide == self.has_css_class("wide"):
             return
         if wide:
             self.add_css_class("wide")
         else:
             self.remove_css_class("wide")
-        slabs = (self.messages_slab, self.player_slab, self.battery_slab, self.pin_slab)
-        for slab in slabs:
-            self.grid.remove(slab)
-        for i, slab in enumerate(slabs):
-            column, row = (i, 0) if wide else (i % 2, i // 2)
-            self.grid.attach(slab, column, row, 1, 1)
+        self.grid.get_parent().remove(self.grid)
+        (self.side if wide else self.body).append(self.grid)
+        self.side.set_visible(wide)
 
     def set_day(self, d: datetime.date, weather: str | None) -> None:
         self.weekday.set_text(weekday(d))
