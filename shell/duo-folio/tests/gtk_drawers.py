@@ -18,7 +18,8 @@ from gtkutil import colours, has_colour, render, spin  # noqa: E402
 from duofolio import style, tokens  # noqa: E402
 from duofolio.appmenu import AppEntry  # noqa: E402
 from duofolio.drawerviews import AppMenuView, Note, ShadeView  # noqa: E402
-from duofolio.shademodel import tiles  # noqa: E402
+from duofolio.mpris import PlayerInfo  # noqa: E402
+from duofolio.shademodel import Readings, quick_icons, setting_tiles  # noqa: E402
 
 OUT = os.environ.get("OUT", "/tmp")
 failures = []
@@ -77,39 +78,79 @@ render(menu, os.path.join(OUT, "apps.png"), background=tokens.NIGHT)
 check(len(colours(os.path.join(OUT, "apps.png"))) > 3, "the app menu picture has colours")
 w1.close()
 
-# The shade: tiles, the clock on one panel only, notifications with open and dismiss.
+# The shade (mockup board 9): the notes face (icons, notifications, media) and the settings face.
 shade = ShadeView()
-tapped, opened, dismissed, cleared, closed = [], [], [], [], []
+tapped, opened, dismissed, acted, cleared, closed, gear, bright = [], [], [], [], [], [], [], []
 shade.on_tile = tapped.append
 shade.on_note_open = opened.append
 shade.on_note_dismiss = dismissed.append
+shade.on_note_action = lambda nid, key: acted.append((nid, key))
 shade.on_clear = lambda: cleared.append(1)
 shade.on_close = lambda: closed.append(1)
-shade.set_clock("20:41", "Thursday, 19 November", True)
-shade.set_tiles(tiles({"bluetooth": True}, wifi_on=True))
+shade.on_settings = lambda: gear.append(1)
+shade.on_brightness = bright.append
+readings = Readings(wifi=True, wifi_name="Home", bluetooth=True, rotate_auto=True, torch=False)
+shade.set_header("9:41", "Thu 19 Nov · 78%", True)
+shade.set_quick(quick_icons(readings))
+shade.set_settings(setting_tiles(readings))
+shade.set_brightness(60, False)
 shade.set_notes(
-    [Note(7, "Messages", "Mira", "leaving at 5"), Note(8, "Mail", "Report", "attached")]
+    [
+        Note(7, "Messages · Mira", "leaving work at 5, ok?", "", "now", (("reply", "Reply"),)),
+        Note(8, "Mail · 2 new", "Lease office", "Theo — Photos", "09:12", ()),
+    ]
 )
+shade.set_player(PlayerInfo("org.mpris.MediaPlayer2.x", "Night Drive", "Artist", True, 60.0, 180.0))
+shade.set_single(True)
 w2 = show(shade)
 text = labels(shade)
-check("20:41" in text and "Thursday, 19 November" in text, "the shade shows the time and date")
-check("Mira" in text and "Report" in text, "the notifications show")
-shade.tile_buttons["wifi"].emit("clicked")
-check(tapped == ["wifi"], "a tile tap is reported: %r" % tapped)
-check(shade.tile_buttons["wifi"].has_css_class("on"), "an on tile looks on")
-check(not shade.tile_buttons["dnd"].has_css_class("on"), "an off tile looks off")
+check(shade.face == "notes", "the first pull shows the notes face")
+check("9:41" in text and "Thu 19 Nov · 78%" in text, "the header has the time and the date line")
+check("leaving work at 5, ok?" in text and "Lease office" in text, "the notifications show")
+check("Night Drive" in text, "the media card shows what plays")
+check(shade.footer.get_visible(), "one screen: 'pull again for every setting' shows")
+check(len(shade.quick_buttons) == 6, "six round icons: %d" % len(shade.quick_buttons))
+check(shade.quick_buttons["wifi"].has_css_class("on"), "an on icon looks on")
+check(not shade.quick_buttons["dnd"].has_css_class("on"), "an off icon looks off")
+shade.quick_buttons["wifi"].emit("clicked")
+check(tapped == ["wifi"], "an icon tap is reported: %r" % tapped)
 shade.note_rows[7][0].emit("clicked")
 shade.note_rows[8][1].emit("clicked")
+shade.note_rows[7][2]["reply"].emit("clicked")
 check(opened == [7] and dismissed == [8], "open and dismiss: %r %r" % (opened, dismissed))
+check(acted == [(7, "reply")], "a notification's action: %r" % acted)
 shade.clear_button.emit("clicked")
 check(cleared == [1], "clear all")
 render(shade, os.path.join(OUT, "shade.png"), background=tokens.NIGHT)
 check(has_colour(os.path.join(OUT, "shade.png"), tokens.NIGHT), "the shade is Night")
-shade.set_clock("20:41", "Thursday, 19 November", False)
-check(not shade.clock.get_visible(), "no clock on the other panel")
+shade.set_face("settings")
+spin(300)
+text = labels(shade)
+check(shade.face == "settings", "the second pull shows every setting")
+check("Mobile data" in text and "Home" in text and "Automatic" in text, "settings with subtitles")
+shade.setting_buttons["bluetooth"].emit("clicked")
+check(tapped[-1] == "bluetooth", "a setting tap is reported")
+shade.gear.emit("clicked")
+check(gear == [1], "the gear opens Settings")
+shade.set_single(False)
+check(not shade.footer.get_visible(), "two screens: no 'pull again' footer")
+shade.set_header("9:41", "Thu 19 Nov · 78%", False)
+check(not shade.time.get_visible(), "the time hidden where another panel shows it")
+shade.set_face("notes")
 shade.set_notes([])
 check("No notifications" in labels(shade), "an empty shade says so")
 w2.close()
 
-print("pictures:", os.path.join(OUT, "apps.png"), os.path.join(OUT, "shade.png"))
+# The settings face on its own (a fresh view: broadway's snapshot of a relaid-out stack is empty).
+second = ShadeView()
+second.set_header("9:41", "", True)
+second.set_settings(setting_tiles(readings))
+second.set_brightness(60, False)
+second.set_face("settings")
+w3 = show(second)
+render(second, os.path.join(OUT, "shade-settings.png"), background=tokens.NIGHT)
+check(len(colours(os.path.join(OUT, "shade-settings.png"))) > 3, "the settings picture has colours")
+w3.close()
+
+print("pictures:", OUT + "/apps.png", OUT + "/shade.png", OUT + "/shade-settings.png")
 sys.exit(1 if failures else 0)

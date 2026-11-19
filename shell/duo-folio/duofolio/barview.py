@@ -117,6 +117,12 @@ class BarView(Gtk.Box):
 
     # -- content ------------------------------------------------------------------
 
+    def set_paper(self, paper: bool) -> None:
+        """The Journal's panel (paper) or Today's (night): the bar takes its panel's colours."""
+        self.left = paper
+        self.add_css_class("folio-bar-left" if paper else "folio-bar-right")
+        self.remove_css_class("folio-bar-right" if paper else "folio-bar-left")
+
     def set_status(
         self,
         clock: str,

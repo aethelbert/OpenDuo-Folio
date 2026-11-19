@@ -131,4 +131,19 @@ render(empty, empty_picture, background=tokens.NIGHT)
 check(len(colours(empty_picture)) > 4, "the empty picture has colours")
 check(not has_colour(empty_picture, tokens.AMBER_TEXT), "no amber when there is nothing waiting")
 print("pictures:", picture, empty_picture)
+# On its side (wider than tall): the four tiles in one row, the weekday smaller, nothing cut off.
+wide = TodayView()
+wide.set_wide(True)
+check(wide.has_css_class("wide"), "the wide look is on")
+spots = [
+    wide.grid.query_child(c)[:2]
+    for c in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab)
+]
+check(spots == [(0, 0), (1, 0), (2, 0), (3, 0)], "four tiles in one row: %r" % spots)
+wide.set_wide(False)
+spots = [
+    wide.grid.query_child(c)[:2]
+    for c in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab)
+]
+check(spots == [(0, 0), (1, 0), (0, 1), (1, 1)], "upright again: two by two: %r" % spots)
 sys.exit(1 if failures else 0)

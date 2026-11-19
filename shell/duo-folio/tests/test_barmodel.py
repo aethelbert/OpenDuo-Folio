@@ -16,7 +16,9 @@ from duofolio.barmodel import (
     battery_icon_name,
     distinct_apps,
     front_window,
+    layout_roles,
     panel_roles,
+    role_content,
     seconds_until_next_minute,
     windows_from_state,
 )
@@ -162,6 +164,36 @@ class Bar(unittest.TestCase):
         self.assertEqual(seconds_until_next_minute(12.4), 48)
         self.assertEqual(seconds_until_next_minute(59.9), 1)  # never 0: no busy loop at :00
         self.assertEqual(seconds_until_next_minute(59.0), 1)
+
+    def test_side_by_side_panels_split_the_bar(self):
+        roles = layout_roles([("DSI-1", 0, 0), ("DSI-2", 600, 0)])
+        self.assertEqual((roles.first, roles.second, roles.stacked), ("DSI-1", "DSI-2", False))
+        self.assertEqual(roles.bar("DSI-1"), "status")
+        self.assertEqual(roles.bar("DSI-2"), "menu")
+
+    def test_stacked_panels_put_the_whole_bar_on_the_top_one(self):
+        # landscape: one panel above the other; the top one may be either connector
+        roles = layout_roles([("DSI-1", 0, 600), ("DSI-2", 0, 0)])
+        self.assertEqual((roles.first, roles.second, roles.stacked), ("DSI-2", "DSI-1", True))
+        self.assertEqual(roles.bar("DSI-2"), "all")
+        self.assertEqual(roles.bar("DSI-1"), "none")
+        self.assertEqual(roles.bar("HDMI-A-1"), "none")
+
+    def test_one_panel_has_the_whole_bar(self):
+        roles = layout_roles([("DSI-1", 0, 0)])
+        self.assertEqual(roles.bar("DSI-1"), "all")
+
+    def test_role_content(self):
+        w = win(app_id="org.kde.konsole", title="Konsole")
+        waiting = [Waiting("k%d" % i, "n", "i") for i in range(4)]
+        all_ = role_content("all", w, waiting, True)
+        self.assertTrue(all_.clock and all_.status)
+        self.assertEqual(all_.pill_label, "Konsole")
+        self.assertEqual((len(all_.glyphs), all_.more), (GLYPH_LIMIT, 1))
+        none = role_content("none", w, waiting, True)
+        self.assertFalse(none.clock or none.status or none.pill_label or none.glyphs)
+        self.assertEqual(role_content("status", w, waiting, True).pill_label, None)
+        self.assertTrue(role_content("menu", w, waiting, True).pill_label)
 
     def test_panel_roles_ignore_external_displays(self):
         both = [("DSI-1", 0), ("DSI-2", 600), ("DP-1", 1500)]

@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio.appmenu import AppEntry, menu_entries
-from duofolio.shademodel import Tile, tiles
+from duofolio.shademodel import Readings, SettingTile, quick_icons, setting_tiles
 
 
 class Info:
@@ -58,19 +58,49 @@ class AppMenu(unittest.TestCase):
 
 
 class Shade(unittest.TestCase):
-    def test_tiles_follow_the_shell_state(self):
-        state = {"bluetooth": True, "dnd": False, "airplane": False}
-        got = {t.key: t for t in tiles(state, wifi_on=True)}
-        self.assertEqual(list(got), ["wifi", "bluetooth", "dnd", "airplane"])
-        self.assertTrue(got["wifi"].on and got["bluetooth"].on)
-        self.assertFalse(got["dnd"].on or got["airplane"].on)
-        self.assertIsInstance(got["wifi"], Tile)
+    ALL = Readings(
+        wifi=True,
+        wifi_name="Home",
+        bluetooth=True,
+        dnd=False,
+        airplane=False,
+        torch=False,
+        rotate_auto=True,
+        finger_writes=False,
+        mobile={"present": True, "state": "connected", "tech": "lte", "data": "on"},
+    )
 
-    def test_unknown_states_show_off_and_wifi_unavailable_without_rfkill(self):
-        got = {t.key: t for t in tiles({}, wifi_on=None)}
-        self.assertFalse(got["wifi"].available)
-        self.assertFalse(got["bluetooth"].on)
-        self.assertTrue(got["dnd"].available)
+    def test_the_icon_row_is_the_mockups(self):
+        row = quick_icons(self.ALL)
+        self.assertEqual(
+            [t.key for t in row], ["wifi", "bluetooth", "dnd", "torch", "rotate", "pen"]
+        )
+        on = {t.key for t in row if t.on}
+        self.assertEqual(on, {"wifi", "bluetooth", "rotate"})
+        self.assertTrue(next(t for t in row if t.key == "pen").accent)  # the pen tile is amber
+
+    def test_every_setting_has_a_title_and_a_subtitle(self):
+        tiles = {t.key: t for t in setting_tiles(self.ALL)}
+        self.assertEqual(
+            list(tiles), ["wifi", "bluetooth", "data", "airplane", "dnd", "torch", "rotate", "pen"]
+        )
+        self.assertEqual((tiles["wifi"].title, tiles["wifi"].subtitle), ("Wi-Fi", "Home"))
+        self.assertEqual(tiles["data"].subtitle, "LTE")
+        self.assertEqual(tiles["rotate"].subtitle, "Automatic")
+        self.assertEqual(tiles["pen"].subtitle, "Pen only")
+        self.assertEqual(tiles["dnd"].subtitle, "Off")
+        self.assertIsInstance(tiles["wifi"], SettingTile)
+
+    def test_what_the_phone_lacks_is_unavailable_not_missing(self):
+        bare = Readings()
+        tiles = {t.key: t for t in setting_tiles(bare)}
+        self.assertFalse(tiles["wifi"].available)
+        self.assertFalse(tiles["torch"].available)
+        self.assertFalse(tiles["data"].available)
+        self.assertEqual(tiles["data"].subtitle, "No SIM")
+        self.assertTrue(tiles["dnd"].available)
+        pen = setting_tiles(Readings(finger_writes=True))[-1]
+        self.assertEqual((pen.key, pen.on, pen.subtitle), ("pen", True, "Ink anywhere"))
 
 
 if __name__ == "__main__":

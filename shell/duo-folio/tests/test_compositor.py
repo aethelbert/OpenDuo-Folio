@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "duo-shell"))
 from duofolio.barmodel import WindowInfo
-from duofolio.compositor import WcLink, window_request
+from duofolio.compositor import WcLink, drawer_request, window_request
 
 OUTPUTS = ["DSI-1", "DSI-2"]
 
@@ -66,6 +66,17 @@ class Link(unittest.TestCase):
         self.assertEqual(link.state["windows"], [{"id": 1}])
         self.assertEqual(events[0]["kind"], "long")
         self.assertEqual(len(events), 1)
+
+
+class DrawerRequest(unittest.TestCase):
+    def test_set_drawer_never_passes_name_twice(self):
+        # wc.request(name, **args) takes the request's name itself: the drawer is "drawer"
+        request, args = drawer_request("DSI-1", "apps", open=False)
+        self.assertEqual(request, "set_drawer")
+        self.assertEqual(args, {"output": "DSI-1", "drawer": "apps", "open": False})
+        self.assertNotIn("name", args)
+        _, args = drawer_request("DSI-2", "shade", closable=True)
+        self.assertEqual(args, {"output": "DSI-2", "drawer": "shade", "closable": True})
 
 
 if __name__ == "__main__":

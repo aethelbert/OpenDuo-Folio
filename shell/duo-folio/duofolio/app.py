@@ -21,16 +21,23 @@ from gi.repository import Gtk4LayerShell as LayerShell
 from . import style, tokens
 from .appinfo import desktop_app_info
 from .appmenu import menu_entries
-from .barmodel import bar_content, distinct_apps, front_window, panel_roles, windows_from_state
+from .barmodel import (
+    Roles,
+    distinct_apps,
+    front_window,
+    layout_roles,
+    role_content,
+    windows_from_state,
+)
 from .barview import BarView
 from .clips import ClipStore
-from .compositor import WcLink, window_request
+from .compositor import WcLink, drawer_request, window_request
 from .drawerviews import AppMenuView, Note, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
-from .shademodel import tiles
+from .shademodel import Readings, quick_icons, setting_tiles
 from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
@@ -141,6 +148,13 @@ class FolioHome:
             self.shade.on_note_dismiss = shell.note_dismiss
             self.shade.on_clear = shell.notes_clear
             self.shade.on_close = lambda: shell.close_drawer(self.name, "shade")
+            self.shade.on_note_action = lambda nid, key: shell.note_action(self.name, nid, key)
+            self.shade.on_settings = lambda: shell.open_settings_from_shade(self.name)
+            self.shade.on_brightness = shell.set_brightness
+            self.shade.on_auto_brightness = shell.set_auto_brightness
+            self.shade.on_player_toggle = lambda: shell.mpris.play_pause()
+            self.shade.on_closable = lambda ok: shell.drawer_closable(self.name, "shade", ok)
+            self.apps.on_closable = lambda ok: shell.drawer_closable(self.name, "apps", ok)
             for view, namespace in ((self.apps, "duo-folio-apps"), (self.shade, "duo-folio-shade")):
                 window = LayerWindow(
                     shell.app, monitor, LayerShell.Layer.OVERLAY, namespace, EVERY, -1
@@ -180,7 +194,7 @@ class FolioHome:
 
 def _build_class():
     """`FolioShell`: duo-shell's Shell with Folio's panels (built here, as duo-shell is imported late)."""
-    from duoshell import status, timefmt
+    from duoshell import mobilemodel, status, timefmt
     from duoshell.main import APP_ID as SHELL_APP_ID
     from duoshell.main import Shell
 
@@ -211,10 +225,17 @@ def _build_class():
                 top_inset=tokens.BAR_HEIGHT,
             )
             self.today = TodayView(top_inset=tokens.BAR_HEIGHT)
+            # Today scrolls if a panel is ever too short for it (a safety net: on its side it
+            # also turns wide, _relayout).
+            self.today_scroll = Gtk.ScrolledWindow()
+            self.today_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            self.today_scroll.set_child(self.today)
+            self._roles_now = None
             self.today.on_task_toggle = self.task_toggle
             self.today.on_task_open = self.task_open
             self.today.on_messages_tap = lambda: self.launch_desktop_id(MESSAGES_DESKTOP_ID)
-            self.mpris = MprisWatcher(self.today.set_player)
+            self.player = None
+            self.mpris = MprisWatcher(self.player_changed)
             self.today.on_player_toggle = self.mpris.play_pause
             self.left = self.right = None
             super().__init__(app)
@@ -230,30 +251,34 @@ def _build_class():
 
         # -- the panels ---------------------------------------------------------------
 
-        def _roles(self):
+        def _layout(self) -> Roles:
             monitors = [self.monitors.get_item(i) for i in range(self.monitors.get_n_items())]
-            return panel_roles(
+            return layout_roles(
                 [
-                    (m.get_connector() or "", m.get_geometry().x)
+                    (m.get_connector(), m.get_geometry().x, m.get_geometry().y)
                     for m in monitors
                     if m.get_connector()
                 ]
             )
 
         def make_bar(self, monitor):
-            self.left, self.right = self._roles()
+            roles = self._layout()
+            self.left, self.right = roles.first, roles.second
+            # A rotation changes the layout: the roles follow (the bar to the top, Today wide).
+            monitor.connect("notify::geometry", lambda *_a: GLib.idle_add(self._relayout))
             log("bar on", monitor.get_connector())
             return FolioBar(self, monitor, left=monitor.get_connector() == self.left)
 
         def make_home(self, monitor):
-            self.left, self.right = self._roles()
+            roles = self._layout()
+            self.left, self.right = roles.first, roles.second
             name = monitor.get_connector()
             # Only the phone's two panels carry the Journal and Today; a display plugged in
             # gets an empty home (a desk, as in the classic shell).
             child = (
                 self.journal
                 if name == self.left
-                else self.today
+                else self.today_scroll
                 if name == self.right
                 else Gtk.Box()
             )
@@ -273,20 +298,55 @@ def _build_class():
             return front_window(windows_from_state(state), state.get("active_output"))
 
         def update_bar(self, bar: FolioBar, state: dict) -> None:
-            if bar.left:
+            roles = self._roles_now or self._layout()
+            role = roles.bar(bar.name)
+            bar.window.set_visible(role != "none")
+            bar.view.set_paper(bar.name == roles.first)  # the Journal's panel: paper
+            if role in ("status", "all"):
                 percent, charge = state.get("battery") or (None, None)
                 try:
                     wifi_icon = status.wifi_icon(state.get("wifi") or {})
                 except Exception:  # no Wi-Fi state yet: no icon
                     wifi_icon = None
+                mobile = mobilemodel.bar(state.get("mobile"), bool(state.get("airplane")))
+                bar.locked_sim = bool(mobile and mobile.get("locked"))
                 clock = GLib.DateTime.new_now_local().format(timefmt.hm()) or ""
-                bar.view.set_status(clock, percent, (charge or "").lower() == "charging", wifi_icon)
-            waiting = distinct_apps(self.notifications.store.newest_first())
-            bar.view.set_content(
-                bar_content(
-                    bar.name, self.left, self.right, self.front(), waiting, self.finger_writes
+                bar.view.set_status(
+                    clock, percent, (charge or "").lower() == "charging", wifi_icon, mobile
                 )
-            )
+            waiting = distinct_apps(self.notifications.store.newest_first())
+            bar.view.set_content(role_content(role, self.front(), waiting, self.finger_writes))
+
+        def refresh(self):
+            self._relayout(refresh=False)
+            super().refresh()
+
+        def _relayout(self, refresh: bool = True) -> bool:
+            """The roles from the panels' layout now: the Journal on the first panel, Today on
+            the second, the bar at the absolute top (stacked: the upper panel's), Today wide
+            on its side. Idle-safe (returns False)."""
+            roles = self._layout()
+            if roles != self._roles_now:
+                self._roles_now = roles
+                self.left, self.right = roles.first, roles.second
+                for home in self.homes.values():
+                    if home.window.get_child() in (self.journal, self.today_scroll):
+                        home.window.set_child(None)
+                if roles.first in self.homes:
+                    self.homes[roles.first].window.set_child(self.journal)
+                if roles.second in self.homes and roles.second != roles.first:
+                    self.homes[roles.second].window.set_child(self.today_scroll)
+                log(
+                    "roles: first %s, second %s%s"
+                    % (roles.first, roles.second, ", stacked" if roles.stacked else "")
+                )
+                if refresh:
+                    super().refresh()
+            second = self.homes.get(roles.second)
+            if second is not None:
+                g = second.monitor.get_geometry()
+                self.today.set_wide(g.width > g.height)
+            return False
 
         def refresh_today(self) -> None:
             percent, charge = self.state.get("battery") or (None, None)
@@ -307,17 +367,38 @@ def _build_class():
         def _drawer_homes(self):
             return [h for h in self.homes.values() if getattr(h, "shade", None) is not None]
 
+        def player_changed(self, info) -> None:
+            self.player = info
+            self.today.set_player(info)
+            for home in self._drawer_homes():
+                home.shade.set_player(info)
+
         def on_event(self, message):
             super().on_event(message)
-            if message.get("event") == "drawer" and message.get("state") == "opening":
-                # Being pulled: bring its content up to date (cheap; unchanged apps keep
-                # their grid).
-                home = self.homes.get(message.get("output"))
-                if getattr(home, "shade", None) is not None:
-                    if message.get("name") == "apps":
-                        home.apps.set_entries(self._app_entries())
-                    else:
-                        self._fill_shade(home)
+            if message.get("event") != "drawer":
+                return
+            output, name, state = message.get("output"), message.get("name"), message.get("state")
+            home = self.homes.get(output)
+            if getattr(home, "shade", None) is None:
+                return
+            shades = getattr(self, "_shade_open", None)
+            if shades is None:
+                shades = self._shade_open = {}
+            if name == "apps" and state == "opening":
+                # Being pulled: up to date (unchanged apps keep their grid).
+                home.apps.set_entries(self._app_entries())
+            elif name == "shade" and state == "opening":
+                shades[output] = True
+                self._fill_shade(home)
+            elif name == "shade" and state == "again":
+                home.shade.set_face("settings")  # the second pull: every setting
+            elif name == "shade" and state == "closed":
+                shades[output] = False
+                # The shade went up on one panel (a tap, back): up on the other one too.
+                for other, is_open in list(shades.items()):
+                    if is_open and other != output:
+                        shades[other] = False
+                        self.close_drawer(other, "shade")
 
         def apps_changed(self):
             super().apps_changed()
@@ -336,30 +417,97 @@ def _build_class():
             return self._apps
 
         def _notes(self):
-            return [
-                Note(n.id, n.app_name or n.key(), n.summary, n.body)
-                for n in self.notifications.store.newest_first()[:8]
-            ]
+            now = time.time()
+            notes = []
+            for n in self.notifications.store.newest_first()[:8]:
+                app = n.app_name or n.key()
+                when = (
+                    "now"
+                    if now - n.at < 60
+                    else GLib.DateTime.new_from_unix_local(int(n.at)).format(timefmt.hm()) or ""
+                )
+                lines = (n.body or "").splitlines()
+                notes.append(
+                    Note(
+                        n.id,
+                        "%s · %s" % (app, n.summary) if n.summary and lines else app,
+                        lines[0] if lines else n.summary,
+                        " ".join(lines[1:]),
+                        when,
+                        tuple((k, label) for k, label in n.actions if k != "default"),
+                    )
+                )
+            return notes
+
+        def _readings(self) -> Readings:
+            from duoshell import system, torchmodel
+
+            blocked = system.rfkill_blocked("wlan")
+            torch = None
+            try:
+                led = torchmodel.find()
+                state = torchmodel.read(led) if led else None
+                torch = torchmodel.is_on(state) if state is not None else None
+            except Exception:
+                torch = None
+            rotate = system.read_auto_rotate()
+            return Readings(
+                wifi=None if blocked is None else not blocked,
+                wifi_name=(self.state.get("wifi") or {}).get("ssid") or "",
+                bluetooth=bool(self.state.get("bluetooth")),
+                dnd=bool(self.state.get("dnd")),
+                airplane=bool(self.state.get("airplane")),
+                torch=torch,
+                rotate_auto=None if rotate is None else rotate != "off",
+                finger_writes=self.finger_writes,
+                mobile=self.state.get("mobile") or {},
+            )
 
         def _fill_shade(self, home) -> None:
             from duoshell import system
 
             lit = list((self.wc_state or {}).get("lit") or [])
             panels = [p for p in (self.left, self.right) if p]
-            # The time on one panel only: the rightmost lit (as the lock screen).
-            shown_on = next((p for p in reversed(panels) if p in lit), self.right)
+            two = len(panels) == 2 and len(set(panels)) == 2 and all(p in lit for p in panels)
+            # Both panels lit: the notes face on the first, every setting on the second, and
+            # the time on the second only (one clock). One panel: notes, a second pull for more.
+            face = "settings" if two and home.name == panels[-1] else "notes"
             now = GLib.DateTime.new_now_local()
-            home.shade.set_clock(
-                now.format(timefmt.hm()) or "",
-                now.format(timefmt.date_long()) or "",
-                home.name == shown_on,
+            percent, _charge = self.state.get("battery") or (None, None)
+            date_line = (now.format("%a %-d %b") or "") + (
+                " · %d%%" % percent if percent is not None else ""
             )
-            blocked = system.rfkill_blocked("wlan")
-            home.shade.set_tiles(tiles(self.state, None if blocked is None else not blocked))
+            home.shade.set_header(
+                now.format(timefmt.hm()) or "", date_line, (not two) or face == "settings"
+            )
+            readings = self._readings()
+            home.shade.set_quick(quick_icons(readings))
+            home.shade.set_settings(setting_tiles(readings))
+            home.shade.set_brightness(system.backlight_percent(), system.read_auto_brightness())
             home.shade.set_notes(self._notes())
+            home.shade.set_player(self.player)
+            home.shade.set_single(not two)
+            home.shade.set_face(face)
+
+        def _refill_shades(self) -> None:
+            for home in self._drawer_homes():
+                if getattr(self, "_shade_open", {}).get(home.name):
+                    face = home.shade.face
+                    self._fill_shade(home)
+                    home.shade.set_face(face)  # a tap keeps the face it was on
+
+        def drawer_closable(self, output: str, name: str, closable: bool) -> None:
+            seen = getattr(self, "_closable", None)
+            if seen is None:
+                seen = self._closable = {}
+            if seen.get((output, name)) != closable:
+                seen[(output, name)] = closable
+                request, args = drawer_request(output, name, closable=closable)
+                self.link.request(request, **args)
 
         def close_drawer(self, output: str, name: str) -> None:
-            self.link.request("set_drawer", output=output, name=name, open=False)
+            request, args = drawer_request(output, name, open=False)
+            self.link.request(request, **args)
 
         def launch_from_menu(self, output: str, app_id: str) -> None:
             info = desktop_app_info(app_id)
@@ -373,13 +521,35 @@ def _build_class():
                 log("could not start %s: %s" % (app_id, e.message))
             self.close_drawer(output, "apps")
 
-        def shade_tile(self, output: str, key: str) -> None:
+        def open_settings_from_shade(self, output: str) -> None:
+            self.launch_desktop_id(SETTINGS_DESKTOP_ID)
+            self.close_drawer(output, "shade")
+
+        def set_brightness(self, value: int) -> None:
             from duoshell import system
 
+            # At most a few writes a second while the finger moves (as the classic slider).
+            self._brightness_value = value
+            if getattr(self, "_brightness_timer", None) is None:
+
+                def write():
+                    self._brightness_timer = None
+                    system.helper("brightness", int(self._brightness_value))
+                    return False
+
+                self._brightness_timer = GLib.timeout_add(120, write)
+
+        def set_auto_brightness(self, on: bool) -> None:
+            from duoshell import system
+
+            system.helper("auto-brightness", "on" if on else "off")
+
+        def shade_tile(self, output: str, key: str) -> None:
+            from duoshell import system, torchmodel
+
             def again(*_a):
-                home = self.homes.get(output)
-                if getattr(home, "shade", None) is not None:
-                    self._fill_shade(home)
+                self._refill_shades()
+                return False
 
             if key == "wifi":
                 blocked = system.rfkill_blocked("wlan")
@@ -394,10 +564,10 @@ def _build_class():
                     )
                 else:
                     self.bluetooth.set_powered(True)
-                GLib.timeout_add(600, lambda: again() or False)
+                GLib.timeout_add(600, again)
             elif key == "dnd" and getattr(self, "dnd", None) is not None and self.dnd.available:
                 self.dnd.toggle()
-                GLib.timeout_add(300, lambda: again() or False)
+                GLib.timeout_add(300, again)
             elif key == "airplane":
                 on = not system.read_airplane()
 
@@ -407,6 +577,28 @@ def _build_class():
                     again()
 
                 system.helper("airplane", "on" if on else "off", done=done)
+            elif key == "torch":
+                led = torchmodel.find()
+                state = torchmodel.read(led) if led else None
+                if state is not None and state["writable"]:
+                    torchmodel.write(led, torchmodel.level(state, not torchmodel.is_on(state)))
+                again()
+            elif key == "rotate":
+                rot = system.read_auto_rotate()
+                if rot is not None:
+                    system.helper("auto-rotate", "on" if rot == "off" else "off", done=again)
+            elif key == "data":
+                mobile = self.state.get("mobile") or {}
+                if mobile.get("state") == "locked":
+                    self.close_drawer(output, "shade")
+                    self.sim_prompt_check(output, force=True)
+                elif mobile.get("present"):
+                    system.helper(
+                        "mobile-data", "off" if mobile.get("data") == "on" else "on", done=again
+                    )
+            elif key == "pen":
+                self.pill_action("finger_writes")
+                again()
 
         def note_open(self, output: str, nid: int) -> None:
             note = next((n for n in self.notifications.store.newest_first() if n.id == nid), None)
@@ -416,6 +608,11 @@ def _build_class():
                 self.notifications.invoke(nid, "default")
             elif note.desktop_entry:
                 self.launch_desktop_id(note.desktop_entry + ".desktop")
+            self.notifications.dismiss(nid)
+            self.close_drawer(output, "shade")
+
+        def note_action(self, output: str, nid: int, key: str) -> None:
+            self.notifications.invoke(nid, key)
             self.notifications.dismiss(nid)
             self.close_drawer(output, "shade")
 

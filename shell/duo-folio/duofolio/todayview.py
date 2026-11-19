@@ -83,7 +83,7 @@ class TodayView(Gtk.Box):
         self.next_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         body.append(self.next_box)
 
-        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        grid = self.grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         grid.set_margin_top(MOCK(22))
         grid.set_vexpand(False)  # the slabs keep their height: the space below is the handle's
         body.append(grid)
@@ -145,6 +145,22 @@ class TodayView(Gtk.Box):
         return box
 
     # -- the day ------------------------------------------------------------------
+
+    def set_wide(self, wide: bool) -> None:
+        """The panel on its side (wider than tall): the four tiles in one row and a smaller
+        weekday, so nothing is cut off at the bottom; upright: two by two."""
+        if wide == self.has_css_class("wide"):
+            return
+        if wide:
+            self.add_css_class("wide")
+        else:
+            self.remove_css_class("wide")
+        slabs = (self.messages_slab, self.player_slab, self.battery_slab, self.pin_slab)
+        for slab in slabs:
+            self.grid.remove(slab)
+        for i, slab in enumerate(slabs):
+            column, row = (i, 0) if wide else (i % 2, i // 2)
+            self.grid.attach(slab, column, row, 1, 1)
 
     def set_day(self, d: datetime.date, weather: str | None) -> None:
         self.weekday.set_text(weekday(d))

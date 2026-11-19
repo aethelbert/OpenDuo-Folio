@@ -30,6 +30,19 @@ def window_request(action: str, window: WindowInfo, outputs: list[str]) -> tuple
     return None
 
 
+def drawer_request(
+    output: str, drawer: str, open: bool | None = None, closable: bool | None = None
+) -> tuple[str, dict]:
+    """duo-wc's set_drawer (crate::drawer) as (request, args) for WcLink.request. The drawer is
+    sent as "drawer": "name" is the request's own name in wc.request."""
+    args = {"output": output, "drawer": drawer}
+    if open is not None:
+        args["open"] = open
+    if closable is not None:
+        args["closable"] = closable
+    return "set_drawer", args
+
+
 class WcLink:
     def __init__(
         self,

@@ -167,6 +167,56 @@ def bar_content(
     )
 
 
+@dataclass(frozen=True)
+class Roles:
+    """Which panel is which, from where the panels are laid out."""
+
+    first: str | None  # the Journal's (left, or the top one when stacked)
+    second: str | None  # Today's (right, or the bottom one)
+    stacked: bool  # one above the other (the phone on its side)
+
+    def bar(self, output: str) -> str:
+        """What the panel's bar carries: "status" (the clock and status), "menu" (the pill and
+        the glyphs), "all" (both: the top panel when stacked, or a single panel) or "none"."""
+        if output not in (self.first, self.second):
+            return "none"
+        if self.first == self.second or self.stacked:
+            return "all" if output == self.first else "none"
+        return "status" if output == self.first else "menu"
+
+
+def layout_roles(outputs: list[tuple[str, int, int]]) -> Roles:
+    """(connector, x, y) outputs -> Roles. The phone's panels (DSI-*) when there are any. Stacked
+    when they share a column: the bar then goes to the absolute top, the upper panel."""
+    panels = [o for o in outputs if o[0].startswith("DSI")] or list(outputs)
+    if not panels:
+        return Roles(None, None, False)
+    ordered = sorted(panels, key=lambda o: (o[1], o[2]))
+    first, second = ordered[0], ordered[-1]
+    stacked = first is not second and abs(first[1] - second[1]) < abs(first[2] - second[2])
+    if stacked:
+        first, second = sorted((first, second), key=lambda o: o[2])
+    return Roles(first[0], second[0], stacked)
+
+
+def role_content(
+    role: str, window: WindowInfo | None, waiting: list[Waiting], finger_writes: bool
+) -> BarContent:
+    """The bar's content for a panel of `role` (Roles.bar)."""
+    status = role in ("status", "all")
+    if role not in ("menu", "all"):
+        return BarContent(status, status, None, (), (), 0)
+    glyphs = tuple(Glyph(w.key, w.icon, w.name) for w in waiting[:GLYPH_LIMIT])
+    return BarContent(
+        status,
+        status,
+        "Today" if window is None else _label(window),
+        _items(window, finger_writes),
+        glyphs,
+        max(0, len(waiting) - GLYPH_LIMIT),
+    )
+
+
 def panel_roles(outputs: list[tuple[str, int]]) -> tuple[str | None, str | None]:
     """The left and right panel of (connector, x) outputs. The phone's own panels (DSI-*) are
     the pair when there are any; an external display never takes either role. Without phone

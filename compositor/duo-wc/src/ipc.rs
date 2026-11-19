@@ -398,12 +398,12 @@ pub enum Request {
         action: Option<String>,
     },
     /// Open or close one of the shell's drawers (crate::drawer) on a panel, on
-    /// its spring: `{"request":"set_drawer","output":"DSI-1","name":"apps","open":false}`.
+    /// its spring: `{"request":"set_drawer","output":"DSI-1","drawer":"apps","open":false}`.
     SetDrawer {
         /// The panel.
         output: String,
         /// `apps` or `shade`.
-        name: String,
+        drawer: String,
         /// Open (true) or closed (false); absent: as it is.
         #[serde(default)]
         open: Option<bool>,
@@ -1522,11 +1522,13 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             tracing::info!(atomic_wake = state.atomic_wake, "atomic wake");
             Ok(serde_json::json!({ "atomic_wake": state.atomic_wake }))
         }
-        Request::SetDrawer { output, name, open, closable } => {
+        Request::SetDrawer { output, drawer, open, closable } => {
+            let name = drawer;
             let Some(ns) = crate::drawer::namespace(&name) else {
-                anyhow::bail!("set_drawer: name is apps or shade, not {name}");
+                anyhow::bail!("set_drawer: drawer is apps or shade, not {name}");
             };
-            if !state.layer_shown(&output, &[ns]) {
+            // Moving one needs it mapped; the closable flag may come first.
+            if open.is_some() && !state.layer_shown(&output, &[ns]) {
                 anyhow::bail!("set_drawer: no {name} drawer on {output}");
             }
             let now = std::time::Instant::now();
@@ -1958,8 +1960,8 @@ mod tests {
             r#"{"request":"set_idle_timeout","seconds":0}"#,
             r#"{"request":"set_touch_wake","touch_wake":"on"}"#,
             r#"{"request":"overview"}"#,
-            r#"{"request":"set_drawer","output":"DSI-1","name":"apps","open":false}"#,
-            r#"{"request":"set_drawer","output":"DSI-1","name":"apps","closable":true}"#,
+            r#"{"request":"set_drawer","output":"DSI-1","drawer":"apps","open":false}"#,
+            r#"{"request":"set_drawer","output":"DSI-1","drawer":"apps","closable":true}"#,
             r#"{"request":"home"}"#,
             r#"{"request":"set_hinge_gap","gap":"off"}"#,
             r#"{"request":"set_ring","ring":"loud"}"#,
