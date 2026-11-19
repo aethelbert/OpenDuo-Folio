@@ -1,0 +1,119 @@
+"""Tests of the page store: files, atomic saves and recovery from bad files."""
+
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from duofolio import tokens
+from duofolio.journalstore import JournalStore
+from duofolio.strokes import Page, Point, new_stroke, page_to_dict
+
+TODAY = "2026-11-19"
+
+
+def inked(number):
+    return Page(number, TODAY, [new_stroke(tokens.INK, 0.004, [Point(0.1, 0.1), Point(0.5, 0.5)])])
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name) / "journal"
+        self.store = JournalStore(self.root, today=lambda: TODAY)
+
+    def write(self, number, text):
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / ("page-%04d.json" % number)).write_text(text)
+
+    def test_missing_page_is_empty_and_dated_today(self):
+        page = self.store.load(1)
+        self.assertEqual((page.number, page.created, page.strokes), (1, TODAY, []))
+
+    def test_save_then_load_round_trip(self):
+        page = inked(2)
+        self.store.save(page)
+        self.assertEqual(self.store.load(2), page)
+        self.assertEqual(self.store.numbers(), [2])
+
+    def test_failed_save_keeps_the_old_file(self):
+        first = inked(1)
+        self.store.save(first)
+        second = inked(1)
+        second.strokes.append(new_stroke(tokens.AMBER, 0.004, [Point(0.9, 0.9)]))
+        with mock.patch("duofolio.journalstore.os.replace", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.store.save(second)
+        self.assertEqual(self.store.load(1), first)
+        self.assertEqual(list(self.root.glob("*.tmp")), [])
+
+    def test_a_stale_temporary_file_is_ignored(self):
+        self.store.save(inked(1))
+        (self.root / "page-0002.json.tmp").write_text('{"v":1,')
+        self.assertEqual(self.store.numbers(), [1])
+        self.assertEqual(len(self.store.load(1).strokes), 1)
+
+    def test_truncated_json_is_set_aside(self):
+        self.write(3, '{"v":1,"strokes":[')
+        page = self.store.load(3)
+        self.assertEqual((page.number, page.strokes), (3, []))
+        self.assertEqual((self.root / "page-0003.json.bad").read_text(), '{"v":1,"strokes":[')
+        self.assertFalse((self.root / "page-0003.json").exists())
+        self.write(3, "{{{")
+        self.store.load(3)
+        self.assertTrue((self.root / "page-0003.json.bad.1").exists())
+
+    def test_wrong_types_are_set_aside(self):
+        d = page_to_dict(inked(4))
+        d["strokes"][0]["points"] = "scribble"
+        self.write(4, json.dumps(d))
+        self.assertEqual(self.store.load(4).strokes, [])
+        self.assertTrue((self.root / "page-0004.json.bad").exists())
+
+    def test_newer_version_is_set_aside(self):
+        d = page_to_dict(inked(5))
+        d["v"] = 2
+        self.write(5, json.dumps(d))
+        self.assertEqual(self.store.load(5).strokes, [])
+        self.assertTrue((self.root / "page-0005.json.bad").exists())
+
+    def test_a_page_whose_number_disagrees_is_set_aside(self):
+        self.write(6, json.dumps(page_to_dict(inked(7))))
+        self.assertEqual(self.store.load(6).strokes, [])
+        self.assertTrue((self.root / "page-0006.json.bad").exists())
+
+    def test_next_and_previous_rules(self):
+        self.store.save(inked(1))
+        self.store.save(Page(2, TODAY, []))
+        self.assertEqual(self.store.next_number(1), 2)  # a middle page
+        self.assertIsNone(self.store.next_number(2))  # the last page, empty
+        self.store.save(inked(2))
+        self.assertEqual(self.store.next_number(2), 3)  # the last page, with ink
+        self.assertIsNone(self.store.previous_number(1))
+        self.assertEqual(self.store.previous_number(3), 2)
+
+    def test_prune_trailing_empty_keeps_page_one(self):
+        self.store.save(Page(1, TODAY, []))
+        self.store.save(inked(2))
+        self.store.save(Page(3, TODAY, []))
+        self.store.save(Page(4, TODAY, []))
+        self.store.prune_trailing_empty()
+        self.assertEqual(self.store.numbers(), [1, 2])
+        self.store.save(Page(2, TODAY, []))
+        self.store.prune_trailing_empty()
+        self.assertEqual(self.store.numbers(), [1])
+
+    def test_start_number_is_the_last_page(self):
+        self.assertEqual(self.store.start_number(), 1)
+        self.store.save(inked(1))
+        self.store.save(inked(2))
+        self.assertEqual(self.store.start_number(), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
