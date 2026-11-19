@@ -124,6 +124,14 @@ DRAWERS = """
 .folio-dim { color: %(MIST)s; }
 .folio-text-button { color: %(TIDE_LIGHT)s; background: transparent; border: none; box-shadow: none;
   font-weight: 700; }
+.folio-power-window { background: transparent; }
+.folio-power { background: alpha(%(NIGHT)s, 0.88); color: %(TEXT)s; font-family: %(font)s; }
+.folio-power-item { background: %(SLAB)s; border-radius: 22px; padding: 10px 26px 10px 10px; border: none;
+  box-shadow: none; color: %(TEXT)s; min-width: 220px; }
+.folio-power-item:active { background: %(RAISED)s; }
+.folio-power-round { background: %(RAISED)s; border-radius: 999px; min-width: 52px; min-height: 52px; }
+.folio-power-item.danger .folio-power-round { background: %(AMBER)s; color: %(NIGHT)s; }
+.folio-power-label { font-size: %(p16)dpx; font-weight: 600; }
 """
 
 

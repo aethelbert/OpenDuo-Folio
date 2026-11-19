@@ -460,23 +460,50 @@ pub enum PowerPress {
     /// A release without a press seen (it was pressed before the compositor
     /// started).
     Stray,
+    /// Held past [`POWER_MENU_MS`]: the shell showed its power menu, the release does
+    /// nothing more.
+    Menu,
 }
+
+/// Held this long (the key still down) the shell's power menu shows (Folio: restart, power
+/// off, lock), well before the PMIC's hardware reset.
+pub const POWER_MENU_MS: u64 = 700;
 
 /// Tells a short power-key press from a long one, from the event times.
 #[derive(Debug, Clone, Default)]
 pub struct PowerKey {
     pressed_at: Option<u32>,
+    /// The menu showed for this press.
+    menu: bool,
+    /// Bumped at every press: a menu timer from an earlier press is stale.
+    pub generation: u64,
 }
 
 impl PowerKey {
     /// The key went down at `time_ms` (the input event's clock).
     pub fn press(&mut self, time_ms: u32) {
         self.pressed_at = Some(time_ms);
+        self.menu = false;
+        self.generation += 1;
+    }
+
+    /// The menu timer of press `generation` fired: whether the menu shows now (the key is
+    /// still down, and it is that press).
+    pub fn menu_due(&mut self, generation: u64) -> bool {
+        if generation != self.generation || self.pressed_at.is_none() || self.menu {
+            return false;
+        }
+        self.menu = true;
+        true
     }
 
     /// The key came up at `time_ms`. The clock is libinput's millisecond clock,
     /// which wraps; the difference is taken modulo 2^32.
     pub fn release(&mut self, time_ms: u32) -> PowerPress {
+        if std::mem::take(&mut self.menu) {
+            self.pressed_at = None;
+            return PowerPress::Menu;
+        }
         match self.pressed_at.take() {
             None => PowerPress::Stray,
             Some(down) if time_ms.wrapping_sub(down) < LONG_PRESS_MS => PowerPress::Short,
@@ -611,6 +638,24 @@ mod tests {
         model.blank();
         model.pose_changed(BOTH);
         assert_eq!(lit(&model, BOTH), vec!["DSI-1", "DSI-2"]);
+    }
+
+    #[test]
+    fn a_held_key_shows_the_menu_once_and_its_release_does_nothing() {
+        let mut key = PowerKey::default();
+        key.press(1000);
+        let gen = key.generation;
+        assert!(key.menu_due(gen));
+        assert!(!key.menu_due(gen)); // once
+        assert_eq!(key.release(1800), PowerPress::Menu); // not a short press: no screen toggle
+                                                         // a stale timer (an earlier press) or a key already up shows nothing
+        key.press(5000);
+        let old = key.generation;
+        assert_eq!(key.release(5100), PowerPress::Short);
+        assert!(!key.menu_due(old));
+        key.press(6000);
+        assert!(!key.menu_due(old));
+        assert_eq!(key.release(6100), PowerPress::Short);
     }
 
     #[test]

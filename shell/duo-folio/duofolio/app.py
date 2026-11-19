@@ -33,7 +33,7 @@ from .barmodel import (
 from .barview import BarView
 from .clips import ClipStore
 from .compositor import WcLink, drawer_request, window_request
-from .drawerviews import AppMenuView, Note, ShadeView
+from .drawerviews import AppMenuView, Note, PowerMenuView, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
@@ -394,6 +394,9 @@ def _build_class():
 
         def on_event(self, message):
             super().on_event(message)
+            if message.get("event") == "power_menu":
+                self.show_power_menu(message.get("output"))
+                return
             if message.get("event") != "drawer":
                 return
             output, name, state = message.get("output"), message.get("name"), message.get("state")
@@ -418,6 +421,45 @@ def _build_class():
                     if is_open and other != output:
                         shades[other] = False
                         self.close_drawer(other, "shade")
+
+        # -- the power menu (the power key held: duo-wc's power_menu) -----------------
+
+        def show_power_menu(self, output) -> None:
+            self.close_power_menu()
+            monitor = self.monitor_named(output) or self.monitor_named(self.right or self.left)
+            if monitor is None:
+                return
+            window = LayerWindow(
+                self.app, monitor, LayerShell.Layer.OVERLAY, "duo-folio-power", EVERY, -1
+            )
+            window.add_css_class("folio-power-window")
+            view = PowerMenuView()
+            view.on_action = self.power_action
+            window.set_child(view)
+            self._power_window = window
+            window.present()
+            log("power menu on", monitor.get_connector())
+
+        def close_power_menu(self) -> None:
+            window = getattr(self, "_power_window", None)
+            self._power_window = None
+            if window is not None:
+                window.set_child(None)
+                window.destroy()
+
+        def power_action(self, key: str) -> None:
+            from duoshell import system
+
+            self.close_power_menu()
+            log("power menu:", key)
+            if key == "poweroff":
+                self.journal.flush()
+                system.helper("poweroff")
+            elif key == "reboot":
+                self.journal.flush()
+                system.helper("reboot")
+            elif key == "lock":
+                self.lock_now("the power menu")
 
         def apps_changed(self):
             super().apps_changed()

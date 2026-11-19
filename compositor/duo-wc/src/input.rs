@@ -1140,6 +1140,28 @@ fn release_drawers(state: &mut DuoWc, panels: &[String], namespace: &'static str
     state.queue_redraw_all();
 }
 
+/// Held [`crate::power::POWER_MENU_MS`] with the key still down and a panel lit (not
+/// locked: the lock screen shows nothing of the shell), the shell is told to show its power
+/// menu (`{"event":"power_menu","output":..}`); the release then does nothing.
+fn arm_power_menu(state: &mut DuoWc) {
+    let generation = state.power_key.generation;
+    let timer = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(
+        crate::power::POWER_MENU_MS,
+    ));
+    let inserted = state.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
+        let lit = !state.screen_dark() && state.ambient.is_none() && !state.lock.locked;
+        if lit && state.power_key.menu_due(generation) {
+            let output = state.active_output.clone();
+            info!(output, "power key held: the power menu");
+            crate::ipc::broadcast(state, &serde_json::json!({ "event": "power_menu", "output": output }));
+        }
+        smithay::reexports::calloop::timer::TimeoutAction::Drop
+    });
+    if let Err(err) = inserted {
+        warn!(?err, "failed to start the power menu timer");
+    }
+}
+
 /// Close a drawer (crate::drawer) on its spring and tell the shell.
 pub(crate) fn close_drawer(state: &mut DuoWc, output: &str, namespace: &'static str) {
     let now = std::time::Instant::now();
@@ -1554,10 +1576,14 @@ pub(crate) fn key_input(
 
     if code == KEY_POWER + XKB_OFFSET {
         match key_state {
-            KeyState::Pressed => state.power_key.press(time),
+            KeyState::Pressed => {
+                state.power_key.press(time);
+                arm_power_menu(state);
+            }
             KeyState::Released => match state.power_key.release(time) {
                 PowerPress::Short => state.power_key_pressed(),
                 PowerPress::Long => info!("power key held: ignored (long presses are not bound)"),
+                PowerPress::Menu => debug!("power key let go after the power menu"),
                 PowerPress::Stray => {}
             },
         }

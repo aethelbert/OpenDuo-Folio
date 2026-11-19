@@ -154,5 +154,21 @@ render(second, os.path.join(OUT, "shade-settings.png"), background=tokens.NIGHT)
 check(len(colours(os.path.join(OUT, "shade-settings.png"))) > 3, "the settings picture has colours")
 w3.close()
 
+# The power menu: three actions and a way out.
+from duofolio.drawerviews import PowerMenuView  # noqa: E402
+
+menu_view = PowerMenuView()
+chosen = []
+menu_view.on_action = chosen.append
+w4 = show(menu_view)
+check(set(menu_view.buttons) == {"poweroff", "reboot", "lock"}, "power off, restart, lock")
+text = labels(menu_view)
+check("Power off" in text and "Restart" in text and "Lock" in text, "the actions are named")
+menu_view.buttons["reboot"].emit("clicked")
+menu_view.cancel()
+check(chosen == ["reboot", "cancel"], "the choice and the way out: %r" % chosen)
+render(menu_view, os.path.join(OUT, "power.png"), background=tokens.NIGHT)
+w4.close()
+
 print("pictures:", OUT + "/apps.png", OUT + "/shade.png", OUT + "/shade-settings.png")
 sys.exit(1 if failures else 0)
