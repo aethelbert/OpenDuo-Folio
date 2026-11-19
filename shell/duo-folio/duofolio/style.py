@@ -74,16 +74,27 @@ BAR = """
 .folio-more { color: %(MIST)s; font-size: %(p11)dpx; }
 """
 
-APPS = """
-.folio-applist { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
-.folio-applist-title { font-size: %(p26)dpx; font-weight: 300; }
-.folio-applist-note { font-size: %(p11)dpx; font-weight: 600; color: %(DIM)s; }
-.folio-applist entry { min-height: 44px; background: %(SLAB)s; color: %(TEXT)s; border-radius: 12px;
-  border: none; box-shadow: none; padding: 0 12px; }
-.folio-applist list { background: transparent; }
-.folio-applist row { min-height: 56px; padding: 0 12px; border-radius: 12px; background: transparent; }
-.folio-applist row:hover { background: alpha(%(SLAB)s, 0.6); }
-.folio-applist .folio-chip { background: %(SLAB)s; color: %(TEXT)s; }
+DRAWERS = """
+.folio-drawer { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
+.folio-handle { background: alpha(%(MIST)s, 0.55); border-radius: 3px; }
+.folio-drawer-title { font-size: %(p34)dpx; font-weight: 300; }
+.folio-drawer-heading { font-size: %(p12)dpx; font-weight: 700; letter-spacing: 1.5px; color: %(DIM)s; }
+.folio-app { min-height: 96px; border-radius: 16px; padding: 8px 4px; background: transparent; }
+.folio-app:active { background: %(SLAB)s; }
+.folio-app-label { font-size: %(p13)dpx; color: %(TEXT)s; }
+.folio-shade-time { font-size: %(p64)dpx; font-weight: 300; }
+.folio-shade-date { font-size: %(p16)dpx; font-weight: 600; color: %(MIST)s; }
+.folio-tile { min-height: 76px; border-radius: 18px; background: %(SLAB)s; color: %(TEXT)s;
+  border: none; box-shadow: none; font-size: %(p12)dpx; font-weight: 600; }
+.folio-tile.on { background: %(TIDE)s; color: #FFFFFF; }
+.folio-tile:disabled { opacity: 0.45; }
+.folio-note { background: %(SLAB)s; border-radius: 16px; padding: 6px 4px 6px 12px; }
+.folio-note button { color: %(TEXT)s; }
+.folio-note-app { font-size: %(p11)dpx; font-weight: 700; color: %(AMBER_TEXT)s; }
+.folio-note-summary { font-size: %(p15)dpx; font-weight: 600; }
+.folio-dim { color: %(MIST)s; }
+.folio-text-button { color: %(TIDE_LIGHT)s; background: transparent; border: none; box-shadow: none;
+  font-weight: 700; }
 """
 
 
@@ -101,4 +112,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY + BAR + APPS) % values
+    return (JOURNAL + TODAY + BAR + DRAWERS) % values

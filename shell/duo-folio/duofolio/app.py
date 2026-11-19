@@ -20,14 +20,17 @@ from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import style, tokens
 from .appinfo import desktop_app_info
+from .appmenu import menu_entries
 from .barmodel import bar_content, distinct_apps, front_window, panel_roles, windows_from_state
 from .barview import BarView
 from .clips import ClipStore
 from .compositor import WcLink, window_request
+from .drawerviews import AppMenuView, Note, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
+from .shademodel import tiles
 from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
@@ -117,16 +120,39 @@ class FolioHome:
 
     editing = False
 
-    def __init__(self, shell, monitor, child: Gtk.Widget):
+    def __init__(self, shell, monitor, child: Gtk.Widget, drawers: bool = False):
         self.shell, self.monitor = shell, monitor
+        self.name = monitor.get_connector()
         self.wall = _NoWall()
         self.window = LayerWindow(
             shell.app, monitor, LayerShell.Layer.BACKGROUND, "duo-folio-home", EVERY, -1
         )
         self.window.set_child(child)
+        # The drawers (a phone panel only): mapped now and kept, duo-wc draws and moves them
+        # (crate::drawer). Overlay, the whole panel, the bar's zone included.
+        self.drawer_windows: list[Gtk.Window] = []
+        self.apps = self.shade = None
+        if drawers:
+            self.apps = AppMenuView()
+            self.apps.on_launch = lambda app_id: shell.launch_from_menu(self.name, app_id)
+            self.shade = ShadeView()
+            self.shade.on_tile = lambda key: shell.shade_tile(self.name, key)
+            self.shade.on_note_open = lambda nid: shell.note_open(self.name, nid)
+            self.shade.on_note_dismiss = shell.note_dismiss
+            self.shade.on_clear = shell.notes_clear
+            self.shade.on_close = lambda: shell.close_drawer(self.name, "shade")
+            for view, namespace in ((self.apps, "duo-folio-apps"), (self.shade, "duo-folio-shade")):
+                window = LayerWindow(
+                    shell.app, monitor, LayerShell.Layer.OVERLAY, namespace, EVERY, -1
+                )
+                window.add_css_class("folio-drawer")  # Night behind the margins too
+                window.set_child(view)
+                self.drawer_windows.append(window)
 
     def present(self) -> None:
         self.window.present()
+        for window in self.drawer_windows:
+            window.present()
 
     def populate(self) -> None:
         pass
@@ -147,8 +173,9 @@ class FolioHome:
         pass
 
     def destroy(self) -> None:
-        self.window.set_child(None)
-        self.window.destroy()
+        for window in [self.window, *self.drawer_windows]:
+            window.set_child(None)
+            window.destroy()
 
 
 def _build_class():
@@ -231,7 +258,7 @@ def _build_class():
                 else Gtk.Box()
             )
             log("home on", name)
-            return FolioHome(self, monitor, child)
+            return FolioHome(self, monitor, child, drawers=name in (self.left, self.right))
 
         def dock_wanted(self, st, name):
             # No permanent dock on the home: the Journal owns the bottom. A short swipe up
@@ -272,6 +299,132 @@ def _build_class():
         def notifications_changed(self):
             super().notifications_changed()
             self.today.set_messages(messages_slab(self.notifications.store.newest_first()))
+            for home in self._drawer_homes():
+                home.shade.set_notes(self._notes())
+
+        # -- the drawers (duo-wc moves them: crate::drawer) ---------------------------
+
+        def _drawer_homes(self):
+            return [h for h in self.homes.values() if getattr(h, "shade", None) is not None]
+
+        def on_event(self, message):
+            super().on_event(message)
+            if message.get("event") == "drawer" and message.get("state") == "opening":
+                # Being pulled: bring its content up to date (cheap; unchanged apps keep
+                # their grid).
+                home = self.homes.get(message.get("output"))
+                if getattr(home, "shade", None) is not None:
+                    if message.get("name") == "apps":
+                        home.apps.set_entries(self._app_entries())
+                    else:
+                        self._fill_shade(home)
+
+        def apps_changed(self):
+            super().apps_changed()
+            self._apps = None
+            for home in self._drawer_homes():
+                home.apps.set_entries(self._app_entries())
+
+        def _app_entries(self):
+            if getattr(self, "_apps", None) is None:
+
+                def icon(info):
+                    gicon = info.get_icon()
+                    return gicon.to_string() if gicon is not None else None
+
+                self._apps = menu_entries(Gio.AppInfo.get_all(), icon)
+            return self._apps
+
+        def _notes(self):
+            return [
+                Note(n.id, n.app_name or n.key(), n.summary, n.body)
+                for n in self.notifications.store.newest_first()[:8]
+            ]
+
+        def _fill_shade(self, home) -> None:
+            from duoshell import system
+
+            lit = list((self.wc_state or {}).get("lit") or [])
+            panels = [p for p in (self.left, self.right) if p]
+            # The time on one panel only: the rightmost lit (as the lock screen).
+            shown_on = next((p for p in reversed(panels) if p in lit), self.right)
+            now = GLib.DateTime.new_now_local()
+            home.shade.set_clock(
+                now.format(timefmt.hm()) or "",
+                now.format(timefmt.date_long()) or "",
+                home.name == shown_on,
+            )
+            blocked = system.rfkill_blocked("wlan")
+            home.shade.set_tiles(tiles(self.state, None if blocked is None else not blocked))
+            home.shade.set_notes(self._notes())
+
+        def close_drawer(self, output: str, name: str) -> None:
+            self.link.request("set_drawer", output=output, name=name, open=False)
+
+        def launch_from_menu(self, output: str, app_id: str) -> None:
+            info = desktop_app_info(app_id)
+            if info is None:
+                log("%s is not installed" % app_id)
+                return
+            self.expect_window(output, app_id)
+            try:
+                info.launch([], Gdk.Display.get_default().get_app_launch_context())
+            except GLib.Error as e:
+                log("could not start %s: %s" % (app_id, e.message))
+            self.close_drawer(output, "apps")
+
+        def shade_tile(self, output: str, key: str) -> None:
+            from duoshell import system
+
+            def again(*_a):
+                home = self.homes.get(output)
+                if getattr(home, "shade", None) is not None:
+                    self._fill_shade(home)
+
+            if key == "wifi":
+                blocked = system.rfkill_blocked("wlan")
+                if blocked is not None:
+                    system.helper("wifi", "on" if blocked else "off", done=again)
+            elif key == "bluetooth":
+                if self.state.get("bluetooth"):
+                    self.bluetooth.set_powered(False)
+                elif system.rfkill_blocked("bluetooth"):
+                    system.helper(
+                        "bluetooth", "on", done=lambda _ok: self.bluetooth.set_powered(True)
+                    )
+                else:
+                    self.bluetooth.set_powered(True)
+                GLib.timeout_add(600, lambda: again() or False)
+            elif key == "dnd" and getattr(self, "dnd", None) is not None and self.dnd.available:
+                self.dnd.toggle()
+                GLib.timeout_add(300, lambda: again() or False)
+            elif key == "airplane":
+                on = not system.read_airplane()
+
+                def done(_ok):
+                    self.airplane_changed()
+                    self.bluetooth.refresh()
+                    again()
+
+                system.helper("airplane", "on" if on else "off", done=done)
+
+        def note_open(self, output: str, nid: int) -> None:
+            note = next((n for n in self.notifications.store.newest_first() if n.id == nid), None)
+            if note is None:
+                return
+            if note.has_default_action():
+                self.notifications.invoke(nid, "default")
+            elif note.desktop_entry:
+                self.launch_desktop_id(note.desktop_entry + ".desktop")
+            self.notifications.dismiss(nid)
+            self.close_drawer(output, "shade")
+
+        def note_dismiss(self, nid: int) -> None:
+            self.notifications.dismiss(nid)
+
+        def notes_clear(self) -> None:
+            for n in list(self.notifications.store.newest_first()):
+                self.notifications.dismiss(n.id)
 
         # -- the bar's actions --------------------------------------------------------
 

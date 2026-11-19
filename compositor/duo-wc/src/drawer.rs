@@ -99,6 +99,16 @@ impl Drawer {
         Drawer { spring: Spring::at(0.0, now, SETTLE), dragging: true, last: (0.0, now), velocity: 0.0 }
     }
 
+    /// A finger takes the drawer where it is (an open one pushed back from
+    /// the opposite edge): it holds still until the finger moves.
+    pub fn grab(&mut self, now: Instant) {
+        let shown = self.shown(now).min(1.0);
+        self.dragging = true;
+        self.velocity = 0.0;
+        self.last = (shown, now);
+        self.spring.set(shown * UNITS, now);
+    }
+
     /// The finger is at `shown`.
     pub fn drag(&mut self, shown: f64, now: Instant) {
         let shown = shown.clamp(0.0, 1.0);
@@ -350,6 +360,23 @@ mod tests {
         assert_eq!(e["event"], "drawer");
         assert_eq!(e["name"], "apps");
         assert_eq!(e["state"], "open");
+    }
+
+    #[test]
+    fn an_open_drawer_grabbed_from_the_other_edge_closes_with_the_finger() {
+        let t0 = Instant::now();
+        let mut d = Drawer::begin(t0);
+        d.drag(0.9, t0 + Duration::from_millis(200));
+        d.release(t0 + Duration::from_millis(200));
+        let open = t0 + Duration::from_secs(2);
+        d.grab(open);
+        assert!(!d.interactive(open) && d.visible(open) && !d.animating(open));
+        assert!((d.shown(open) - 1.0).abs() < 1e-3); // no jump when grabbed
+        d.drag(0.8, open + Duration::from_millis(50));
+        d.drag(0.55, open + Duration::from_millis(120)); // pushed back fast
+        let t1 = open + Duration::from_millis(120);
+        assert!(!d.release(t1));
+        assert!(!d.visible(t1 + Duration::from_secs(2)));
     }
 
     #[test]

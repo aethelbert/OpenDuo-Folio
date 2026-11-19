@@ -341,6 +341,8 @@ pub struct SwipeTouch {
     pub furthest: f64,
     /// The drawer this swipe pulls (crate::drawer), if the shell has one there.
     pub drawer: Option<&'static str>,
+    /// It pushes an open drawer back (from the opposite edge) instead.
+    pub drawer_closing: bool,
 }
 
 /// The data of a window, which every mapped window has.

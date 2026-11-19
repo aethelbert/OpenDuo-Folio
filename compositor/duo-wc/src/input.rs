@@ -567,7 +567,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 let moved = touch.swipe.moved(location.x, location.y) && !touch.done;
                 touch.furthest = touch.furthest.max(touch.swipe.travel());
                 if let (Some(ns), false) = (touch.drawer, touch.done) {
-                    pulled = Some((touch.output.clone(), ns, touch.swipe.travel() / touch.panel_h.max(1.0)));
+                    let share = touch.swipe.travel() / touch.panel_h.max(1.0);
+                    let shown = if touch.drawer_closing { 1.0 - share } else { share };
+                    pulled = Some((touch.output.clone(), ns, shown));
                 }
                 moved && touch.swipe.edge == crate::gesture::Edge::Bottom
             }
@@ -614,8 +616,16 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 let swipe = Swipe::new(&held.held, (location.x, location.y));
                 // A drawer of the shell's on this panel's edge (Folio's app
                 // menu, its shade): the swipe drags it with the finger.
-                let drawer = crate::drawer::for_edge(edge)
-                    .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]));
+                // An open drawer of the other edge (the shade, when the
+                // swipe comes up from the bottom) is pushed back instead.
+                let now = std::time::Instant::now();
+                let open_other = crate::drawer::with(|d| d.open_on(&held.output, now))
+                    .filter(|ns| crate::drawer::for_edge(edge).is_some_and(|mine| mine != *ns));
+                let drawer_closing = open_other.is_some() && panel_h > 0.0;
+                let drawer = open_other.filter(|_| drawer_closing).or_else(|| {
+                    crate::drawer::for_edge(edge)
+                        .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
+                });
                 state.swipes.insert(
                     slot_id,
                     SwipeTouch {
@@ -629,17 +639,26 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         timer: None,
                         furthest: swipe.travel(),
                         drawer,
+                        drawer_closing,
                     },
                 );
                 if let Some(ns) = drawer {
-                    let now = std::time::Instant::now();
                     crate::drawer::with(|d| {
-                        d.begin(&held.output, ns, now);
-                        if let Some(drawer) = d.get_mut(&held.output, ns) {
-                            drawer.drag(swipe.travel() / panel_h, now);
+                        if drawer_closing {
+                            if let Some(open) = d.get_mut(&held.output, ns) {
+                                open.grab(now);
+                                open.drag(1.0 - swipe.travel() / panel_h, now);
+                            }
+                        } else {
+                            d.begin(&held.output, ns, now);
+                            if let Some(drawer) = d.get_mut(&held.output, ns) {
+                                drawer.drag(swipe.travel() / panel_h, now);
+                            }
                         }
                     });
-                    crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "opening"));
+                    if !drawer_closing {
+                        crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "opening"));
+                    }
                     state.queue_redraw_all();
                 }
                 match edge {
