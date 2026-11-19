@@ -25,9 +25,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   `duo-sim --shell folio|classic` picks the shell; the simulator's lock, run
   directories and profile are now per checkout. Tried only in the desktop
   simulator on CachyOS with KDE Plasma (both panels, a seeded Journal,
-  a notification, a terminal named in the bar, a clean stop); drawing by hand
-  not yet. Not tested on a phone, and not in the phone's image
-  (shell/duo-folio/README.md).
+  a notification, a terminal named in the bar, a clean stop). On the phone it
+  runs as an opt-in shell on top of duo-shell's services (lock screen, calls,
+  SIM PIN, notifications), with a Folio look for duo-lock and the pen routed
+  to the Journal by duo-wc. Tried on one Surface Duo 2: Folio starts on both
+  panels; writing and erasing with the Surface Pen work. Not tried there yet:
+  the lock screen, calls, the SIM PIN dialog, landscape. Not in the phone's
+  image (shell/duo-folio/README.md).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
