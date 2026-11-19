@@ -148,8 +148,9 @@ The owner picked 1.
   the drawing stays upright, two portrait panels side by side, and a rotated
   panel shows its content turned inside its portrait frame, so the mouse
   maps to the phone's own touch coordinates. When duo-wc stacks the panels
-  (both turned sideways, `layout::arrange`), the window follows duo-wc's
-  arrangement rather than the physical device. In tent, folded back and
+  logically (both turned sideways, `layout::arrange`), the window still
+  shows the two physical panels side by side; only what is drawn inside
+  them changes, as on the real device. In tent, folded back and
   closed, a panel that duo-wc turns off is drawn black, as on the phone; the
   control panel shows which posture is set.
 - **The power key** (builder-check answer, my call): a simulator-only
