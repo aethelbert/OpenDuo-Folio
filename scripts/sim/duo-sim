@@ -131,6 +131,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The simulator's own compositor config (not the host's /etc): the lock screen on, so the
+# shell's lock (a folded-closed posture, the power key with a PIN policy) can be tried.
+printf '%s\n' 'session_lock = on' >"$run/duo-wc.conf"
+
 host_runtime=${XDG_RUNTIME_DIR:-}
 export HOME=$profile/home XDG_CONFIG_HOME=$profile/config XDG_DATA_HOME=$profile/data \
     XDG_STATE_HOME=$profile/state XDG_CACHE_HOME=$profile/cache
@@ -142,7 +146,7 @@ echo "duo-sim: runtime $run, profile $profile"
 # simulator (bash would hold the signal until a foreground child ends);
 # duo-wc ends its session on SIGTERM.
 # 9>&-: the lock stays with this script, not with what it starts.
-dbus-run-session -- "$wc" --windowed ${scale:+--sim-scale "$scale"} -- "$here/sim-session" 9>&- &
+dbus-run-session -- "$wc" --windowed --config "$run/duo-wc.conf" ${scale:+--sim-scale "$scale"} -- "$here/sim-session" 9>&- &
 child=$!
 # dbus-run-session does not pass the signal on: duo-wc, its child, gets it.
 trap 'pkill -TERM -P "$child" 2>/dev/null; wait "$child"; exit 143' TERM INT

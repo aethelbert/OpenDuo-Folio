@@ -1,0 +1,50 @@
+"""The lock screen's looks: palette and where the clock and date sit (pure)."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from duoshell import lockstyle  # noqa: E402
+
+
+class Styles(unittest.TestCase):
+    def test_unknown_or_missing_name_is_the_classic_look(self):
+        self.assertIs(lockstyle.get(None), lockstyle.get("classic"))
+        self.assertIs(lockstyle.get("nonsense"), lockstyle.get("classic"))
+        self.assertIs(lockstyle.get(""), lockstyle.get("classic"))
+
+    def test_classic_is_black_with_a_centred_clock_and_a_glow(self):
+        s = lockstyle.get("classic")
+        self.assertEqual(s.background, (0.0, 0.0, 0.0))
+        self.assertTrue(s.glow)
+        self.assertEqual(s.align, "centre")
+
+    def test_folio_is_night_with_a_left_clock_and_an_amber_accent(self):
+        s = lockstyle.get("folio")
+        self.assertEqual(s.align, "left")
+        self.assertFalse(s.glow)
+        self.assertTrue(s.rule)
+        for channel, want in zip(s.background, (0x0F, 0x15, 0x26)):
+            self.assertAlmostEqual(channel, want / 255, places=3)
+        for channel, want in zip(s.accent, (0xE0, 0xA3, 0x3A)):
+            self.assertAlmostEqual(channel, want / 255, places=3)
+
+    def test_clock_and_date_anchor(self):
+        classic = lockstyle.anchor(lockstyle.get("classic"), 538, 757)
+        self.assertEqual(classic.x, 538 / 2)
+        folio = lockstyle.anchor(lockstyle.get("folio"), 538, 757)
+        self.assertAlmostEqual(folio.x, 538 * 0.09)
+        self.assertLess(folio.clock_y, folio.date_y)
+        self.assertLess(folio.rule_y, folio.clock_y - folio.clock_size * 0.6)  # the rule is above
+        self.assertGreater(folio.clock_size, 80)
+
+    def test_folio_clock_fits_a_narrow_panel(self):
+        # 12 characters of date at its size must not leave the panel: the clock scales down
+        a = lockstyle.anchor(lockstyle.get("folio"), 300, 500)
+        self.assertLessEqual(a.clock_size, 300 * 0.28)
+
+
+if __name__ == "__main__":
+    unittest.main()

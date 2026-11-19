@@ -34,7 +34,17 @@ from protocols.viewporter import WpViewporter
 from protocols.wayland import WlCompositor, WlOutput, WlSeat, WlShm
 from pywayland.client import Display
 
-from . import callsmodel, emergencymodel, lockpad, lockstore, svgicon, timefmt, wallpaper, wc
+from . import (
+    callsmodel,
+    emergencymodel,
+    lockpad,
+    lockstore,
+    lockstyle,
+    svgicon,
+    timefmt,
+    wallpaper,
+    wc,
+)
 
 FONT = "Cantarell"
 KEY_CODES = {
@@ -108,6 +118,10 @@ def verify_pin(pin):
 
 class LockClient:
     def __init__(self, has_pin):
+        global FONT
+        # The look: the classic black screen, or Folio's (the Folio shell sets DUO_LOCK_STYLE).
+        self.look = lockstyle.get(os.environ.get("DUO_LOCK_STYLE"))
+        FONT = self.look.font
         # No PIN: a swipe up unlocks.
         self.swipe = not has_pin
         self.entry = lockpad.Entry(None, verify=verify_pin)
@@ -597,7 +611,7 @@ class LockClient:
         # The shell's look: black (AMOLED), a soft glow of the accent at the
         # top, a large light clock, the date dimmed (style.css's home screen);
         # or the wallpaper, dimmed a little more than the home screen's.
-        ctx.set_source_rgb(0, 0, 0)
+        ctx.set_source_rgb(*self.look.background)
         ctx.paint()
         wall = getattr(panel, "wall_now", None)
         if wall is not None:
@@ -609,7 +623,7 @@ class LockClient:
             ctx.restore()
             ctx.set_source_rgba(0, 0, 0, min(0.8, self.want["dim"] / 100.0 + 0.08))
             ctx.paint()
-        else:
+        elif self.look.glow:
             glow = cairo.RadialGradient(w / 2, -h * 0.1, 0, w / 2, -h * 0.1, h * 0.75)
             glow.add_color_stop_rgba(0.0, 0.208, 0.518, 0.894, 0.30)
             glow.add_color_stop_rgba(0.45, 0.208, 0.518, 0.894, 0.07)
@@ -622,12 +636,18 @@ class LockClient:
             self.paint_emergency(ctx, w, h, held)
             return
         now = time.localtime()
+        spot = lockstyle.anchor(self.look, w, h)
+        put = left_text if spot.align == "left" else centred
+        if spot.rule_y is not None:  # Folio's accent rule above the clock
+            ctx.set_source_rgb(*self.look.accent)
+            rounded(ctx, spot.x, spot.rule_y, 44, 4, 2)
+            ctx.fill()
         ctx.set_source_rgb(0.95, 0.953, 0.96)
         ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        centred(ctx, time.strftime(timefmt.hm(), now), w / 2, h * 0.17, 84)
+        put(ctx, time.strftime(timefmt.hm(), now), spot.x, spot.clock_y, spot.clock_size)
         ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         ctx.set_source_rgba(0.95, 0.953, 0.96, 0.62)
-        centred(ctx, time.strftime(timefmt.date_long("%d"), now), w / 2, h * 0.225, 17)
+        put(ctx, time.strftime(timefmt.date_long("%d"), now), spot.x, spot.date_y, spot.date_size)
 
         if self.card_shown():
             self.paint_card(ctx, w, h, panel, held)
@@ -698,7 +718,8 @@ class LockClient:
         for key, cx, cy, r in panel.keys:
             ctx.arc(cx, cy, r, 0, 2 * math.pi)
             if key == "ok":
-                ctx.set_source_rgba(0.21, 0.52, 0.89, 1.0 if key != held else 0.7)
+                accent = self.look.accent
+                ctx.set_source_rgba(*accent, 1.0 if key != held else 0.7)
             else:
                 ctx.set_source_rgba(1, 1, 1, 0.30 if key == held else 0.12)
             ctx.fill()
@@ -975,6 +996,14 @@ def centred(ctx, text, x, y, size):
     ctx.set_font_size(size)
     ext = ctx.text_extents(text)
     ctx.move_to(x - ext.width / 2 - ext.x_bearing, y)
+    ctx.show_text(text)
+
+
+def left_text(ctx, text, x, y, size):
+    """`text` with its left edge at x."""
+    ctx.set_font_size(size)
+    ext = ctx.text_extents(text)
+    ctx.move_to(x - ext.x_bearing, y)
     ctx.show_text(text)
 
 

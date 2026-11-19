@@ -167,6 +167,17 @@ def bar_content(
     )
 
 
+def panel_roles(outputs: list[tuple[str, int]]) -> tuple[str | None, str | None]:
+    """The left and right panel of (connector, x) outputs. The phone's own panels (DSI-*) are
+    the pair when there are any; an external display never takes either role. Without phone
+    panels (a desktop) the outermost two outputs are used."""
+    panels = sorted((o for o in outputs if o[0].startswith("DSI")), key=lambda o: o[1])
+    chosen = panels or sorted(outputs, key=lambda o: o[1])
+    if not chosen:
+        return (None, None)
+    return (chosen[0][0], chosen[-1][0])
+
+
 def seconds_until_next_minute(second: float) -> int:
     """Whole seconds from `second` (0 <= second < 60, within the minute) to the next minute,
     at least 1 so a timer set at :00 does not spin."""

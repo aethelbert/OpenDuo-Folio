@@ -16,8 +16,8 @@ from gi.repository import Gtk
 from . import (
     tokens,
 )
+from .appinfo import desktop_app_info
 from .barmodel import BarContent, battery_icon_name
-from .shellfacade import desktop_app_info
 
 PAD = tokens.px(16)
 

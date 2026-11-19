@@ -334,14 +334,14 @@ class Shell:
         for name, monitor in sorted(present.items()):
             if name not in self.bars:
                 log("status bar on %s" % name)
-                bar = StatusBar(self.app, self, monitor)
+                bar = self.make_bar(monitor)
                 self.bars[name] = bar
                 bar.update(self.state)
                 bar.present()
             if name not in self.homes:
                 if name not in self.home_layout:
                     self.home_layout[name] = [[]]
-                home = HomeScreen(self.app, self, monitor)
+                home = self.make_home(monitor)
                 self.homes[name] = home
                 home.present()
                 if self.wallpaper is not None:
@@ -352,6 +352,13 @@ class Shell:
         # A display plugged in is a desk from its first frame.
         self.sync_desks()
         return False
+
+    def make_bar(self, monitor):
+        """A panel's status bar (a shell with another look overrides this and make_home)."""
+        return StatusBar(self.app, self, monitor)
+
+    def make_home(self, monitor):
+        return HomeScreen(self.app, self, monitor)
 
     # -- the home screen -------------------------------------------------------------
 
@@ -551,6 +558,9 @@ class Shell:
         if dock.mode == "peek":
             dock.hide_dock()
 
+    def dock_wanted(self, st, name):
+        return dockmodel.wanted(st, name)
+
     def sync_docks(self):
         """Which docks show, from duo-wc's state (dockmodel.wanted): the dock
         on every panel the overview is on; a peeking dock goes when its
@@ -558,7 +568,7 @@ class Shell:
         st = self.wc_state or {}
         for name in self.bars:
             dock = self.docks.get(name)
-            want = dockmodel.wanted(st, name)
+            want = self.dock_wanted(st, name)
             grid = self.grids.get(name)
             if want == "home" and grid is not None and grid.get_visible():
                 want = None  # the app grid covers the home screen

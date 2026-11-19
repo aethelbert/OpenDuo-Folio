@@ -16,6 +16,7 @@ from duofolio.barmodel import (
     battery_icon_name,
     distinct_apps,
     front_window,
+    panel_roles,
     seconds_until_next_minute,
     windows_from_state,
 )
@@ -161,6 +162,17 @@ class Bar(unittest.TestCase):
         self.assertEqual(seconds_until_next_minute(12.4), 48)
         self.assertEqual(seconds_until_next_minute(59.9), 1)  # never 0: no busy loop at :00
         self.assertEqual(seconds_until_next_minute(59.0), 1)
+
+    def test_panel_roles_ignore_external_displays(self):
+        both = [("DSI-1", 0), ("DSI-2", 600), ("DP-1", 1500)]
+        self.assertEqual(panel_roles(both), ("DSI-1", "DSI-2"))
+        self.assertEqual(panel_roles(list(reversed(both))), ("DSI-1", "DSI-2"))  # by position
+        self.assertEqual(panel_roles([("DSI-2", 600), ("DSI-1", 0)]), ("DSI-1", "DSI-2"))
+
+    def test_panel_roles_fall_back_without_phone_panels(self):
+        self.assertEqual(panel_roles([("HDMI-A-1", 0), ("DP-1", 1920)]), ("HDMI-A-1", "DP-1"))
+        self.assertEqual(panel_roles([("DSI-1", 0)]), ("DSI-1", "DSI-1"))
+        self.assertEqual(panel_roles([]), (None, None))
 
     def test_unnamed_group_gets_a_name(self):
         apps = distinct_apps([Fake("", "")])
