@@ -20,6 +20,10 @@ class Generate(unittest.TestCase):
         self.assertIn("--accent-bg-color: %s" % tokens.TIDE, css)
         self.assertIn("--window-bg-color: %s" % tokens.PAPER, css)  # light: paper
         self.assertIn("@define-color window_bg_color", css)  # older libadwaita names too
+        # apps are square: no rounded window corners (the owner)
+        self.assertIn("--window-radius: 0px", css)
+        self.assertNotIn("--window-radius: 16px", css)
+        self.assertIn("window { border-radius: 0; }", css)
 
     def test_gtk3_css_and_kdeglobals(self):
         self.assertIn("@define-color theme_bg_color %s" % tokens.NIGHT, theme.gtk3_css())

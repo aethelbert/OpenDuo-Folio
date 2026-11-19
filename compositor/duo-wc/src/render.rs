@@ -153,6 +153,10 @@ pub fn elements(
     // the overview holds the keyboard focus off the windows.
     let hide_osk = overview.is_some() || carry.as_ref().map(|(_, p)| p.hide_osk).unwrap_or(false);
     let layers = layer_map_for_output(output);
+    // The shell's look (Folio's when its surfaces are here), read from the map this frame
+    // already holds: taking the map's lock a second time while `layers` lives would deadlock
+    // (it did: the carry's drop target and the overview, 82e0684).
+    let look = crate::taskview::look_of(layers.layers().map(|l| l.namespace()));
     let push_layers = |elements: &mut Vec<Element>, renderer: &mut GlesRenderer, wanted: Layer| {
         for layer in layers.layers_on(wanted).rev() {
             if AMBIENT_NAMESPACES.contains(&layer.namespace()) {
@@ -216,7 +220,7 @@ pub fn elements(
     push_layers(&mut elements, renderer, Layer::Overlay);
     let showing_overview = overview.is_some();
     if let Some((gfx, plan)) = overview {
-        elements.extend(crate::taskview::elements(renderer, gfx, plan, output));
+        elements.extend(crate::taskview::elements(renderer, gfx, plan, output, look));
     }
     // X11's menus and tooltips (override-redirect, crate::xwayland), where
     // the app put them: in front of the windows and the status bar.
@@ -249,10 +253,7 @@ pub fn elements(
     // Where a carried window would go: over the windows, under the bar.
     if let (Some(gfx), Some(Some(preview))) = (fx_gfx.as_deref_mut(), carry_plan.map(|p| p.preview)) {
         // The drop target in the shell's accent (Folio's Tide when Folio is the shell).
-        let accent = {
-            let map = layer_map_for_output(output);
-            crate::taskview::look_of(map.layers().map(|l| l.namespace())).accent
-        };
+        let accent = look.accent;
         elements.push(gfx.rounded(
             renderer,
             &format!("drag/{name}/preview"),

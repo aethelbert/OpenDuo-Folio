@@ -142,6 +142,22 @@ spots = [
     for c in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab)
 ]
 check(spots == [(0, 0), (1, 0), (0, 1), (1, 1)], "two by two: %r" % spots)
+# ... and they fit the phone's panel on its side (757 x 538), long texts and all.
+wide.set_battery(99, True)
+wide.set_messages(None)
+wide.set_pin(None)
+fit = Gtk.Window()
+fit.set_default_size(757, 538)
+fit.set_child(wide)
+fit.present()
+spin(400)
+check(wide.get_width() <= 757, "Today is no wider than the panel: %d" % wide.get_width())
+for slab in (wide.messages_slab, wide.player_slab, wide.battery_slab, wide.pin_slab):
+    ok, bounds = slab.compute_bounds(wide)
+    right = bounds.get_x() + bounds.get_width()
+    check(ok and right <= 757.5, "a tile fits on its side: right %.0f of 757" % right)
+fit.set_child(None)
+fit.close()
 wide.set_wide(False)
 check(wide.grid.get_parent() is wide.body, "upright the tiles are back under Next")
 sys.exit(1 if failures else 0)

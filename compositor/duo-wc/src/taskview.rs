@@ -258,11 +258,15 @@ pub fn look_of<'a>(mut namespaces: impl Iterator<Item = &'a str>) -> Look {
     }
 }
 
-pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output: &Output) -> Vec<Element> {
-    let look = {
-        let map = layer_map_for_output(output);
-        look_of(map.layers().map(|l| l.namespace()))
-    };
+/// The overview's elements on `output`, in `look` (the caller reads it from the layer map it
+/// holds for the frame: this must not take that map's lock again).
+pub fn elements(
+    renderer: &mut GlesRenderer,
+    gfx: &mut Gfx,
+    plan: &Plan,
+    output: &Output,
+    look: Look,
+) -> Vec<Element> {
     let scale = output.current_scale().fractional_scale();
     let name = output.name();
     let mut out = Vec::new();

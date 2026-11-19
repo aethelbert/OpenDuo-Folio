@@ -8,7 +8,7 @@ assigns the `on_*` callbacks. Where data is missing a slab shows an empty state.
 import datetime
 from collections.abc import Callable
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gtk, Pango
 
 from . import (
     tokens,
@@ -23,6 +23,8 @@ MOCK = tokens.px
 
 def _label(text: str, *classes: str, xalign: float = 0.0) -> Gtk.Label:
     label = Gtk.Label(label=text, xalign=xalign)
+    # Shortened with an ellipsis rather than widening Today past its panel (on its side).
+    label.set_ellipsize(Pango.EllipsizeMode.END)
     for c in classes:
         label.add_css_class(c)
     return label
@@ -68,7 +70,7 @@ class TodayView(Gtk.Box):
             self.append(Gtk.Box(height_request=top_inset))
         # The day and Next on the left; on its side (set_wide) the tiles get a column of
         # their own on the right, so the panel's short height is not overrun.
-        row = Gtk.Box(spacing=pad)
+        row = self.row = Gtk.Box(spacing=pad)
         self.append(row)
         body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         body.set_margin_start(pad)
@@ -167,6 +169,7 @@ class TodayView(Gtk.Box):
         self.grid.get_parent().remove(self.grid)
         (self.side if wide else self.body).append(self.grid)
         self.side.set_visible(wide)
+        self.row.set_homogeneous(wide)  # two equal columns: the tiles never push past the edge
 
     def set_day(self, d: datetime.date, weather: str | None) -> None:
         self.weekday.set_text(weekday(d))

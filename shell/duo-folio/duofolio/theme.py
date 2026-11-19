@@ -76,7 +76,7 @@ def _vars(p: dict) -> str:
         "popover-fg-color": p["window_fg"],
         "thumbnail-bg-color": p["card_bg"],
         "warning-bg-color": p["warning"],
-        "window-radius": "16px",
+        "window-radius": "0px",  # apps are square on the panels (the owner)
     }
     return "".join("  --%s: %s;\n" % kv for kv in pairs.items())
 
@@ -103,8 +103,9 @@ def _defines(p: dict) -> str:
 
 def gtk4_css() -> str:
     shape = (
-        "/* Folio's shapes: rounder cards and buttons, the type */\n"
+        "/* Folio's shapes: square windows, rounder cards and buttons, the type */\n"
         "window, dialog, popover { font-family: Manrope, Cantarell, sans-serif; }\n"
+        "window { border-radius: 0; }\n"
         "button { border-radius: 12px; }\n"
         ".card, list.boxed-list, .boxed-list { border-radius: 18px; }\n"
         "headerbar { box-shadow: none; }\n"
