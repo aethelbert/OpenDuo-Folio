@@ -1,0 +1,153 @@
+"""What the Folio status bar shows on each panel (pure).
+
+The bar is one bar over both panels: the clock and the status icons appear
+once, on the left panel; the right panel carries a pill naming what is in
+front (a dropdown of window actions, or of home's items) and, at its far
+right, one glyph per app with something waiting.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+GLYPH_LIMIT = 3
+LABEL_MAX = 24
+
+
+@dataclass(frozen=True)
+class WindowInfo:
+    id: int
+    app_id: str
+    title: str
+    output: str | None  # the panel it is maximized on; None when it spans both
+    spanned: bool
+    focused: bool
+    minimized: bool
+
+
+def windows_from_state(state: dict) -> list[WindowInfo]:
+    """The app windows of duo-wc's `get_state` (the compositor's own accessory
+    windows, such as the keyboard, are left out). Tolerant of missing fields."""
+    out = []
+    for w in state.get("windows") or []:
+        if not isinstance(w, dict) or w.get("accessory"):
+            continue
+        wid = w.get("id")
+        if isinstance(wid, bool) or not isinstance(wid, int):
+            continue
+        placement = w.get("placement")
+        spanned = placement == "span"
+        output = None
+        if isinstance(placement, dict) and isinstance(placement.get("output"), str):
+            output = placement["output"]
+        out.append(
+            WindowInfo(
+                id=wid,
+                app_id=str(w.get("app_id") or ""),
+                title=str(w.get("title") or ""),
+                output=output,
+                spanned=spanned,
+                focused=bool(w.get("keyboard")),
+                minimized=bool(w.get("minimized")),
+            )
+        )
+    return out
+
+
+def front_window(windows: list[WindowInfo], active_output: str | None) -> WindowInfo | None:
+    """The window with the keyboard focus; else the topmost visible one on the active panel
+    (the state lists windows bottom to top: the last is the front one)."""
+    for w in windows:
+        if w.focused and not w.minimized:
+            return w
+    for w in reversed(windows):
+        if not w.minimized and (w.spanned or w.output == active_output):
+            return w
+    return None
+
+
+@dataclass(frozen=True)
+class Waiting:
+    key: str
+    name: str
+    icon: str
+
+
+def distinct_apps(notifications: Iterable) -> list[Waiting]:
+    """One entry per app, in the order given (newest first). Notifications with
+    no app key group once, under their app name or "Unknown"."""
+    seen, out = set(), []
+    for n in notifications:
+        key = n.key() or ""
+        if key in seen:
+            continue
+        seen.add(key)
+        icon = n.icon() if callable(n.icon) else n.icon
+        out.append(Waiting(key, n.app_name or key or "Unknown", icon or ""))
+    return out
+
+
+@dataclass(frozen=True)
+class PillItem:
+    action: str  # move, span, fit, close, settings, finger_writes
+    label: str
+
+
+@dataclass(frozen=True)
+class Glyph:
+    key: str
+    icon: str
+    name: str
+
+
+@dataclass(frozen=True)
+class BarContent:
+    clock: bool
+    status: bool
+    pill_label: str | None
+    pill_items: tuple[PillItem, ...]
+    glyphs: tuple[Glyph, ...]
+    more: int  # apps beyond the glyph limit
+
+
+def _label(window: WindowInfo) -> str:
+    name = window.app_id.rsplit(".", 1)[-1].replace("-", " ").capitalize() if window.app_id else ""
+    name = name or window.title or "App"
+    return name if len(name) <= LABEL_MAX else name[: LABEL_MAX - 1] + "…"
+
+
+def _items(window: WindowInfo | None, finger_writes: bool) -> tuple[PillItem, ...]:
+    if window is None:
+        return (
+            PillItem("settings", "Settings"),
+            PillItem("finger_writes", "Finger writes" + (" ✓" if finger_writes else "")),
+        )
+    if window.spanned:
+        return (PillItem("fit", "Fit to one panel"), PillItem("close", "Close"))
+    return (
+        PillItem("move", "Move to other panel"),
+        PillItem("span", "Span both panels"),
+        PillItem("close", "Close"),
+    )
+
+
+def bar_content(
+    output: str,
+    left: str,
+    right: str,
+    window: WindowInfo | None,
+    waiting: list[Waiting],
+    finger_writes: bool,
+) -> BarContent:
+    if output == left:
+        return BarContent(True, True, None, (), (), 0)
+    if output != right:
+        return BarContent(False, False, None, (), (), 0)
+    glyphs = tuple(Glyph(w.key, w.icon, w.name) for w in waiting[:GLYPH_LIMIT])
+    return BarContent(
+        False,
+        False,
+        "Today" if window is None else _label(window),
+        _items(window, finger_writes),
+        glyphs,
+        max(0, len(waiting) - GLYPH_LIMIT),
+    )

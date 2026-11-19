@@ -1,0 +1,63 @@
+{
+  "active_output": "DSI-1",
+  "keyboard_output": "DSI-1",
+  "pose": "dual",
+  "windows": [
+    {
+      "id": 1,
+      "app_id": "org.kde.konsole",
+      "title": "Konsole",
+      "placement": {"output": "DSI-1"},
+      "own_placement": null,
+      "fullscreen": false,
+      "tile": null,
+      "minimized": false,
+      "x": 0, "y": 48, "w": 538, "h": 709,
+      "keyboard": true,
+      "accessory": false,
+      "x11": false
+    },
+    {
+      "id": 2,
+      "app_id": "kate",
+      "title": "Kate",
+      "placement": "span",
+      "own_placement": null,
+      "fullscreen": false,
+      "tile": null,
+      "minimized": false,
+      "x": 0, "y": 48, "w": 1102, "h": 709,
+      "keyboard": false,
+      "accessory": false,
+      "x11": false
+    },
+    {
+      "id": 3,
+      "app_id": "sm.puri.Squeekboard",
+      "title": "",
+      "placement": {"output": "DSI-2"},
+      "own_placement": null,
+      "fullscreen": false,
+      "tile": null,
+      "minimized": false,
+      "x": 564, "y": 500, "w": 538, "h": 257,
+      "keyboard": false,
+      "accessory": true,
+      "x11": false
+    },
+    {
+      "id": 4,
+      "app_id": "firefox",
+      "title": "Firefox",
+      "placement": {"output": "DSI-2"},
+      "own_placement": null,
+      "fullscreen": false,
+      "tile": null,
+      "minimized": true,
+      "x": 564, "y": 48, "w": 538, "h": 709,
+      "keyboard": false,
+      "accessory": false,
+      "x11": false
+    }
+  ]
+}

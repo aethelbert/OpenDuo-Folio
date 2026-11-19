@@ -1,0 +1,131 @@
+"""Tests of the status bar's content rules (pure)."""
+
+import json
+import os
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from duofolio.barmodel import (
+    GLYPH_LIMIT,
+    PillItem,
+    Waiting,
+    WindowInfo,
+    bar_content,
+    distinct_apps,
+    front_window,
+    windows_from_state,
+)
+
+FIXTURE = pathlib.Path(__file__).with_name("fixtures") / "get_state.json"
+LEFT, RIGHT = "DSI-1", "DSI-2"
+
+
+def win(**kw):
+    base = dict(
+        id=1, app_id="org.kde.konsole", title="Konsole", output=LEFT, spanned=False,
+        focused=False, minimized=False,
+    )  # fmt: skip
+    return WindowInfo(**(base | kw))
+
+
+class Fake:
+    """What notifystore.Notification offers the bar."""
+
+    def __init__(self, key, name, icon="mail-unread-symbolic"):
+        self._key, self.app_name, self.icon = key, name, icon
+
+    def key(self):
+        return self._key
+
+
+class Windows(unittest.TestCase):
+    def test_windows_from_the_state_shape(self):
+        state = json.loads(FIXTURE.read_text())
+        windows = windows_from_state(state)
+        self.assertEqual([w.id for w in windows], [1, 2, 4])  # the keyboard is an accessory
+        konsole, kate, firefox = windows
+        self.assertEqual((konsole.output, konsole.spanned, konsole.focused), (LEFT, False, True))
+        self.assertEqual((kate.output, kate.spanned), (None, True))
+        self.assertTrue(firefox.minimized)
+
+    def test_tolerates_missing_and_odd_fields(self):
+        state = {"windows": [{"id": 5}, {"id": "x"}, "junk", {"id": 6, "placement": 3}]}
+        self.assertEqual([w.id for w in windows_from_state(state)], [5, 6])
+        self.assertEqual(windows_from_state({}), [])
+
+    def test_front_window_prefers_focus_then_active_output_then_none(self):
+        focused = win(id=1, focused=True)
+        other = win(id=2, output=RIGHT, focused=False)
+        self.assertEqual(front_window([other, focused], RIGHT), focused)
+        self.assertEqual(front_window([other], RIGHT), other)
+        self.assertIsNone(front_window([other], LEFT))
+        spanned = win(id=3, output=None, spanned=True)
+        self.assertEqual(front_window([spanned], LEFT), spanned)
+        self.assertIsNone(front_window([win(minimized=True)], LEFT))
+        self.assertIsNone(front_window([], None))
+
+
+class Bar(unittest.TestCase):
+    def test_left_panel_has_clock_and_status_only(self):
+        c = bar_content(LEFT, LEFT, RIGHT, win(), [Waiting("a", "A", "i")], True)
+        self.assertTrue(c.clock and c.status)
+        self.assertIsNone(c.pill_label)
+        self.assertEqual((c.pill_items, c.glyphs, c.more), ((), (), 0))
+
+    def test_right_panel_pill_names_the_window(self):
+        c = bar_content(RIGHT, LEFT, RIGHT, win(), [], True)
+        self.assertFalse(c.clock or c.status)
+        self.assertEqual(c.pill_label, "Konsole")
+        self.assertEqual([i.action for i in c.pill_items], ["move", "span", "close"])
+
+    def test_a_spanned_window_fits_instead_of_moving(self):
+        c = bar_content(RIGHT, LEFT, RIGHT, win(output=None, spanned=True, app_id="kate"), [], True)
+        self.assertEqual(c.pill_label, "Kate")
+        self.assertEqual([i.action for i in c.pill_items], ["fit", "close"])
+
+    def test_no_window_is_home(self):
+        on = bar_content(RIGHT, LEFT, RIGHT, None, [], True)
+        self.assertEqual(on.pill_label, "Today")
+        self.assertEqual(
+            on.pill_items,
+            (PillItem("settings", "Settings"), PillItem("finger_writes", "Finger writes ✓")),
+        )
+        off = bar_content(RIGHT, LEFT, RIGHT, None, [], False)
+        self.assertEqual(off.pill_items[1], PillItem("finger_writes", "Finger writes"))
+
+    def test_long_names_are_cut(self):
+        c = bar_content(RIGHT, LEFT, RIGHT, win(app_id="", title="x" * 80), [], True)
+        self.assertLessEqual(len(c.pill_label), 24)
+
+    def test_glyph_burst(self):
+        notes = []
+        for i in range(50):
+            app = i % 10
+            if app < 3:  # three apps with no key and no name
+                notes.append(Fake("", ""))
+            else:
+                notes.append(Fake("app%d" % app, "App %d" % app))
+        apps = distinct_apps(notes)
+        self.assertEqual(len(apps), 8)  # 7 named apps + one unnamed group
+        self.assertEqual(sum(1 for a in apps if a.key == ""), 1)
+        self.assertEqual(apps[0].key, "")  # newest first: first seen first
+        c = bar_content(RIGHT, LEFT, RIGHT, None, apps, True)
+        self.assertEqual(len(c.glyphs), GLYPH_LIMIT)
+        self.assertEqual(c.more, 5)
+        ten = [Waiting("k%d" % i, "n", "i") for i in range(10)]
+        self.assertEqual(bar_content(RIGHT, LEFT, RIGHT, None, ten, True).more, 7)
+
+    def test_unnamed_group_gets_a_name(self):
+        apps = distinct_apps([Fake("", "")])
+        self.assertEqual(apps[0].name, "Unknown")
+
+    def test_other_outputs_get_a_bare_bar(self):
+        c = bar_content("HDMI-A-1", LEFT, RIGHT, win(), [], True)
+        self.assertFalse(c.clock or c.status)
+        self.assertIsNone(c.pill_label)
+
+
+if __name__ == "__main__":
+    unittest.main()
