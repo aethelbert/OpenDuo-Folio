@@ -65,7 +65,26 @@ class BarView(Gtk.Box):
         self.battery = Gtk.Image()
         self.battery_label = Gtk.Label(label="")
         self.battery_label.add_css_class("folio-bar-dim")
-        for w in (self.clock, self.wifi, self.battery, self.battery_label):
+        # The mobile network (only with a SIM): the signal, the operator; a tap brings back the
+        # SIM PIN dialog when the SIM is locked, else it is the shell's to say (on_mobile_tap).
+        self.on_mobile_tap: Callable[[], None] = lambda: None
+        self.mobile_icon = Gtk.Image()
+        self.mobile_button = Gtk.Button()
+        self.mobile_button.add_css_class("flat")
+        self.mobile_button.set_child(self.mobile_icon)
+        self.mobile_button.set_visible(False)
+        self.mobile_button.connect("clicked", lambda _b: self.on_mobile_tap())
+        self.operator = Gtk.Label(label="")
+        self.operator.add_css_class("folio-bar-dim")
+        self.operator.set_visible(False)
+        for w in (
+            self.clock,
+            self.wifi,
+            self.mobile_button,
+            self.operator,
+            self.battery,
+            self.battery_label,
+        ):
             self.status_box.append(w)
         self.append(self.status_box)
 
@@ -99,9 +118,23 @@ class BarView(Gtk.Box):
     # -- content ------------------------------------------------------------------
 
     def set_status(
-        self, clock: str, battery_percent: int | None, charging: bool, wifi_icon: str | None
+        self,
+        clock: str,
+        battery_percent: int | None,
+        charging: bool,
+        wifi_icon: str | None,
+        mobile: dict | None = None,
     ) -> None:
+        """`mobile`: duoshell.mobilemodel.bar()'s {"icon", "text", "locked"}, or None (no SIM)."""
         self.clock.set_text(clock)
+        self.mobile_button.set_visible(mobile is not None)
+        self.operator.set_visible(bool(mobile and mobile.get("text")))
+        if mobile is not None:
+            self.mobile_icon.set_from_icon_name(
+                mobile.get("icon") or "network-cellular-offline-symbolic"
+            )
+            self.mobile_icon.set_pixel_size(18)
+            self.operator.set_text(mobile.get("text") or "")
         self.wifi.set_visible(bool(wifi_icon))
         if wifi_icon:
             self.wifi.set_from_icon_name(wifi_icon)

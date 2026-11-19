@@ -71,6 +71,8 @@ class FolioBar:
         self.view = BarView(left=left)
         self.view.on_pill_action = shell.pill_action
         self.view.on_glyph_tap = shell.glyph_tapped
+        self.locked_sim = False
+        self.view.on_mobile_tap = self.mobile_tapped
         self.window = LayerWindow(
             shell.app, monitor, LayerShell.Layer.TOP, "duo-folio-bar", TOP_EDGES, tokens.BAR_HEIGHT
         )
@@ -78,6 +80,13 @@ class FolioBar:
 
     def update(self, state: dict) -> None:
         self.shell.update_bar(self, state)
+
+    def mobile_tapped(self) -> None:
+        # A locked SIM: its PIN dialog (classic: the bar's SIM tap); otherwise the quick menu
+        if self.locked_sim:
+            self.shell.sim_prompt_check(self.name, force=True)
+        else:
+            self.shell.toggle_quick(self.monitor)
 
     def present(self) -> None:
         self.window.present()

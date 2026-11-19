@@ -59,6 +59,24 @@ check(left.glyph_buttons == [], "no glyphs on the left")
 check(left.battery_label.get_text() == "78%", "battery percentage")
 render(left, os.path.join(OUT, "bar-left.png"), background=tokens.PAPER)
 check(len(colours(os.path.join(OUT, "bar-left.png"))) > 3, "the left picture has colours")
+check(not left.mobile_button.get_visible(), "no SIM: no mobile icon")
+taps = []
+left.on_mobile_tap = lambda: taps.append(1)
+left.set_status(
+    "9:41", 78, False, None,
+    {"icon": "network-cellular-signal-good-symbolic", "text": "Opco", "locked": False},
+)  # fmt: skip
+check(left.mobile_button.get_visible(), "a SIM shows the mobile icon")
+check(left.operator.get_text() == "Opco", "the operator shows")
+left.mobile_button.emit("clicked")
+check(taps == [1], "a tap on the mobile icon is reported")
+left.set_status(
+    "9:41", 78, False, None,
+    {"icon": "auth-sim-locked-symbolic", "text": "", "locked": True},
+)  # fmt: skip
+check(
+    left.mobile_button.get_visible() and left.operator.get_text() == "", "a locked SIM: icon only"
+)
 w1.close()
 
 # The right panel's bar: the pill for a window, five waiting apps (3 glyphs and +2).
