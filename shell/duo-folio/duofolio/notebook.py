@@ -63,6 +63,10 @@ class NotebookWindow(Gtk.ApplicationWindow):
         row = Gtk.Box()
         for part in (self.left, self.gap, self.right):
             row.append(part)
+        # One page until it is known to be spread over side-by-side panels (two pages' widths
+        # would make the window wider than a panel).
+        self.right.set_visible(False)
+        self.gap.set_visible(False)
         self.left.set_hexpand(True)
         self.right.set_hexpand(True)
         self.set_child(row)
@@ -70,6 +74,7 @@ class NotebookWindow(Gtk.ApplicationWindow):
         self.right.on_page_shown = self._right_turned
         self.left.show_page(max(1, start))
         self.connect("close-request", self._closing)
+        self.connect("realize", self._watch_size)
 
     # -- the spread turns together ------------------------------------------------
 
@@ -91,11 +96,25 @@ class NotebookWindow(Gtk.ApplicationWindow):
 
     # -- the hinge ------------------------------------------------------------------
 
-    def do_size_allocate(self, width, height, baseline):
-        Gtk.ApplicationWindow.do_size_allocate(self, width, height, baseline)
-        if (width, height) != self._size:
-            self._size = (width, height)
-            GLib.idle_add(lambda: self.fit(width, height) or False)
+    def _watch_size(self, _window) -> None:
+        # The surface's size is what the compositor gave (a span, a panel): GTK calls no Python
+        # size_allocate on a window or a box (their layout managers place the children).
+        surface = self.get_surface()
+        surface.connect("notify::width", lambda *_a: self._resized())
+        surface.connect("notify::height", lambda *_a: self._resized())
+        self._resized()
+
+    def _resized(self) -> None:
+        # The window's own size (not the surface's: that has GTK's shadow around it), once it
+        # has been laid out for the new size.
+        GLib.idle_add(self._refit)
+
+    def _refit(self) -> bool:
+        size = (self.get_width(), self.get_height())
+        if size != self._size and size[0] > 0:
+            self._size = size
+            self.fit(*size)
+        return False
 
     def fit(self, width: int, height: int) -> None:
         """Two pages meeting at the hinge when spread over side-by-side panels, else one."""

@@ -17,6 +17,7 @@ from duofolio.barmodel import (
     content_roles,
     distinct_apps,
     front_window,
+    handle_panels,
     layout_roles,
     panel_roles,
     role_content,
@@ -165,6 +166,19 @@ class Bar(unittest.TestCase):
         self.assertEqual(seconds_until_next_minute(12.4), 48)
         self.assertEqual(seconds_until_next_minute(59.9), 1)  # never 0: no busy loop at :00
         self.assertEqual(seconds_until_next_minute(59.0), 1)
+
+    def test_the_handle_shows_where_an_app_is_open(self):
+        panels = ("DSI-1", "DSI-2")
+        self.assertEqual(handle_panels([], panels), set())
+        self.assertEqual(handle_panels([win(output="DSI-1")], panels), {"DSI-1"})
+        # set aside (home): no handle there
+        self.assertEqual(handle_panels([win(output="DSI-1", minimized=True)], panels), set())
+        # spanned: one per panel, split at the hinge
+        self.assertEqual(
+            handle_panels([win(output=None, spanned=True)], panels), {"DSI-1", "DSI-2"}
+        )
+        # an external display's window: not a panel of the phone
+        self.assertEqual(handle_panels([win(output="HDMI-A-1")], panels), set())
 
     def test_content_stays_on_its_screen_whatever_the_rotation(self):
         # the Journal on DSI-1, Today on DSI-2: by the screen, not by where it is laid out

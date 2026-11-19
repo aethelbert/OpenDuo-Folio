@@ -358,12 +358,26 @@ class Window(Adw.ApplicationWindow):
         bp.add_setter(self.split, "collapsed", True)
         self.add_breakpoint(bp)
         self.connect("close-request", self._closing)
+        self.connect("realize", self._watch_size)
 
-    def do_size_allocate(self, width, height, baseline):
-        Adw.ApplicationWindow.do_size_allocate(self, width, height, baseline)
-        if (width, height) != self._hinge_size:
-            self._hinge_size = (width, height)
-            GLib.idle_add(self._fit_hinge, width, height)
+    def _watch_size(self, _window):
+        # The surface's size is the compositor's (spread over both panels or not): GTK calls no
+        # Python size_allocate on a window (its layout places the children).
+        surface = self.get_surface()
+        surface.connect("notify::width", lambda *_a: self._resized())
+        surface.connect("notify::height", lambda *_a: self._resized())
+        self._resized()
+
+    def _resized(self):
+        # The window's own size (the surface's has GTK's shadow around it), once laid out.
+        GLib.idle_add(self._refit)
+
+    def _refit(self):
+        size = (self.get_width(), self.get_height())
+        if size != self._hinge_size and size[0] > 0:
+            self._hinge_size = size
+            self._fit_hinge(*size)
+        return False
 
     def _fit_hinge(self, width, height):
         """Spread over both panels side by side, the sidebar ends at the hinge and the page

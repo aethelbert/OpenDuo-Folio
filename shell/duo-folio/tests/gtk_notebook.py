@@ -52,4 +52,20 @@ win.fit(538, 709)
 check(not win.right.get_visible() and not win.gap.get_visible(), "on one panel: one page")
 check(win.close_button is not None, "the notebook can be closed")
 win.close()
+
+# Without calling fit(): a notebook one panel wide fits itself to one page as it is laid out.
+one = NotebookWindow(app, root / "data", root / "config", start=1, panels=lambda: SIDE)
+one.set_default_size(538, 709)
+one.present()
+spin(600)
+check(not one.right.get_visible(), "one panel wide: one page, by itself (%d px)" % one.get_width())
+one.close()
+
+# ... and spread wide (as when Folio spans it), it shows the second page by itself.
+wide = NotebookWindow(app, root / "data", root / "config", start=1, panels=lambda: SIDE)
+wide.set_default_size(1102, 709)
+wide.present()
+spin(800)
+check(wide.right.get_visible(), "spread wide: two pages, by itself (%d px)" % wide.get_width())
+wide.close()
 sys.exit(1 if failures else 0)
