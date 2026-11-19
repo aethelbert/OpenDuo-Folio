@@ -84,10 +84,28 @@ use crate::rotation::Rotation;
 use crate::state::{window_data, DuoWc, Placement};
 use crate::trust::{Class, Door, Role};
 
+/// A press of the simulator's power key.
+#[cfg(feature = "windowed")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimPress {
+    /// Shorter than [`crate::power::LONG_PRESS_MS`].
+    Short,
+    /// Held for [`crate::power::LONG_PRESS_MS`].
+    Long,
+}
+
 /// A request.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "request", rename_all = "snake_case")]
 pub enum Request {
+    /// The desktop simulator's power key ([`crate::sim`]): a short or a
+    /// long press, as the phone's PMIC key gives one.
+    #[cfg(feature = "windowed")]
+    SimPowerKey {
+        /// How long it is held.
+        press: SimPress,
+    },
     /// Every output: where it is in the global space and how it is doing.
     GetOutputs,
     /// The windows, the hinge gap, the scale and the active output.
@@ -599,6 +617,8 @@ pub fn class(request: &Request) -> Class {
         | Request::ConfirmAnswer { .. }
         | Request::Screenshot { .. }
         | Request::TrustedSocket { .. } => Class::Privileged,
+        #[cfg(feature = "windowed")]
+        Request::SimPowerKey { .. } => Class::Privileged,
     }
 }
 
@@ -1045,6 +1065,11 @@ pub fn factory(
 
 fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
     match request {
+        #[cfg(feature = "windowed")]
+        Request::SimPowerKey { press } => {
+            crate::input::sim_power_key(state, press == SimPress::Long);
+            Ok(serde_json::json!({}))
+        }
         Request::GetOutputs => {
             #[cfg(feature = "windowed")]
             if state.sim.is_some() {
@@ -1921,6 +1946,24 @@ mod tests {
             assert!(Role::Sensors.permits(c), "{line}");
             assert!(Role::Trusted.permits(c), "{line}");
         }
+    }
+
+    #[cfg(feature = "windowed")]
+    #[test]
+    fn the_simulator_presses_the_power_key() {
+        let line = r#"{"request":"sim_power_key","press":"long"}"#;
+        let envelope: Envelope = serde_json::from_str(line).unwrap();
+        assert!(matches!(envelope.request, Request::SimPowerKey { press: SimPress::Long }));
+        assert!(serde_json::from_str::<Envelope>(r#"{"request":"sim_power_key","press":"twice"}"#).is_err());
+        let c = class_of(r#"{"request":"sim_power_key","press":"short"}"#);
+        assert_eq!(c, Class::Privileged);
+        assert!(!Role::App.permits(c) && !Role::Sensors.permits(c) && Role::Trusted.permits(c));
+    }
+
+    #[cfg(not(feature = "windowed"))]
+    #[test]
+    fn no_simulator_power_key_on_the_phone() {
+        assert!(serde_json::from_str::<Envelope>(r#"{"request":"sim_power_key","press":"short"}"#).is_err());
     }
 
     #[test]

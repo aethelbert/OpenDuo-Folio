@@ -1236,6 +1236,18 @@ fn keyboard(
 /// One key of the seat (xkb keycode: evdev + 8): a plugged keyboard's, or
 /// laptop mode's keyboard panel's (crate::laptopmode), through the same
 /// rules (the power and volume keys, a dark screen, the compositor's keys).
+/// The desktop simulator's power key ([`crate::sim`]): a press and its
+/// release, as the PMIC key gives them, `long` held for
+/// [`crate::power::LONG_PRESS_MS`].
+#[cfg(feature = "windowed")]
+pub(crate) fn sim_power_key(state: &mut DuoWc, long: bool) {
+    let down = crate::turnlog::monotonic_now().as_millis() as u32;
+    let held = if long { crate::power::LONG_PRESS_MS } else { 0 };
+    let key = smithay::input::keyboard::Keycode::new(KEY_POWER + XKB_OFFSET);
+    key_input(state, key, KeyState::Pressed, down);
+    key_input(state, key, KeyState::Released, down.wrapping_add(held));
+}
+
 pub(crate) fn key_input(
     state: &mut DuoWc,
     keycode: smithay::input::keyboard::Keycode,

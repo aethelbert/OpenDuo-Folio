@@ -13,6 +13,8 @@
                                        power-key press silences it; it ends by itself after
                                        ttl, default 30 s; the shell sends it during a call)
     duoctl set_pose dual | single DSI-1|DSI-2 | span      (also: duoctl pose ...)
+    duoctl sim_power_key short|long    (simulator builds only, duo-wc --windowed:
+                                       the power key, pressed briefly or held)
     duoctl set_rotation DSI-1|DSI-2 0|90|180|270
     duoctl set_idle_timeout SECONDS                       (0 = never)
     duoctl set_idle_inhibit on|off     (off: idle inhibitors, a video, and the shell's idle
@@ -315,6 +317,11 @@ def main():
         payload["output"] = args[1]
         if len(args) > 2:
             payload["window"] = int(args[2])
+    elif command == "sim_power_key":
+        if len(args) != 2 or args[1] not in ("short", "long"):
+            print("usage: duoctl sim_power_key short|long")
+            return 2
+        payload["press"] = args[1]
     elif command == "set_power":
         if len(args) != 3 or args[2] not in ("on", "off"):
             print("usage: duoctl set_power DSI-1|DSI-2|all on|off")
