@@ -570,6 +570,16 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         };
         if let Some(location) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
             state.drag_motion(slot_id, location, &output);
+            // A swipe up that carries the app is still a swipe: holding still opens the
+            // overview (its hold timer starts again whenever it moves on).
+            let restart = state.swipes.get_mut(&slot_id).is_some_and(|t| {
+                let moved = t.swipe.moved(location.x, location.y) && !t.done;
+                t.furthest = t.furthest.max(t.swipe.travel());
+                moved
+            });
+            if restart {
+                arm_hold(state, slot_id);
+            }
         }
         return;
     }
@@ -699,9 +709,18 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                     .filter(|_| again.is_none())
                     .filter(|ns| crate::drawer::for_edge(edge).is_some_and(|mine| mine != *ns));
                 let drawer_closing = open_other.is_some() && panel_h > 0.0;
+                // Folio (its drawers are there): a swipe up over an app picks the app up (carry
+                // it to the other panel, onto the hinge to span, up to go home); over the home
+                // screen it pulls the app menu.
+                let carry_window = (edge == crate::gesture::Edge::Bottom
+                    && !drawer_closing
+                    && open_now.is_none()
+                    && state.layer_shown(&held.output, &[crate::drawer::APPS]))
+                .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
+                .flatten();
                 let drawer = open_other.filter(|_| drawer_closing).or_else(|| {
                     crate::drawer::for_edge(edge)
-                        .filter(|_| again.is_none())
+                        .filter(|_| again.is_none() && carry_window.is_none())
                         .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
                 });
                 let drawer_partners = drawer
@@ -722,6 +741,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         drawer,
                         drawer_closing,
                         drawer_partners: drawer_partners.clone(),
+                        carry: carry_window.is_some(),
                     },
                 );
                 if let Some(ns) = drawer {
@@ -749,6 +769,10 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         }
                     }
                     state.queue_redraw_all();
+                }
+                if let Some(window) = &carry_window {
+                    // Picked up where the finger is: it shrinks under it (crate::windrag).
+                    state.drag_begin(slot_id, window, location, &held.output);
                 }
                 match edge {
                     crate::gesture::Edge::Bottom => arm_hold(state, slot_id),
@@ -836,6 +860,33 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
             }
             debug!(output, "a tap on the tent's dark panel (a second one switches)");
         }
+    }
+    if state.swipes.get(&slot_id).is_some_and(|t| t.carry) {
+        // A swipe up that carried the app: home, or the carry's own drop.
+        if let Some(touch) = state.swipes.remove(&slot_id) {
+            if let Some(timer) = touch.timer {
+                state.loop_handle.remove(timer);
+            }
+            state.touch_slots.remove(&slot_id);
+            if !touch.done {
+                let target =
+                    state.carry.drag.as_ref().filter(|d| d.slot == slot_id).map(|d| d.target.clone());
+                let home = target.is_some_and(|t| {
+                    crate::windrag::swipe_carry_goes_home(
+                        t.as_ref(),
+                        &touch.output,
+                        touch.swipe.travel(),
+                        touch.panel_h,
+                    )
+                });
+                if home {
+                    state.carry_home(&touch.output);
+                } else {
+                    state.drag_up(slot_id, time);
+                }
+            }
+        }
+        return;
     }
     if state.drag_up(slot_id, time) {
         state.touch_slots.remove(&slot_id);
@@ -971,6 +1022,10 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
             _ => None,
         };
         if let Some(touch) = held {
+            if touch.carry {
+                // Held still while carrying the app: it goes back, the overview opens.
+                state.carry_put_back("held still: the overview");
+            }
             if let Some(ns) = touch.drawer {
                 // Held still: the overview, and the drawer slides away.
                 close_drawer(state, &touch.output, ns);

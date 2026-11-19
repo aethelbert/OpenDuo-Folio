@@ -248,7 +248,11 @@ pub fn elements(
 
     // Where a carried window would go: over the windows, under the bar.
     if let (Some(gfx), Some(Some(preview))) = (fx_gfx.as_deref_mut(), carry_plan.map(|p| p.preview)) {
-        let accent = crate::fx::ACCENT;
+        // The drop target in the shell's accent (Folio's Tide when Folio is the shell).
+        let accent = {
+            let map = layer_map_for_output(output);
+            crate::taskview::look_of(map.layers().map(|l| l.namespace())).accent
+        };
         elements.push(gfx.rounded(
             renderer,
             &format!("drag/{name}/preview"),

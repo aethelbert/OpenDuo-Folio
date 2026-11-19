@@ -224,7 +224,45 @@ fn phys(r: Rect, scale: f64) -> Rectangle<i32, Physical> {
 }
 
 /// The elements of a panel's overview, front to back.
+/// The overview's colours and corners: the classic shell's, or Folio's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// Behind the cards.
+    pub background: [f32; 4],
+    /// A card whose window has drawn nothing yet.
+    pub placeholder: [f32; 4],
+    /// The carried card's edge and the drop target.
+    pub accent: [f32; 4],
+    /// The cards' corner radius (logical px).
+    pub radius: f64,
+}
+
+/// The classic shell's overview.
+pub const CLASSIC: Look =
+    Look { background: BACKGROUND, placeholder: PLACEHOLDER, accent: ACCENT, radius: CARD_RADIUS };
+
+/// Folio's (shell/duo-folio tokens): Night behind, Slab placeholders, the Tide accent, rounder.
+pub const FOLIO: Look = Look {
+    background: [0.059, 0.082, 0.149, 1.0],
+    placeholder: [0.106, 0.141, 0.251, 1.0],
+    accent: [0.180, 0.490, 0.455, 1.0],
+    radius: 20.0,
+};
+
+/// Folio's look when Folio's surfaces are on the panel (pure).
+pub fn look_of<'a>(mut namespaces: impl Iterator<Item = &'a str>) -> Look {
+    if namespaces.any(|n| n.starts_with("duo-folio-")) {
+        FOLIO
+    } else {
+        CLASSIC
+    }
+}
+
 pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output: &Output) -> Vec<Element> {
+    let look = {
+        let map = layer_map_for_output(output);
+        look_of(map.layers().map(|l| l.namespace()))
+    };
     let scale = output.current_scale().fractional_scale();
     let name = output.name();
     let mut out = Vec::new();
@@ -275,9 +313,9 @@ pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output:
                 &format!("{name}/frame/{id}"),
                 crate::fx::RoundedBox {
                     rect: ring,
-                    radius: CARD_RADIUS + f + 1.0,
+                    radius: look.radius + f + 1.0,
                     fill: [0.0; 4],
-                    edge: ACCENT,
+                    edge: look.accent,
                     border: f,
                     soft: 0.0,
                     invert: false,
@@ -294,8 +332,8 @@ pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output:
                 &format!("{name}/corners/{id}"),
                 crate::fx::RoundedBox {
                     rect: thumb,
-                    radius: CARD_RADIUS,
-                    fill: BACKGROUND,
+                    radius: look.radius,
+                    fill: look.background,
                     edge: [0.0; 4],
                     border: 0.0,
                     soft: 0.0,
@@ -325,7 +363,7 @@ pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output:
             }
         }
         if planned.alpha >= 0.99 {
-            out.push(gfx.solid(format!("{name}/thumb/{id}"), thumb_px, PLACEHOLDER));
+            out.push(gfx.solid(format!("{name}/thumb/{id}"), thumb_px, look.placeholder));
         }
     }
 
@@ -348,7 +386,7 @@ pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output:
     if let Some(p) = plan.preview {
         // Behind the carried card (it is first), over the others.
         let at = dragged_elements.unwrap_or(out.len());
-        let accent = crate::fx::ACCENT;
+        let accent = look.accent;
         let e = gfx.fx.rounded(
             renderer,
             &format!("{name}/preview"),
@@ -369,7 +407,7 @@ pub fn elements(renderer: &mut GlesRenderer, gfx: &mut Gfx, plan: &Plan, output:
     // Everything below the status bar.
     let (w, h) = plan.panel;
     let background = Rect::new(0.0, plan.top, w, h - plan.top);
-    out.push(gfx.solid(format!("{name}/background"), phys(background, scale), BACKGROUND));
+    out.push(gfx.solid(format!("{name}/background"), phys(background, scale), look.background));
     out
 }
 
@@ -1588,5 +1626,15 @@ impl DuoWc {
             },
         );
         pid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn folio_look_when_folio_surfaces_are_there() {
+        assert_eq!(super::look_of(["duo-dock", "duo-ambient"].into_iter()), super::CLASSIC);
+        assert_eq!(super::look_of(["duo-dock", "duo-folio-home"].into_iter()), super::FOLIO);
+        assert_eq!(super::look_of(std::iter::empty()), super::CLASSIC);
     }
 }

@@ -58,6 +58,23 @@ use crate::spring::{Params, RectSpring, Spring};
 use crate::state::{window_data, DuoWc, Placement};
 use crate::stitch::{self, Contact};
 
+/// A swipe up that carries a window (Folio) and is let go on its own panel
+/// goes home past this share of the panel's height; shorter, it is put back.
+pub const SWIPE_HOME_SHARE: f64 = 0.16;
+
+/// Where a window carried up from the bottom edge goes when the finger lifts
+/// (pure): home (the panel's windows set aside) when it was let go over its
+/// own panel (no target, or that panel) after travelling far enough; else
+/// the carry's own drop (the other panel, a half, the span pad, or back).
+pub fn swipe_carry_goes_home(target: Option<&Target>, own: &str, travel: f64, panel_h: f64) -> bool {
+    let over_own = match target {
+        None => true,
+        Some(Target::Panel(name)) => name == own,
+        Some(_) => false,
+    };
+    over_own && travel >= SWIPE_HOME_SHARE * panel_h
+}
+
 /// The top strip of a window without a title bar of its own that a
 /// touch-and-hold picks it up by (logical px).
 pub const TOP_STRIP: f64 = 28.0;
@@ -917,6 +934,35 @@ impl DuoWc {
         Some(Rect::new(g.x + (g.w - w) / 2.0, g.y + g.h - h - 24.0, w, h))
     }
 
+    /// A window carried up from the bottom edge is let go to go home: its
+    /// picture goes on shrinking from where the finger left it into the home
+    /// spot, and the panel's windows are set aside ([`Self::go_home`]).
+    pub fn carry_home(&mut self, output: &str) {
+        let Some(drag) = self.carry.drag.take() else {
+            return;
+        };
+        self.carry.gfx.forget("drag/");
+        let id = window_data(&drag.window).id;
+        let now = Instant::now();
+        info!(id, output, "carried window let go: home");
+        self.carry.anims.insert(id, Anim { rect: drag.ghost, alpha: Spring::at(1.0, now, Params::SMOOTH) });
+        if let Some(out) = self.output_by_name(output) {
+            if !self.go_home(&out) {
+                self.queue_redraw_all();
+            }
+        }
+        self.events_dirty = true;
+    }
+
+    /// A carried window goes back to where it was (a swipe that held still:
+    /// the overview opens instead).
+    pub fn carry_put_back(&mut self, reason: &str) {
+        if let Some(drag) = self.carry.drag.as_mut() {
+            drag.target = None;
+        }
+        self.drag_drop(reason);
+    }
+
     /// Home on a panel: its windows are set aside (shrinking towards the
     /// bottom), the shell's home screen shows. False if there was nothing.
     pub fn go_home(&mut self, output: &Output) -> bool {
@@ -1202,6 +1248,22 @@ impl DuoWc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_swipe_carry_goes_home_only_over_its_own_panel_and_far_enough() {
+        let own = "DSI-1";
+        assert!(swipe_carry_goes_home(None, own, 200.0, 800.0));
+        assert!(swipe_carry_goes_home(Some(&Target::Panel(own.into())), own, 200.0, 800.0));
+        assert!(!swipe_carry_goes_home(None, own, 100.0, 800.0)); // short: put back
+        assert!(!swipe_carry_goes_home(Some(&Target::Panel("DSI-2".into())), own, 400.0, 800.0)); // moved
+        assert!(!swipe_carry_goes_home(Some(&Target::Span), own, 400.0, 800.0)); // spanned
+        assert!(!swipe_carry_goes_home(
+            Some(&Target::Half(own.into(), crate::split::Side::Left)),
+            own,
+            400.0,
+            800.0
+        )); // split
+    }
 
     #[test]
     fn an_unmaximize_is_a_title_bar_double_tap_only_off_full_screen() {
