@@ -60,7 +60,7 @@ echo 'installed: /usr/local/lib/duo-folio (not enabled: ./install.sh enable)'"
 enable)
     duo2_ssh 'test -x /usr/local/bin/duo-folio || { echo "duo-folio is not installed: ./install.sh first" >&2; exit 1; }
 sudo install -d -m 0755 /etc/duo2 && sudo touch /etc/duo2/folio
-sudo rm -f /run/duo-wc/folio-starts /run/user/*/folio-starts'
+sudo sh -c "rm -f /run/duo-wc/folio-starts /run/user/*/folio-starts"'
     restart_shell
     ;;
 disable)

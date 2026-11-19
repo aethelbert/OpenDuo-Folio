@@ -28,6 +28,7 @@ from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
 from .settings import FINGER_WRITES, SettingsStore
+from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
 
@@ -354,15 +355,7 @@ def _build_class():
 
 
 def _on_signal(number: int, callback) -> None:
-    try:  # GLib 2.78+
-        import gi
-
-        gi.require_version("GLibUnix", "2.0")
-        from gi.repository import GLibUnix
-
-        GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, number, callback)
-    except (ValueError, ImportError):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, callback)
+    signal_adder(load_glibunix, GLib)(GLib.PRIORITY_DEFAULT, number, callback)
 
 
 def main(argv=None) -> int:
