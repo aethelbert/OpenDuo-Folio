@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""duo-sim-panel: the desktop simulator's controls (scripts/sim/README.md).
+
+A small GTK 4 window on the host desktop, next to the simulator's window:
+the posture (as the phone's hinge sensor reports it), each panel's
+rotation, the power key and the hinge gap. It talks to duo-wc's control
+socket with the session's trusted connection (DUO_WC_TRUST_FD), as
+duo-posed and the shell do on the phone.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gi  # noqa: E402
+
+import simpanel as sp  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+#: The posture buttons: label, Microsoft's posture name.
+POSTURE_BUTTONS = (
+    ("Book", "read"),
+    ("Flat", "open_dpm"),
+    ("Tent", "tent_right"),
+    ("Folded back", "flip_p_left"),
+    ("Peek", "peek_right"),
+    ("Closed", "closed"),
+)
+
+DUOCTL = sp.duoctl()
+
+
+def call(request):
+    """One request on a fresh trusted connection; the reply's ok or error."""
+    try:
+        sock = DUOCTL.connect()
+        with sock:
+            reply = sp.send(sock, request)
+    except (OSError, RuntimeError, ValueError) as e:
+        return None, str(e)
+    return reply.get("ok"), reply.get("error")
+
+
+class Panel(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Duo simulator controls")
+        self.was_closed = False
+        self.set_default_size(320, -1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, "set_margin_" + side)(14)
+        self.set_child(box)
+
+        box.append(self.heading("Posture"))
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+        for i, (label, name) in enumerate(POSTURE_BUTTONS):
+            button = Gtk.Button(label=label)
+            button.connect("clicked", self.on_posture, name)
+            grid.attach(button, i % 3, i // 3, 1, 1)
+        box.append(grid)
+
+        box.append(self.heading("Rotation"))
+        for panel in sp.PANELS:
+            row = Gtk.Box(spacing=8)
+            row.append(Gtk.Label(label=panel, xalign=0, hexpand=True))
+            choice = Gtk.DropDown.new_from_strings([str(r) for r in (0, 90, 180, 270)])
+            choice.connect("notify::selected", self.on_rotation, panel)
+            row.append(choice)
+            box.append(row)
+
+        box.append(self.heading("Power key"))
+        row = Gtk.Box(spacing=6, homogeneous=True)
+        for label, press in (("Press", "short"), ("Hold", "long")):
+            button = Gtk.Button(label=label)
+            button.connect("clicked", self.on_power, press)
+            row.append(button)
+        box.append(row)
+
+        row = Gtk.Box(spacing=8)
+        row.append(Gtk.Label(label="Hinge gap", xalign=0, hexpand=True))
+        gap = Gtk.Switch(active=True, valign=Gtk.Align.CENTER)
+        gap.connect("notify::active", self.on_gap)
+        row.append(gap)
+        box.append(row)
+
+        self.status = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.status.add_css_class("dim-label")
+        box.append(self.status)
+        self.refresh()
+
+    @staticmethod
+    def heading(text):
+        label = Gtk.Label(label=text, xalign=0)
+        label.add_css_class("heading")
+        return label
+
+    def state(self):
+        ok, _err = call({"request": "get_state"})
+        return ok or {}
+
+    def run(self, requests):
+        for request in requests:
+            _ok, err = call(request)
+            if err:
+                self.status.set_text("%s: %s" % (request["request"], err))
+                return
+        self.refresh()
+
+    def refresh(self):
+        st = self.state()
+        if not st:
+            self.status.set_text("duo-wc is not answering")
+            return
+        self.status.set_text(
+            "posture %s · pose %s · %s"
+            % (
+                st.get("posture") or "-",
+                st.get("pose") or "-",
+                "dark" if st.get("blanked") else "lit",
+            )
+        )
+
+    def on_posture(self, _button, name):
+        steps = sp.posture_requests(name, self.state(), self.was_closed)
+        self.was_closed = name == "closed"
+        self.run(steps)
+
+    def on_rotation(self, choice, _pspec, panel):
+        degrees = (0, 90, 180, 270)[choice.get_selected()]
+        self.run([sp.rotation(panel, degrees)])
+
+    def on_power(self, _button, press):
+        self.run([sp.power(press)])
+
+    def on_gap(self, switch, _pspec):
+        self.run([sp.hinge_gap(switch.get_active())])
+
+
+def main():
+    app = Gtk.Application(application_id="org.duo2os.SimPanel")
+    app.connect("activate", lambda a: Panel(a).present())
+    GLib.set_application_name("Duo simulator controls")
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
