@@ -2,9 +2,11 @@
 # Install Folio (shell/duo-folio) on the phone over the network (scripts/lib/remote.sh).
 #
 #   ./install.sh            copy Folio and the packages it needs; does NOT switch to it
-#   ./install.sh enable     the next shell start is Folio (creates /etc/duo2/folio) and the
-#                           running shell is restarted
-#   ./install.sh disable    back to duo-shell (removes the flag file), shell restarted
+#   ./install.sh enable     the next shell start is Folio (creates /etc/duo2/folio), the
+#                           Folio look for every app (duo-folio-theme apply, the GUI user's),
+#                           and the running shell is restarted
+#   ./install.sh disable    back to duo-shell (removes the flag file, duo-folio-theme remove),
+#                           shell restarted
 #   ./install.sh status     what is installed and enabled
 #
 # On the phone: /usr/local/lib/duo-folio/{duo-folio,duofolio/}, /usr/local/bin/duo-folio.
@@ -32,7 +34,7 @@ case ${1:-install} in
 install)
     stage=$(duo2_stage duo-folio)
     duo2_ssh "rm -rf $stage && mkdir -p $stage/duofolio"
-    duo2_scp "$here/duo-folio" "$DUO2_HOST:$stage/"
+    duo2_scp "$here/duo-folio" "$here/duo-folio-theme" "$DUO2_HOST:$stage/"
     duo2_scp "$here"/duofolio/*.py "$DUO2_HOST:$stage/duofolio/"
     # shellcheck disable=SC2086 # the splitting is the point
     plist=$(printf '%s ' $packages)
@@ -47,13 +49,14 @@ fi
 cd $stage
 sudo rm -rf /usr/local/lib/duo-folio.new
 sudo install -d /usr/local/lib/duo-folio.new/duofolio
-sudo install -m 0755 duo-folio /usr/local/lib/duo-folio.new/
+sudo install -m 0755 duo-folio duo-folio-theme /usr/local/lib/duo-folio.new/
 sudo install -m 0644 duofolio/*.py /usr/local/lib/duo-folio.new/duofolio/
 sudo rm -rf /usr/local/lib/duo-folio.old
 [ -d /usr/local/lib/duo-folio ] && sudo mv /usr/local/lib/duo-folio /usr/local/lib/duo-folio.old
 sudo mv /usr/local/lib/duo-folio.new /usr/local/lib/duo-folio
 sudo rm -rf /usr/local/lib/duo-folio.old
 sudo ln -sf /usr/local/lib/duo-folio/duo-folio /usr/local/bin/duo-folio
+sudo ln -sf /usr/local/lib/duo-folio/duo-folio-theme /usr/local/bin/duo-folio-theme
 rm -rf $stage
 if [ -e /etc/duo2/folio ]; then
     echo 'installed: /usr/local/lib/duo-folio (enabled: the next shell start is Folio)'
@@ -65,10 +68,13 @@ enable)
     duo2_ssh 'test -x /usr/local/bin/duo-folio || { echo "duo-folio is not installed: ./install.sh first" >&2; exit 1; }
 sudo install -d -m 0755 /etc/duo2 && sudo touch /etc/duo2/folio
 sudo sh -c "rm -f /run/duo-wc/folio-starts /run/user/*/folio-starts"'
+    # The Folio look for every app, as the GUI user (duofolio/theme.py).
+    duo2_user "duo-folio-theme apply"
     restart_shell
     ;;
 disable)
     duo2_ssh 'sudo rm -f /etc/duo2/folio'
+    duo2_user "duo-folio-theme remove"
     restart_shell
     ;;
 status)

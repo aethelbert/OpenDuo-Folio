@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -sE
+"""duo-folio-theme: the Folio look for every app (duofolio/theme.py says what and how).
+
+  duo-folio-theme apply     write it (apps started from now on pick it up; title bars lose
+                            their window buttons at once)
+  duo-folio-theme remove    take it away, put back what was there before
+"""
+
+import os
+import pathlib
+import subprocess
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, here)
+
+from duofolio import theme  # noqa: E402
+
+
+def gsettings(*args):
+    done = subprocess.run(["gsettings", *args], capture_output=True, text=True, timeout=10)
+    if done.returncode != 0:
+        print("duo-folio-theme: gsettings %s: %s" % (" ".join(args), done.stderr.strip()), file=sys.stderr)
+    return done.stdout
+
+
+def main(argv):
+    if argv[:1] == ["apply"]:
+        theme.apply(pathlib.Path.home(), gsettings)
+        print("Folio look applied (restart an app to see it)")
+    elif argv[:1] == ["remove"]:
+        theme.remove(pathlib.Path.home(), gsettings)
+        print("Folio look removed")
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
