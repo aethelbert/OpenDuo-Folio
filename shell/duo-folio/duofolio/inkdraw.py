@@ -1,0 +1,53 @@
+"""Drawing strokes with pycairo (no GTK): the Journal's canvas and the thumbnails share it."""
+
+import cairo
+
+from .strokes import Stroke
+
+MIN_LINE_PX = 1.2  # a thumbnail's lines never vanish
+
+
+def rgb(hex_colour: str) -> tuple[float, float, float]:
+    h = hex_colour.lstrip("#")
+    return tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def draw_strokes(cr: cairo.Context, strokes: list[Stroke], width_px: float) -> None:
+    """Draw `strokes` (page units) with `width_px` device px per page unit. Round caps and
+    joins; pressure swells a line between 0.6 and 1.4 of its width; a dot is a disc."""
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    for s in strokes:
+        r, g, b = rgb(s.color)
+        cr.set_source_rgb(r, g, b)
+        base = max(MIN_LINE_PX, s.width * width_px)
+        pts = s.points
+        if len(pts) == 1:
+            cr.arc(pts[0].x * width_px, pts[0].y * width_px, base * 0.8, 0, 6.2832)
+            cr.fill()
+            continue
+        for a, c in zip(pts, pts[1:], strict=False):
+            cr.set_line_width(base * (0.6 + 0.8 * (a.p + c.p) / 2))
+            cr.move_to(a.x * width_px, a.y * width_px)
+            cr.line_to(c.x * width_px, c.y * width_px)
+            cr.stroke()
+
+
+def thumbnail(strokes: list[Stroke], width_px: int, height_px: int) -> cairo.ImageSurface:
+    """The strokes' bounding box fitted into `width_px` x `height_px` with a margin, on a
+    transparent ground."""
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width_px, height_px)
+    if not strokes:
+        return surface
+    boxes = [s.bbox() for s in strokes]
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    margin = 0.08 * min(width_px, height_px)
+    bw, bh = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
+    scale = min((width_px - 2 * margin) / bw, (height_px - 2 * margin) / bh)
+    cr = cairo.Context(surface)
+    cr.translate(
+        (width_px - bw * scale) / 2 - x0 * scale, (height_px - bh * scale) / 2 - y0 * scale
+    )
+    draw_strokes(cr, strokes, scale)
+    return surface
