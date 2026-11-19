@@ -31,6 +31,31 @@ JOURNAL = """
 .folio-hint { font-size: %(p11)dpx; font-weight: 600; color: %(PAPER_DIM)s; }
 """
 
+TODAY = """
+.folio-today { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
+.folio-weekday { font-size: %(p64)dpx; font-weight: 200; letter-spacing: -0.03em; color: %(TEXT)s; }
+.folio-dateline { font-size: %(p16)dpx; color: %(MIST)s; }
+.folio-section { font-size: %(p11)dpx; font-weight: 700; letter-spacing: 0.16em; color: %(DIM)s; }
+.folio-empty { font-size: %(p13)dpx; color: %(MIST)s; }
+.folio-ink-chip { background: %(PAPER)s; border-radius: %(p8)dpx; padding: 4px; }
+.folio-struck { opacity: 0.4; }
+.folio-bar-amber { background: %(AMBER_TEXT)s; border-radius: 2px; min-width: 3px; }
+.folio-tick { min-width: 44px; min-height: 44px; padding: 0; border-radius: 12px; border: none;
+  background: %(SLAB)s; color: %(TIDE_LIGHT)s; box-shadow: none; }
+.folio-slab { background: %(SLAB)s; border-radius: %(p12)dpx; padding: %(p12)dpx %(p14)dpx; border: none;
+  box-shadow: none; color: %(TEXT)s; }
+.folio-slab-label { font-size: %(p12)dpx; font-weight: 600; color: %(MIST)s; }
+.folio-slab-main { font-size: %(p15)dpx; font-weight: 600; color: %(TEXT)s; }
+.folio-slab-sub { font-size: %(p13)dpx; color: #C3CADA; }
+.folio-badge { background: %(AMBER_TEXT)s; color: #1B1405; border-radius: %(p10)dpx; font-size: %(p11)dpx;
+  font-weight: 700; min-width: %(p20)dpx; min-height: %(p20)dpx; padding: 0 6px; }
+.folio-big { font-size: %(p34)dpx; font-weight: 200; color: %(TEXT)s; }
+.folio-slab progressbar trough { min-height: 3px; background: #2C3756; border-radius: 2px;
+  border: none; box-shadow: none; outline: none; }
+.folio-slab progressbar progress { min-height: 3px; background: %(TIDE_LIGHT)s; border-radius: 2px;
+  border: none; box-shadow: none; }
+"""
+
 
 def _values() -> dict:
     values = {
@@ -39,10 +64,11 @@ def _values() -> dict:
         if n.isupper() and isinstance(getattr(tokens, n), str)
     }
     values["font"] = FONT
-    for size in (11, 12, 22, 26):
+    for size in (8, 10, 11, 12, 13, 14, 15, 16, 20, 22, 26, 34, 64):
         values["p%d" % size] = px(size)
     return values
 
 
 def css() -> str:
-    return JOURNAL % _values()
+    values = _values()
+    return (JOURNAL + TODAY) % values
