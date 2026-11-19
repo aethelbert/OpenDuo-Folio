@@ -13,6 +13,7 @@ from duofolio.barmodel import (
     Waiting,
     WindowInfo,
     bar_content,
+    battery_icon_name,
     distinct_apps,
     front_window,
     windows_from_state,
@@ -125,6 +126,17 @@ class Bar(unittest.TestCase):
         c = bar_content("HDMI-A-1", LEFT, RIGHT, win(), [], True)
         self.assertFalse(c.clock or c.status)
         self.assertIsNone(c.pill_label)
+
+
+class BatteryIcon(unittest.TestCase):
+    def test_names_follow_the_adwaita_levels(self):
+        self.assertEqual(battery_icon_name(78, False), "battery-level-80-symbolic")
+        self.assertEqual(battery_icon_name(78, True), "battery-level-80-charging-symbolic")
+        self.assertEqual(battery_icon_name(100, False), "battery-level-100-symbolic")
+        self.assertEqual(battery_icon_name(100, True), "battery-level-100-charged-symbolic")
+        self.assertEqual(battery_icon_name(3, False), "battery-level-0-symbolic")
+        self.assertEqual(battery_icon_name(150, False), "battery-level-100-symbolic")
+        self.assertEqual(battery_icon_name(None, False), "battery-missing-symbolic")
 
 
 if __name__ == "__main__":

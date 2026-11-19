@@ -1,0 +1,72 @@
+"""Tests of the compositor link's pure parts and its failure handling."""
+
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "duo-shell"))
+from duofolio.barmodel import WindowInfo
+from duofolio.compositor import WcLink, window_request
+
+OUTPUTS = ["DSI-1", "DSI-2"]
+
+
+def win(output="DSI-1", spanned=False):
+    return WindowInfo(7, "kate", "Kate", output, spanned, True, False)
+
+
+class Requests(unittest.TestCase):
+    def test_window_request_mapping(self):
+        self.assertEqual(
+            window_request("move", win("DSI-1"), OUTPUTS),
+            ("move_window", {"window": 7, "target": "DSI-2"}),
+        )
+        self.assertEqual(
+            window_request("move", win("DSI-2"), OUTPUTS),
+            ("move_window", {"window": 7, "target": "DSI-1"}),
+        )
+        self.assertEqual(window_request("span", win(), OUTPUTS), ("toggle_span", {"window": 7}))
+        self.assertEqual(
+            window_request("fit", win(None, True), OUTPUTS), ("toggle_span", {"window": 7})
+        )
+        self.assertEqual(window_request("close", win(), OUTPUTS), ("close_window", {"window": 7}))
+
+    def test_unknown_or_impossible_actions_are_none(self):
+        self.assertIsNone(window_request("settings", win(), OUTPUTS))
+        self.assertIsNone(window_request("move", win(None, True), OUTPUTS))
+        self.assertIsNone(window_request("move", win("DSI-1"), ["DSI-1"]))
+
+
+class Link(unittest.TestCase):
+    def test_request_swallows_a_dead_compositor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.environ.get("DUO_WC_SOCKET")
+            os.environ["DUO_WC_SOCKET"] = os.path.join(tmp, "nothing.sock")
+            try:
+                link = WcLink(lambda state: None)
+                self.assertIsNone(link.request("get_state"))
+                self.assertIsNone(link.request("close_window", window=1))  # logged once only
+            finally:
+                if old is None:
+                    del os.environ["DUO_WC_SOCKET"]
+                else:
+                    os.environ["DUO_WC_SOCKET"] = old
+
+    def test_messages_update_the_state_and_events_go_on(self):
+        states, events = [], []
+        link = WcLink(states.append, events.append)
+        link._message({"id": 1, "ok": {"state": {"windows": [], "active_output": "DSI-1"}}})
+        link._message({"event": "state", "state": {"windows": [{"id": 1}]}, "changed": ["windows"]})
+        link._message({"event": "edge_swipe", "edge": "bottom", "kind": "long", "output": "DSI-2"})
+        link._message({"id": 2, "ok": {"something": "else"}})
+        self.assertEqual(len(states), 2)
+        self.assertEqual(link.state["windows"], [{"id": 1}])
+        self.assertEqual(events[0]["kind"], "long")
+        self.assertEqual(len(events), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

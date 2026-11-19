@@ -56,6 +56,24 @@ TODAY = """
   border: none; box-shadow: none; }
 """
 
+BAR = """
+.folio-bar { font-family: %(font)s; font-size: %(p12)dpx; font-weight: 600; }
+.folio-bar-left { background: %(PAPER)s; color: %(INK)s; }
+.folio-bar-right { background: %(NIGHT)s; color: %(TEXT)s; }
+.folio-bar-dim { color: %(PAPER_DIM)s; font-weight: 500; }
+.folio-pill-button { min-height: 44px; min-width: 44px; padding: 0 4px; background: transparent;
+  border: none; box-shadow: none; color: %(TEXT)s; }
+.folio-pill { background: %(SLAB)s; border-radius: %(p8)dpx; padding: 4px 8px 4px 12px; }
+.folio-pill label { color: %(TEXT)s; }
+.folio-pill image { color: %(MIST)s; }
+.folio-menu-item { min-height: 44px; padding: 0 16px; border: none; box-shadow: none;
+  background: transparent; color: %(TEXT)s; font-weight: 600; }
+.folio-menu popover contents, popover.folio-menu > contents { background: %(SLAB)s; border-radius: 12px; }
+.folio-glyph { min-width: 44px; min-height: 44px; padding: 0; border: none; box-shadow: none;
+  background: transparent; color: %(AMBER_TEXT)s; }
+.folio-more { color: %(MIST)s; font-size: %(p11)dpx; }
+"""
+
 
 def _values() -> dict:
     values = {
@@ -71,4 +89,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY) % values
+    return (JOURNAL + TODAY + BAR) % values

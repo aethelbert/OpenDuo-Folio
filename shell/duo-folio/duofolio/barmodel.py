@@ -151,3 +151,17 @@ def bar_content(
         glyphs,
         max(0, len(waiting) - GLYPH_LIMIT),
     )
+
+
+def battery_icon_name(percent: int | None, charging: bool) -> str:
+    """The Adwaita symbolic battery icon for a level (rounded to tens)."""
+    if percent is None:
+        return "battery-missing-symbolic"
+    level = max(0, min(100, round(percent / 10) * 10))
+    if charging:
+        return (
+            "battery-level-100-charged-symbolic"
+            if level == 100
+            else "battery-level-%d-charging-symbolic" % level
+        )
+    return "battery-level-%d-symbolic" % level
