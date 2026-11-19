@@ -133,6 +133,8 @@ DRAWERS = """
 .folio-power-item.danger .folio-power-round { background: %(AMBER)s; color: %(NIGHT)s; }
 .folio-power-label { font-size: %(p16)dpx; font-weight: 600; }
 .folio-notebook-gap { background: #000000; }
+.folio-search { background: %(SLAB)s; color: %(TEXT)s; border-radius: 14px; min-height: 44px;
+  border: none; box-shadow: none; padding: 0 12px; }
 """
 
 

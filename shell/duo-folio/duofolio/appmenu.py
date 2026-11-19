@@ -27,3 +27,16 @@ def menu_entries(infos: Iterable, icon: Callable[[object], str | None]) -> list[
         except Exception:  # one bad desktop file must not empty the menu
             continue
     return sorted(out, key=lambda e: e.name.casefold())
+
+
+def matches(entry: AppEntry, query: str) -> bool:
+    """Whether the menu's search keeps `entry`: nothing typed keeps all; else the start of any
+    word of its name, or of a dotted part of its app id, any case."""
+    q = query.strip().casefold()
+    if not q:
+        return True
+    words = entry.name.casefold().replace("-", " ").split()
+    if any(w.startswith(q) for w in words) or entry.name.casefold().startswith(q):
+        return True
+    parts = entry.id.casefold().removesuffix(".desktop").replace("-", "").split(".")
+    return any(p.startswith(q) for p in parts)

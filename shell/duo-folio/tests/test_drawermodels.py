@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from duofolio.appmenu import AppEntry, menu_entries
+from duofolio.appmenu import AppEntry, matches, menu_entries
 from duofolio.shademodel import Readings, SettingTile, quick_icons, setting_tiles
 
 
@@ -55,6 +55,17 @@ class AppMenu(unittest.TestCase):
 
         got = menu_entries([Broken("b.desktop", "B"), Info("a.desktop", "A")], icon=lambda _i: None)
         self.assertEqual([e.id for e in got], ["a.desktop"])
+
+
+class Search(unittest.TestCase):
+    def test_a_name_matches_by_any_word_start_any_case(self):
+        e = AppEntry("org.gnome.TextEditor.desktop", "Text Editor", None)
+        self.assertTrue(matches(e, ""))  # nothing typed: everything
+        self.assertTrue(matches(e, "text"))
+        self.assertTrue(matches(e, "EDI"))  # a later word
+        self.assertTrue(matches(e, "texted"))  # the id
+        self.assertFalse(matches(e, "dit"))  # not the middle of a word
+        self.assertFalse(matches(e, "calc"))
 
 
 class Shade(unittest.TestCase):

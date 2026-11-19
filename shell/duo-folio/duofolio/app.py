@@ -161,6 +161,9 @@ class FolioHome:
                     shell.app, monitor, LayerShell.Layer.OVERLAY, namespace, EVERY, -1
                 )
                 window.add_css_class("folio-drawer")  # Night behind the margins too
+                if namespace == "duo-folio-apps":
+                    # Its search takes the keyboard (the on-screen one) when tapped.
+                    LayerShell.set_keyboard_mode(window, LayerShell.KeyboardMode.ON_DEMAND)
                 window.set_child(view)
                 self.drawer_windows.append(window)
 
@@ -419,7 +422,8 @@ def _build_class():
             if shades is None:
                 shades = self._shade_open = {}
             if name == "apps" and state == "opening":
-                # Being pulled: up to date (unchanged apps keep their grid).
+                # Being pulled: up to date (unchanged apps keep their grid), no search left over.
+                home.apps.clear_search()
                 home.apps.set_entries(self._app_entries())
             elif name == "shade" and state == "opening":
                 shades[output] = True

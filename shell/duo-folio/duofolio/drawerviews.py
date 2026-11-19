@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from gi.repository import Gio, Gtk, Pango
 
 from . import tokens
-from .appmenu import AppEntry
+from .appmenu import AppEntry, matches
 
 PAD = tokens.px(20)
 
@@ -59,7 +59,16 @@ class AppMenuView(Gtk.Box):
         title.add_css_class("folio-drawer-title")
         title.set_margin_start(PAD)
         self.append(title)
+        # Search: the grid narrows as a name is typed (appmenu.matches).
+        self.search = Gtk.SearchEntry(placeholder_text="Search apps")
+        self.search.add_css_class("folio-search")
+        self.search.set_search_delay(60)
+        self.search.set_margin_start(PAD)
+        self.search.set_margin_end(PAD)
+        self.search.connect("search-changed", lambda _e: self.grid.invalidate_filter())
+        self.append(self.search)
         self.grid = Gtk.FlowBox(homogeneous=True, selection_mode=Gtk.SelectionMode.NONE)
+        self.grid.set_filter_func(self._keep)
         self.grid.set_min_children_per_line(3)
         self.grid.set_max_children_per_line(4)
         self.grid.set_row_spacing(tokens.px(8))
@@ -80,6 +89,14 @@ class AppMenuView(Gtk.Box):
         if at_top != self._at_top:
             self._at_top = at_top
             self.on_closable(at_top)
+
+    def _keep(self, child) -> bool:
+        entry = getattr(child.get_child(), "_entry", None)
+        return entry is None or matches(entry, self.search.get_text())
+
+    def clear_search(self) -> None:
+        self.search.set_text("")
+        self.grid.invalidate_filter()
 
     def set_entries(self, entries: list[AppEntry]) -> None:
         key = tuple(entries)
@@ -103,6 +120,7 @@ class AppMenuView(Gtk.Box):
             button.add_css_class("folio-app")
             button.set_has_frame(False)
             button.connect("clicked", lambda _b, app_id=entry.id: self.on_launch(app_id))
+            button._entry = entry
             self.buttons[entry.id] = button
             self.grid.append(button)
 

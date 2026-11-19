@@ -74,6 +74,22 @@ check(launched == ["a3.desktop"], "a tap launches that app: %r" % launched)
 before = menu.buttons["a0.desktop"]
 menu.set_entries(list(entries))
 check(menu.buttons["a0.desktop"] is before, "the same list does not rebuild the grid")
+
+
+# Search: typing narrows the grid by a word's start; clearing shows every app again.
+def shown_apps():
+    return [b for b in menu.buttons.values() if b.get_parent().get_child_visible()]
+
+
+menu.search.set_text("App 1")
+spin(400)
+check(len(shown_apps()) == 5, "search 'App 1': App 1, 10-13: %d" % len(shown_apps()))
+menu.search.set_text("zzz")
+spin(400)
+check(shown_apps() == [], "nothing matches: none shown")
+menu.clear_search()
+spin(400)
+check(len(shown_apps()) == 14, "cleared: every app again")
 render(menu, os.path.join(OUT, "apps.png"), background=tokens.NIGHT)
 check(len(colours(os.path.join(OUT, "apps.png"))) > 3, "the app menu picture has colours")
 w1.close()
