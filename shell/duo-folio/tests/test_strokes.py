@@ -18,6 +18,7 @@ from duofolio.strokes import (
     page_from_dict,
     page_to_dict,
     smooth,
+    stroke_chunks,
     stroke_from_dict,
     stroke_to_dict,
 )
@@ -112,6 +113,29 @@ class Strokes(unittest.TestCase):
             page_from_dict(d | {"strokes": "nope"})
         with self.assertRaises(ValueError):
             page_from_dict(d | {"number": 0})
+
+
+class WriterStaysWithinReaderLimits(unittest.TestCase):
+    """The page the shell writes must be one its own reader accepts."""
+
+    def test_a_very_long_stroke_is_split_into_strokes_the_reader_accepts(self):
+        points = [
+            Point((i % 1000) / 1000, 0.5 + (i // 1000) * 0.001) for i in range(MAX_POINTS + 5000)
+        ]
+        chunks = stroke_chunks(points)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(1 <= len(c) <= MAX_POINTS for c in chunks))
+        self.assertEqual(chunks[0][0], points[0])
+        self.assertEqual(chunks[-1][-1], points[-1])
+        for before, after in zip(chunks, chunks[1:]):  # the ink stays joined
+            self.assertEqual(before[-1], after[0])
+        page = Page(1, "2026-11-19", [new_stroke("#000000", 0.004, c) for c in chunks])
+        self.assertEqual(len(page_from_dict(page_to_dict(page)).strokes), len(chunks))
+
+    def test_a_short_stroke_is_one_chunk(self):
+        points = [Point(0.1, 0.1), Point(0.2, 0.2)]
+        self.assertEqual(stroke_chunks(points), [points])
+        self.assertEqual(stroke_chunks([]), [])
 
 
 if __name__ == "__main__":

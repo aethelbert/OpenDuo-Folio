@@ -36,6 +36,9 @@ dragging draws); there is no pen there.
 - **Notifications** reuse duo-shell's daemon and banners.
 - A stopgap app list (a long swipe up from the bottom edge) to start apps.
 
+Known limit: only the phone's two panels (DSI-1, DSI-2) are laid out; with an external display
+connected the bar and Today are not placed correctly (not handled in slice 1).
+
 Not in slice 1 (the spec's non-goals): the phone itself (no lock screen,
 calls, SIM PIN), the real app menu, open-apps view, shade, window handle,
 spanning by drag, keyboard, single-screen layouts, postures, laptop mode,

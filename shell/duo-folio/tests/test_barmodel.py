@@ -16,6 +16,7 @@ from duofolio.barmodel import (
     battery_icon_name,
     distinct_apps,
     front_window,
+    seconds_until_next_minute,
     windows_from_state,
 )
 
@@ -137,6 +138,29 @@ class Bar(unittest.TestCase):
         ]
         got = [w.icon for w in distinct_apps([Real(i) for i in icons])]
         self.assertEqual(got, ["/tmp/a.png", "mail-unread-symbolic", "desktop:org.x.App", ""])
+
+    def test_burst_of_real_notifications_groups_the_unnamed_once(self):
+        # duo-shell's Notification.key() falls back to the notification id, never "": the fake
+        # above hid that. 50 notifications from 10 apps, three of them with no name and no icon.
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "duo-shell"))
+        from duoshell.notifystore import Notification
+
+        notes = []
+        for i in range(50):
+            app = i % 10
+            name = "" if app < 3 else "app%d" % app
+            notes.append(Notification(i + 1, name, "", "hi", "", [], {}, -1, 0.0))
+        apps = distinct_apps(notes)
+        self.assertEqual(len(apps), 8)  # 7 named apps + one unnamed group
+        self.assertEqual(sum(1 for a in apps if a.name == "Unknown"), 1)
+        c = bar_content(RIGHT, LEFT, RIGHT, None, apps, True)
+        self.assertEqual((len(c.glyphs), c.more), (GLYPH_LIMIT, 5))
+
+    def test_the_clock_wakes_at_the_next_minute(self):
+        self.assertEqual(seconds_until_next_minute(0.0), 60)
+        self.assertEqual(seconds_until_next_minute(12.4), 48)
+        self.assertEqual(seconds_until_next_minute(59.9), 1)  # never 0: no busy loop at :00
+        self.assertEqual(seconds_until_next_minute(59.0), 1)
 
     def test_unnamed_group_gets_a_name(self):
         apps = distinct_apps([Fake("", "")])

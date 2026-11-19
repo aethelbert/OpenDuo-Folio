@@ -18,7 +18,7 @@ from . import (
 )
 from .history import History
 from .selection import erase_hits, lasso_select
-from .strokes import Page, Point, new_stroke, smooth
+from .strokes import MAX_STROKES, Page, Point, new_stroke, smooth, stroke_chunks
 
 PEN_WIDTH = 0.005  # page units
 ERASER_PX = 14  # the eraser's reach, in widget px
@@ -120,7 +120,12 @@ class InkCanvas(Gtk.DrawingArea):
         if self._live is None:
             return
         points, self._live = smooth(self._live), None
-        self.history.add(new_stroke(self.color, PEN_WIDTH, points))
+        # What is written must be readable again: long strokes are split, and a full page
+        # (MAX_STROKES) takes no more ink rather than saving a page the reader would refuse.
+        for chunk in stroke_chunks(points):
+            if len(self.page.strokes) >= MAX_STROKES:
+                break
+            self.history.add(new_stroke(self.color, PEN_WIDTH, chunk))
         self.invalidate()
         if self.on_changed:
             self.on_changed()

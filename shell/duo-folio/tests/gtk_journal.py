@@ -159,4 +159,56 @@ check(len(found) > 3, "the picture has more than 3 colours (%d)" % len(found))
 check(has_colour(picture, tokens.INK), "the picture has Ink")
 check(has_colour(picture, tokens.AMBER), "the picture has Amber ink")
 print("pictures:", picture)
+
+# What the canvas writes must be readable again: one very long scribble is split into strokes
+# the page reader accepts, and a page at the stroke limit takes no more ink.
+from duofolio.strokes import MAX_POINTS, MAX_STROKES, page_from_dict, page_to_dict  # noqa: E402
+
+canvas2 = view2.canvas
+before = len(view2.page.strokes)
+canvas2.tool = "pen"
+canvas2.stroke_begin(10, 10)
+for i in range(MAX_POINTS + 3000):
+    canvas2.stroke_move(10 + (i % 300), 10 + i * 0.05, 0.5)
+canvas2.stroke_end()
+added = len(view2.page.strokes) - before
+check(added >= 2, "a very long stroke is split (%d pieces)" % added)
+back = page_from_dict(page_to_dict(view2.page))
+check(len(back.strokes) == len(view2.page.strokes), "the page with the long stroke reads back")
+view2.page.strokes.extend(view2.page.strokes[-1:] * (MAX_STROKES - len(view2.page.strokes)))
+canvas2.stroke_begin(20, 20)
+canvas2.stroke_move(60, 60)
+canvas2.stroke_end()
+check(len(view2.page.strokes) == MAX_STROKES, "a full page takes no more strokes")
+# A failing disk: the save is retried, the ink stays in memory, nothing escapes.
+view2.page.strokes[:] = view2.page.strokes[:before]
+canvas2.invalidate()
+real_save, calls = view2.store.save, []
+
+
+def failing_save(page_to_save):
+    calls.append(1)
+    if len(calls) <= 2:  # the flush and the flush inside show_page both fail
+        raise OSError("disk full")
+    real_save(page_to_save)
+
+
+view2.store.save = failing_save
+canvas2.stroke_begin(5, 5)
+canvas2.stroke_move(80, 90)
+canvas2.stroke_end()
+kept = len(view2.page.strokes)
+try:
+    view2.flush()
+    escaped = False
+except OSError:
+    escaped = True
+check(not escaped, "a failed save does not escape flush")
+check(view2._dirty, "the page is still dirty after a failed save")
+same_page = view2.page
+view2.show_page(view2.page.number)  # as when a task is opened: must not drop the unsaved ink
+check(view2.page is same_page and len(view2.page.strokes) == kept, "unsaved ink survives show_page")
+view2.flush()
+check(not view2._dirty and len(calls) >= 3, "the next flush saves it (%d tries)" % len(calls))
+check(len(view2.store.load(view2.page.number).strokes) == kept, "the retry reached the disk")
 sys.exit(1 if failures else 0)

@@ -75,6 +75,15 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.load(4).strokes, [])
         self.assertTrue((self.root / "page-0004.json.bad").exists())
 
+    def test_a_number_too_big_for_a_float_is_set_aside(self):
+        # float(10**400) raises OverflowError, which used to escape and stop the shell's start-up
+        d = page_to_dict(inked(8))
+        text = json.dumps(d).replace('"width": 0.004', '"width": 1' + "0" * 400)
+        self.assertIn("0" * 400, text)
+        self.write(8, text)
+        self.assertEqual(self.store.load(8).strokes, [])
+        self.assertTrue((self.root / "page-0008.json.bad").exists())
+
     def test_newer_version_is_set_aside(self):
         d = page_to_dict(inked(5))
         d["v"] = 2

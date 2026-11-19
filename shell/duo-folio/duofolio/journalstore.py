@@ -66,7 +66,7 @@ def read_or_aside(path: pathlib.Path, build: Callable[[object], T]) -> T | None:
         return None
     try:
         return build(json.loads(text))
-    except (ValueError, RecursionError):
+    except (ValueError, TypeError, OverflowError, RecursionError):
         set_aside(path)
         return None
 

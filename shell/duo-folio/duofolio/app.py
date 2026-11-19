@@ -11,12 +11,19 @@ import datetime
 import pathlib
 import sys
 import time
+import traceback
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import style, tokens
-from .barmodel import bar_content, distinct_apps, front_window, windows_from_state
+from .barmodel import (
+    bar_content,
+    distinct_apps,
+    front_window,
+    seconds_until_next_minute,
+    windows_from_state,
+)
 from .barview import BarView
 from .clips import ClipStore
 from .compositor import WcLink, window_request
@@ -121,8 +128,8 @@ class Shell:
         self.mpris.start()
         self.wc.start()
         GLib.timeout_add_seconds(STATUS_EVERY_S, self._tick_status)
+        self._tick_clock()
         GLib.timeout_add_seconds(1, self._tick_next)
-        self._tick_status()
         self._clips_changed()
         self._notifications_changed()
 
@@ -202,7 +209,24 @@ class Shell:
         ):
             self._open_apps(event.get("output"))
 
+    def _tick_clock(self) -> bool:
+        """Refresh the bar at each minute change, whatever goes wrong in a refresh."""
+        try:
+            self._tick_status()
+        finally:
+            now = GLib.DateTime.new_now_local()
+            delay = seconds_until_next_minute(now.get_second())
+            GLib.timeout_add_seconds(delay, self._tick_clock)
+        return GLib.SOURCE_REMOVE
+
     def _tick_status(self) -> bool:
+        try:
+            self._refresh_status()
+        except Exception as e:  # one bad refresh must not stop the timer
+            log("status refresh failed: %s" % e)
+        return True
+
+    def _refresh_status(self) -> None:
         percent, state = self.status.read_battery(self.battery_path)
         charging = (state or "").lower() == "charging"
         try:
@@ -217,7 +241,6 @@ class Shell:
         self.today.set_battery(percent, charging)
         weather = weather_line(self.weather.lines, self.weather.place_set) if self.weather else None
         self.today.set_day(datetime.date.today(), weather)
-        return True
 
     def _make_weather(self):
         try:
@@ -321,10 +344,12 @@ class Shell:
     # -- the end ------------------------------------------------------------------
 
     def shutdown(self) -> None:
-        self.journal.flush()
-        self.mpris.stop()
-        self.wc.stop()
-        self.app.quit()
+        try:
+            self.journal.flush()
+        finally:  # a failing disk must not keep the shell from stopping
+            self.mpris.stop()
+            self.wc.stop()
+            self.app.quit()
 
 
 def _on_signal(number: int, callback) -> None:
@@ -347,9 +372,16 @@ def main(argv=None) -> int:
     holder = {}
 
     def activate(application):
-        if "shell" not in holder:
-            application.hold()
+        if "shell" in holder:
+            return
+        try:
             holder["shell"] = Shell(application)
+        except Exception:  # a shell that cannot start must end, not sit without windows
+            traceback.print_exc()
+            holder["failed"] = True
+            application.quit()
+            return
+        application.hold()
 
     def stop():
         if "shell" in holder:
@@ -361,4 +393,5 @@ def main(argv=None) -> int:
     app.connect("activate", activate)
     _on_signal(15, stop)  # SIGTERM
     _on_signal(2, stop)  # SIGINT
-    return app.run(argv if argv is not None else sys.argv[:1])
+    status = app.run(argv if argv is not None else sys.argv[:1])
+    return 1 if holder.get("failed") else status

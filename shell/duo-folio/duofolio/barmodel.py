@@ -6,6 +6,7 @@ front (a dropdown of window actions, or of home's items) and, at its far
 right, one glyph per app with something waiting.
 """
 
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -87,7 +88,11 @@ def distinct_apps(notifications: Iterable) -> list[Waiting]:
     no app key group once, under their app name or "Unknown"."""
     seen, out = set(), []
     for n in notifications:
-        key = n.key() or ""
+        # Notification.key() falls back to the notification id, so "no app" is decided here.
+        anonymous = not (
+            n.app_name or getattr(n, "app_icon", "") or getattr(n, "desktop_entry", None)
+        )
+        key = "" if anonymous else (n.key() or "")
         if key in seen:
             continue
         seen.add(key)
@@ -160,6 +165,12 @@ def bar_content(
         glyphs,
         max(0, len(waiting) - GLYPH_LIMIT),
     )
+
+
+def seconds_until_next_minute(second: float) -> int:
+    """Whole seconds from `second` (0 <= second < 60, within the minute) to the next minute,
+    at least 1 so a timer set at :00 does not spin."""
+    return max(1, math.ceil(60 - second))
 
 
 def battery_icon_name(percent: int | None, charging: bool) -> str:

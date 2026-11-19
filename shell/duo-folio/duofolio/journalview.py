@@ -7,6 +7,7 @@ change and when asked to (`flush`), turns lassoed ink into tasks or pins
 """
 
 import datetime
+import sys
 from collections.abc import Callable
 
 from gi.repository import GLib, Gtk
@@ -22,6 +23,8 @@ from .journalstore import JournalStore
 from .settings import FINGER_WRITES, SettingsStore
 from .strokes import PEN_COLORS, Page
 from .todaymodel import MONTHS, WEEKDAYS
+
+SAVE_RETRY_MS = 3000  # after a failed save
 
 MOCK = tokens.px
 
@@ -179,6 +182,8 @@ class JournalView(Gtk.Box):
 
     def show_page(self, number: int) -> None:
         self.flush()
+        if self._dirty:  # the page could not be saved: do not replace it, the ink is only here
+            return
         self.page = self.store.load(number)
         self.history = History(self.page)
         self.canvas.set_page(self.page, self.history)
@@ -224,8 +229,17 @@ class JournalView(Gtk.Box):
             GLib.source_remove(self._timer)
             self._timer = 0
         if self._dirty:
+            try:
+                self.store.save(self.page)
+            except OSError as e:  # a full or failing disk: keep the ink, try again soon
+                print(
+                    "duo-folio: could not save page %d: %s" % (self.page.number, e),
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._timer = GLib.timeout_add(SAVE_RETRY_MS, self._autosave)
+                return
             self._dirty = False
-            self.store.save(self.page)
             self._refresh_buttons()
 
     # -- lasso actions ------------------------------------------------------------

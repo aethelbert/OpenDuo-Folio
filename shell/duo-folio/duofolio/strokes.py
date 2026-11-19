@@ -62,9 +62,13 @@ def new_stroke(color: str, width: float, points: list[Point]) -> Stroke:
 def _number(value, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError("%s is not a number: %r" % (what, value))
-    if not math.isfinite(value):
+    try:
+        number = float(value)  # an integer of 400 digits overflows here
+    except OverflowError:
+        raise ValueError("%s is out of range" % what) from None
+    if not math.isfinite(number):
         raise ValueError("%s is not finite" % what)
-    return float(value)
+    return number
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -118,6 +122,20 @@ def smooth(points: list[Point], tolerance: float = 0.0015) -> list[Point]:
     if (end.x, end.y) != (out[-1].x, out[-1].y):
         out.append(end)
     return out
+
+
+def stroke_chunks(points: list[Point], limit: int = MAX_POINTS) -> list[list[Point]]:
+    """Split a long stroke so that each piece is one the reader accepts (at most `limit`
+    points). Pieces share their joint point, so the ink stays connected."""
+    if not points:
+        return []
+    chunks, start = [], 0
+    while True:
+        end = min(start + limit, len(points))
+        chunks.append(points[start:end])
+        if end == len(points):
+            return chunks
+        start = end - 1
 
 
 @dataclass
