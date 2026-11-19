@@ -59,6 +59,14 @@ case $WAYLAND_DISPLAY in
 *) host_wayland=${XDG_RUNTIME_DIR:?}/$WAYLAND_DISPLAY ;;
 esac
 
+# The document portal (started on the private bus) mounts its FUSE file
+# system in the runtime directory; it has to go before the directory can.
+unmount_portal() {
+    if mountpoint -q "$1/doc" 2>/dev/null; then
+        fusermount3 -uz "$1/doc" 2>/dev/null || fusermount -uz "$1/doc" 2>/dev/null || true
+    fi
+}
+
 profile=${DUO_SIM_PROFILE:-$HOME/.local/share/duo-sim/profile}
 mkdir -p "$(dirname "$profile")"
 # One at a time: the lock is held while this script runs and goes with it,
@@ -76,6 +84,7 @@ for stale in "${XDG_RUNTIME_DIR:-/tmp}"/duo-sim.*; do
     if [ -s "$stale/session.pid" ]; then
         kill -TERM -- "-$(cat "$stale/session.pid")" 2>/dev/null || true
     fi
+    unmount_portal "$stale"
     rm -rf -- "$stale"
     echo "duo-sim: removed a stale run: $stale" >&2
 done
@@ -97,6 +106,7 @@ cleanup() {
     if [ -s "$run/session.pid" ]; then
         kill -TERM -- "-$(cat "$run/session.pid")" 2>/dev/null || true
     fi
+    unmount_portal "$run"
     rm -rf -- "$run"
 }
 trap cleanup EXIT

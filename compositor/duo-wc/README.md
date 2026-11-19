@@ -1132,6 +1132,16 @@ notifications, dock, lock screen client, the overview's card labels) is
   waits for one too. A panic is logged with its backtrace (`main.rs`; the
   unit sets `RUST_BACKTRACE=1`).
 
+## Desktop simulator (feature `windowed`)
+
+`cargo build --features windowed` adds `--windowed`: duo-wc in a window on
+a Linux desktop instead of on the phone's panels, the two panels (DSI-1,
+DSI-2) side by side with the hinge gap, the mouse as a finger, no seat, DRM
+device, udev or libinput (`src/sim/`). The launcher, the session and the
+control panel are in `scripts/sim/` ([README](../../scripts/sim/README.md)).
+The feature is off by default and the phone build is unchanged by it; the
+simulator has not been tested on a phone.
+
 ## Build (cross, on an x86_64 host)
 
 ```sh

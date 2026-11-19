@@ -10,6 +10,13 @@ and git short hash, for example `20261116.71fc19a`.
 
 Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
+### Development
+- A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window
+  on a Linux desktop, both panels and the hinge, the mouse as a finger, a
+  control panel for postures, rotation, the power key and the hinge gap.
+  duo-wc's `windowed` cargo feature, off by default; tried on CachyOS with KDE
+  Plasma (Wayland), not tested on a phone.
+
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
 - Both panels at 90 Hz, GPU acceleration (Mesa freedreno/turnip), touch on both
