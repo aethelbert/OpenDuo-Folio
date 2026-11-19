@@ -36,7 +36,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   shade are drawers that duo-wc moves with the finger (`drawer.rs`: drawn
   where the finger pulls them every frame, settled on a spring); tried on the
   phone with synthetic swipes and in the simulator; the owner reports they
-  feel fluid.
+  feel fluid. With Folio, a swipe up over an app carries it (another screen,
+  span in the central band, home, a flick across) and swipe-up-and-pause
+  opens multitasking as a scrolling column of cards per screen (swipe away
+  closes, flick towards the hinge moves); tried on the phone with synthetic
+  touches, tuning still to do. `duo-folio-theme` gives every GTK and Qt app
+  Folio's look.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

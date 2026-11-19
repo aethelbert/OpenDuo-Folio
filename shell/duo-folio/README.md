@@ -28,6 +28,24 @@ swipe up inside it closing both.
 On its side (the panels one above the other) the whole bar goes to the upper panel and Today
 lays its tiles in one row; not yet tried on the phone.
 
+Gestures (tried on the phone with synthetic touches; the owner finds they need tuning):
+- **Swipe up over an app** picks it up (it shrinks under the finger, duo-wc's carry): let go over
+  the other screen to move it, in the central band at the hinge to span it, higher up on its own
+  screen to send it home, short to put it back; a quick flick towards the other screen moves it.
+  Over the home screen a swipe up opens the app menu.
+- **Swipe up and pause (600 ms)**: multitasking, one scrolling column of cards per screen (along
+  the hinge); a card swiped away from the hinge closes, flicked towards it moves across.
+- The tuning numbers: `compositor/duo-wc/src/drawer.rs` (OPEN_SHARE, FLING),
+  `windrag.rs` (SWIPE_HOME_SHARE, FLICK_SPEED), `overview.rs` (COLUMN_SHARE, FLICK_*),
+  `gesture.rs` (HOLD_MS), and Folio's span band in install.sh.
+
+The Folio look for every app: `duo-folio-theme apply|remove` (GTK 4 / libadwaita, GTK 3, Qt
+colours; square windows, no title-bar buttons); install.sh enable applies it, disable removes it.
+
+The aim: Folio replaces the stock (classic) UI entirely, as an image or package the user switches
+to. Still classic underneath: notification banners, the volume display, the SIM PIN dialog, the
+overview's labels, the lock's call card.
+
 Install on a phone: `shell/duo-shell/install.sh`, `compositor/duo-wc/install.sh` (the pen
 change), `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh enable`. Back to the
 classic shell: `shell/duo-folio/install.sh disable` (or delete `/etc/duo2/folio`); three failed
