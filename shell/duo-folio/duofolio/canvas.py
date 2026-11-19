@@ -39,6 +39,7 @@ class InkCanvas(Gtk.DrawingArea):
         self.set_vexpand(True)
         self.set_overflow(Gtk.Overflow.HIDDEN)
         self.tool = "pen"  # "pen" | "eraser" | "lasso"
+        self._eraser_end = False  # the Surface Pen's eraser end is the one down
         self.color = tokens.INK
         self.finger_writes = True
         self.selection: list[str] = []
@@ -167,15 +168,20 @@ class InkCanvas(Gtk.DrawingArea):
 
     # -- input --------------------------------------------------------------------
 
+    def set_eraser_end(self, on: bool) -> None:
+        """The pen's eraser end is touching: it erases, whichever tool is selected."""
+        self._eraser_end = on
+
     def _dispatch(self, phase: str, x: float, y: float, pressure: float = 0.5) -> None:
-        if self.tool == "pen":
+        tool = "eraser" if self._eraser_end else self.tool
+        if tool == "pen":
             if phase == "begin":
                 self.stroke_begin(x, y, pressure)
             elif phase == "move":
                 self.stroke_move(x, y, pressure)
             else:
                 self.stroke_end()
-        elif self.tool == "eraser":
+        elif tool == "eraser":
             if phase != "end":
                 self.erase_at(x, y)
         elif phase == "begin":
@@ -211,6 +217,8 @@ class InkCanvas(Gtk.DrawingArea):
 
     def _pen_down(self, gesture, x, y):
         self._ignore = True  # the drag gesture must not also write this stroke
+        tool = gesture.get_device_tool()
+        self.set_eraser_end(bool(tool) and tool.get_tool_type() == Gdk.DeviceToolType.ERASER)
         self._dispatch("begin", x, y, self._pressure(gesture))
 
     def _pen_move(self, gesture, x, y):
@@ -218,6 +226,7 @@ class InkCanvas(Gtk.DrawingArea):
 
     def _pen_up(self, x, y):
         self._dispatch("end", x, y)
+        self.set_eraser_end(False)
 
     # -- drawing ------------------------------------------------------------------
 

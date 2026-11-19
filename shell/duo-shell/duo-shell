@@ -17,6 +17,18 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+# With /etc/duo2/folio and duo-folio installed this process becomes Folio (duoshell/shellpick.py):
+# the session, its pid file and the trusted connection stay as they are.
+from duoshell import shellpick  # noqa: E402
+
+_folio = shellpick.choose()
+if _folio:
+    try:
+        os.execv(_folio, [_folio, *sys.argv[1:]])
+    except OSError as e:  # carry on as the classic shell
+        print("duo-shell: cannot start %s: %s" % (_folio, e), file=sys.stderr, flush=True)
+
 from duoshell import trust  # noqa: E402
 
 trust.make_undumpable()

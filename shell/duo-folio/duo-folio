@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -sE
-"""duo-folio: the Folio shell (GTK4 + gtk4-layer-shell), for the desktop simulator.
+"""duo-folio: the Folio shell (GTK4 + gtk4-layer-shell), for the desktop simulator and the phone.
 
 Like duo-shell it is started by the session with a trusted Wayland connection
 (WAYLAND_SOCKET) and the trust factory (DUO_WC_TRUST_FD): first of all it
@@ -14,7 +14,11 @@ import os
 import sys
 
 here = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(here), "duo-shell"))
+# duo-shell's modules: next to this directory in the repository, installed on the phone
+for shell_dir in (os.path.join(os.path.dirname(here), "duo-shell"), "/usr/local/lib/duo-shell"):
+    if os.path.isdir(os.path.join(shell_dir, "duoshell")):
+        sys.path.insert(0, shell_dir)
+        break
 sys.path.insert(0, here)
 from duoshell import trust  # noqa: E402
 

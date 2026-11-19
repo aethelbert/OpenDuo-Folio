@@ -180,6 +180,26 @@ canvas2.stroke_begin(20, 20)
 canvas2.stroke_move(60, 60)
 canvas2.stroke_end()
 check(len(view2.page.strokes) == MAX_STROKES, "a full page takes no more strokes")
+# The pen's eraser end erases whatever tool is selected, and the pen end writes again after.
+canvas2.tool = "pen"
+canvas2.clear_selection()
+view2.page.strokes[:] = view2.page.strokes[:before]
+canvas2.invalidate()
+canvas2.stroke_begin(400, 40)
+canvas2.stroke_move(440, 60)
+canvas2.stroke_end()
+with_stroke = len(view2.page.strokes)
+canvas2.set_eraser_end(True)
+canvas2._dispatch("begin", 420, 50)
+canvas2._dispatch("move", 425, 52)
+canvas2._dispatch("end", 425, 52)
+check(len(view2.page.strokes) == with_stroke - 1, "the eraser end erased the stroke")
+canvas2.set_eraser_end(False)
+canvas2._dispatch("begin", 300, 300)
+canvas2._dispatch("move", 340, 340)
+canvas2._dispatch("end", 340, 340)
+check(len(view2.page.strokes) == with_stroke, "the pen end writes again")
+
 # A failing disk: the save is retried, the ink stays in memory, nothing escapes.
 view2.page.strokes[:] = view2.page.strokes[:before]
 canvas2.invalidate()

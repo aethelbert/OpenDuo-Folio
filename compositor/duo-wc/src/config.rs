@@ -53,6 +53,7 @@
 //! pen_dot = on              # on: a dot shows where a hovering pen points
 //! pen_input = apps          # apps: only the drawing apps get the pen as a pen (the rest a finger); all
 //! pen_apps = rnote, krita   # those apps: app ids or their last part (default: crate::tablet::DEFAULT_APPS)
+//!                           # (a layer surface counts by its namespace: duo-folio-home is Folio's Journal)
 //! xwayland = lazy           # X11 apps: lazy (Xwayland starts with the first X11 client), on, off
 //! ```
 

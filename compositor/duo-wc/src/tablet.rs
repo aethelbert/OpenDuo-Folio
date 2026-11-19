@@ -175,6 +175,8 @@ pub const DEFAULT_APPS: &[&str] = &[
     "mypaint",
     "org.duo2os.PenTest",
     "org.duo2os.Nibfair",
+    // Folio's Journal (shell/duo-folio) is a layer surface: its namespace stands for its app id.
+    "duo-folio-home",
 ];
 
 /// `pen_apps`'s text -> the list: comma or space separated, empty parts
@@ -432,16 +434,16 @@ fn tilt_on(state: &DuoWc, output: &str, tilt: (f64, f64)) -> (f64, f64) {
     crate::rotation::tilt_to_local(tilt, rotation)
 }
 
-/// The app id of the window a surface belongs to (None: a layer surface,
-/// the lock screen, a window with no app id). A popup or an X11 menu has no
-/// window of its own: the window under it.
+/// The app id of the window a surface belongs to (a layer surface: its
+/// namespace; None: the lock screen, a window with no app id). A popup or an
+/// X11 menu has no window of its own: the window under it.
 fn app_of(state: &DuoWc, surface: &WlSurface, at: Point<f64, Logical>) -> Option<String> {
     let mut root = surface.clone();
     while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
         root = parent;
     }
-    if state.layer_of_surface(&root).is_some() {
-        return None;
+    if let Some(layer) = state.layer_of_surface(&root) {
+        return Some(layer.namespace().to_owned());
     }
     let window: Window =
         state.window_for_surface(&root).or_else(|| state.window_under(at).map(|(w, _)| w))?;
@@ -999,12 +1001,25 @@ mod tests {
             "org.inkscape.Inkscape",
             "org.duo2os.PenTest",
             "org.duo2os.Nibfair",
+            "duo-folio-home", // Folio's Journal: a layer surface, its namespace is its id
         ];
         for app in drawing {
             assert!(drawing_app(app, &list), "{app}");
         }
-        for app in ["org.gnome.Nautilus", "firefox", "org.duo2os.Settings", "foot", "", "XTerm", "krita-like"]
-        {
+        for app in [
+            "org.gnome.Nautilus",
+            "firefox",
+            "org.duo2os.Settings",
+            "foot",
+            "",
+            "XTerm",
+            "krita-like",
+            // the shell's other layer surfaces never take the pen as a tablet tool
+            "duo-folio-bar",
+            "duo-dock",
+            "duo-ambient",
+            "osk",
+        ] {
             assert!(!drawing_app(app, &list), "{app}");
         }
         assert!(drawing_app("com.example.Sketch", &parse_apps("sketch")));
