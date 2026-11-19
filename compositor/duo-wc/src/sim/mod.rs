@@ -4,6 +4,7 @@
 
 pub mod draw;
 pub mod layout;
+pub mod touchmap;
 pub mod window;
 
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -19,12 +20,23 @@ pub struct Sim {
     pub lit: Lit,
     /// Each panel's last picture, kept between frames.
     pub pictures: [Option<smithay::backend::renderer::gles::GlesTexture>; 2],
+    /// The mouse's left button as a finger.
+    pub touch: touchmap::TouchMap,
+    /// Where the mouse is in the window (physical pixels), once it moved.
+    pub cursor: Option<(f64, f64)>,
 }
 
 impl Sim {
     /// A simulator with both panels lit.
     pub fn new(backend: WinitGraphicsBackend<GlesRenderer>, layout: layout::WindowLayout) -> Self {
-        Self { backend, layout, lit: Lit::default(), pictures: [None, None] }
+        Self {
+            backend,
+            layout,
+            lit: Lit::default(),
+            pictures: [None, None],
+            touch: touchmap::TouchMap::default(),
+            cursor: None,
+        }
     }
 
     /// Light a panel or switch it off (it is then drawn black and takes no

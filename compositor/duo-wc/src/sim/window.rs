@@ -12,7 +12,17 @@ use smithay::utils::Transform;
 use std::sync::atomic::Ordering;
 use tracing::info;
 
+use smithay::backend::input::{
+    AbsolutePositionEvent as _, ButtonState, Event, InputEvent, KeyboardKeyEvent as _,
+    PointerButtonEvent as _,
+};
+use smithay::backend::winit::WinitInput;
+
 use super::layout::{WindowLayout, PANEL};
+use super::touchmap::TouchOp;
+
+/// The left mouse button (evdev BTN_LEFT).
+const BTN_LEFT: u32 = 0x110;
 use super::Sim;
 use crate::state::DuoWc;
 
@@ -95,6 +105,65 @@ fn on_event(state: &mut DuoWc, event: WinitEvent) {
             state.running.store(false, Ordering::SeqCst);
         }
         WinitEvent::Redraw => super::draw::frame(state),
-        WinitEvent::Focus(_) | WinitEvent::Input(_) => {}
+        WinitEvent::Focus(true) => {}
+        WinitEvent::Focus(false) => {
+            let ops = state.sim.as_mut().map(|sim| sim.touch.leave()).unwrap_or_default();
+            deliver(state, ops, 0);
+        }
+        WinitEvent::Input(event) => input(state, event),
     }
+}
+
+/// Mouse and keyboard from the window: the left button is a finger
+/// ([`super::touchmap`]), keys go to the seat as a plugged keyboard's do.
+fn input(state: &mut DuoWc, event: InputEvent<WinitInput>) {
+    match event {
+        InputEvent::PointerMotionAbsolute { event } => {
+            let Some(sim) = state.sim.as_mut() else {
+                return;
+            };
+            let size = sim.backend.window_size();
+            let pos = (event.x_transformed(size.w), event.y_transformed(size.h));
+            sim.cursor = Some(pos);
+            let hit = sim.layout.hit(pos);
+            let ops = sim.touch.motion(hit);
+            deliver(state, ops, Event::time_msec(&event));
+        }
+        InputEvent::PointerButton { event } if event.button_code() == BTN_LEFT => {
+            let Some(sim) = state.sim.as_mut() else {
+                return;
+            };
+            let ops = match event.state() {
+                ButtonState::Pressed => {
+                    let hit = sim.cursor.and_then(|pos| sim.layout.hit(pos));
+                    sim.touch.press(hit)
+                }
+                ButtonState::Released => sim.touch.release(),
+            };
+            deliver(state, ops, Event::time_msec(&event));
+        }
+        InputEvent::Keyboard { event } => {
+            let time = Event::time_msec(&event);
+            crate::input::key_input(state, event.key_code(), event.state(), time);
+        }
+        _ => {}
+    }
+}
+
+/// Hand the finger's events to duo-wc's touch path.
+fn deliver(state: &mut DuoWc, ops: Vec<TouchOp>, time: u32) {
+    if ops.is_empty() {
+        return;
+    }
+    for op in ops {
+        match op {
+            TouchOp::Down { panel, slot, fx, fy } => {
+                let name = PANEL_NAMES.get(panel).map(|n| (*n).to_owned());
+                crate::input::touch_down(state, name, slot, time, fx, fy);
+            }
+            TouchOp::Motion { slot, fx, fy } => crate::input::touch_motion(state, slot, time, fx, fy),
+            TouchOp::Up { slot } => crate::input::touch_up(state, slot, time),
+        }
+    }
+    crate::input::touch_frame(state);
 }
