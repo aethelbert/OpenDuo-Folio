@@ -871,14 +871,17 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
             if !touch.done {
                 let target =
                     state.carry.drag.as_ref().filter(|d| d.slot == slot_id).map(|d| d.target.clone());
-                let home = target.is_some_and(|t| {
-                    crate::windrag::swipe_carry_goes_home(
-                        t.as_ref(),
-                        &touch.output,
-                        touch.swipe.travel(),
-                        touch.panel_h,
-                    )
-                });
+                // A flick towards the other panel wins over home (drag_up moves it across).
+                let flicked = state.carry_flicked_across().is_some();
+                let home = !flicked
+                    && target.is_some_and(|t| {
+                        crate::windrag::swipe_carry_goes_home(
+                            t.as_ref(),
+                            &touch.output,
+                            touch.swipe.travel(),
+                            touch.panel_h,
+                        )
+                    });
                 if home {
                     state.carry_home(&touch.output);
                 } else {

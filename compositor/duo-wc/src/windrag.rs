@@ -75,6 +75,18 @@ pub fn swipe_carry_goes_home(target: Option<&Target>, own: &str, travel: f64, pa
     over_own && travel >= SWIPE_HOME_SHARE * panel_h
 }
 
+/// A carried window flicked towards the other panel faster than this (px/s along the line
+/// between the panels) goes there, wherever the finger lifts (Folio, the owner).
+pub const FLICK_SPEED: f64 = 900.0;
+
+/// Whether a carried window let go moving at `velocity` (px/s) is flicked to the other panel,
+/// whose centre lies from this one's along `toward` (pure).
+pub fn flicked_across(velocity: (f64, f64), toward: (f64, f64)) -> bool {
+    let along = velocity.0 * toward.0 + velocity.1 * toward.1;
+    let across = (velocity.0 * toward.1 - velocity.1 * toward.0).abs();
+    along >= FLICK_SPEED && along > across
+}
+
 /// The top strip of a window without a title bar of its own that a
 /// touch-and-hold picks it up by (logical px).
 pub const TOP_STRIP: f64 = 28.0;
@@ -137,6 +149,9 @@ pub struct WindowDrag {
     /// The panel the finger has just come to across the hinge (its band is
     /// that panel until the finger leaves it, [`snap::Context::arrived`]).
     arrived: Option<String>,
+    /// The finger's last place and time, and its speed (px/s, smoothed): a flick.
+    last: (Point<f64, Logical>, Instant),
+    velocity: (f64, f64),
 }
 
 /// A window let go at the hinge: already put down and flying to its place,
@@ -397,6 +412,8 @@ impl DuoWc {
             ghost: RectSpring::new(tuple(rect), tuple(rect), now, Params::SNAPPY),
             preview: None,
             arrived: None,
+            last: (at, now),
+            velocity: (0.0, 0.0),
         };
         drag.ghost.retarget(tuple(Self::ghost_rect(&drag)), now);
         self.carry.anims.remove(&id);
@@ -464,6 +481,13 @@ impl DuoWc {
         let Some(drag) = self.carry.drag.as_mut().filter(|d| d.slot == slot) else {
             return false;
         };
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(drag.last.1).as_secs_f64();
+        if dt > 0.0 {
+            let v = ((at.x - drag.last.0.x) / dt, (at.y - drag.last.0.y) / dt);
+            drag.velocity = (0.6 * v.0 + 0.4 * drag.velocity.0, 0.6 * v.1 + 0.4 * drag.velocity.1);
+        }
+        drag.last = (at, now);
         drag.at = at;
         drag.output = output.to_owned();
         self.drag_retarget();
@@ -489,6 +513,18 @@ impl DuoWc {
     /// pick it up again a moment ([`Landing`]).
     pub fn drag_up(&mut self, slot: u32, time: u32) -> bool {
         if self.carry.ignored.remove(&slot) {
+            return true;
+        }
+        if !self.carry.drag.as_ref().is_some_and(|d| d.slot == slot) {
+            return false;
+        }
+        if let Some(other) = self.carry_flicked_across() {
+            // Flicked towards the other panel: it goes there, wherever the finger lifts.
+            info!(to = other, "carried window flicked across");
+            if let Some(drag) = self.carry.drag.as_mut() {
+                drag.target = Some(Target::Panel(other));
+            }
+            self.drag_drop("flicked across");
             return true;
         }
         let Some(drag) = self.carry.drag.as_ref().filter(|d| d.slot == slot) else {
@@ -637,6 +673,8 @@ impl DuoWc {
             ghost,
             preview: None,
             arrived: Some(output.to_owned()),
+            last: (at, Instant::now()),
+            velocity: (0.0, 0.0),
         });
         self.drag_retarget();
         self.events_dirty = true;
@@ -932,6 +970,25 @@ impl DuoWc {
         let g = rect_of(self.space.output_geometry(output)?);
         let (w, h) = (g.w * 0.28, g.h * 0.28);
         Some(Rect::new(g.x + (g.w - w) / 2.0, g.y + g.h - h - 24.0, w, h))
+    }
+
+    /// The other panel, if the carried window was just flicked towards it ([`flicked_across`]).
+    pub fn carry_flicked_across(&self) -> Option<String> {
+        let drag = self.carry.drag.as_ref()?;
+        // Moving at all in the last moment: a finger that stopped before lifting is no flick.
+        if Instant::now().saturating_duration_since(drag.last.1) > Duration::from_millis(80) {
+            return None;
+        }
+        let panels = self.snap_panels(window_data(&drag.window).id);
+        let own = panels.iter().find(|p| p.name == drag.output)?;
+        let other = panels.iter().find(|p| p.name != drag.output)?;
+        let (ox, oy) = own.rect.center();
+        let (tx, ty) = other.rect.center();
+        let toward = crate::overview::inward(Some(crate::overview::direction(
+            crate::overview::Rect::new(ox, oy, 0.0, 0.0),
+            crate::overview::Rect::new(tx, ty, 0.0, 0.0),
+        )));
+        flicked_across(drag.velocity, toward).then(|| other.name.clone())
     }
 
     /// A window carried up from the bottom edge is let go to go home: its
@@ -1254,6 +1311,17 @@ impl DuoWc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_flick_towards_the_other_panel_moves_the_window() {
+        let right = (1.0, 0.0); // the other panel lies to the right
+        assert!(flicked_across((1500.0, -200.0), right));
+        assert!(!flicked_across((400.0, 0.0), right)); // too slow
+        assert!(!flicked_across((-1500.0, 0.0), right)); // the wrong way
+        assert!(!flicked_across((0.0, -2000.0), right)); // straight up (home), not across
+        assert!(flicked_across((0.0, -1500.0), (0.0, -1.0))); // stacked: the other one above
+        assert!(!flicked_across((1500.0, 0.0), (0.0, 0.0))); // no other panel
+    }
 
     #[test]
     fn a_swipe_carry_goes_home_only_over_its_own_panel_and_far_enough() {

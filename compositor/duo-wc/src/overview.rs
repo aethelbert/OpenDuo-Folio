@@ -357,6 +357,8 @@ fn within_circle(button: Rect, x: f64, y: f64) -> bool {
 pub enum Drag {
     /// Not far enough to tell.
     Pending,
+    /// Folio: along the hinge, scrolling the panel's column of cards.
+    Scroll,
     /// Up: swiping the card away (it follows the finger vertically).
     Dismiss,
     /// Sideways or down: carrying the card (it follows the finger).
@@ -412,6 +414,8 @@ pub enum Release {
     Drop,
     /// Nothing: the card goes back.
     SnapBack,
+    /// Folio: flicked towards the hinge: the window goes to the other panel.
+    MoveAcross,
 }
 
 /// The verdict when a finger lets go of a card: `drag` is what the finger
@@ -419,6 +423,7 @@ pub enum Release {
 pub fn release(drag: Drag, dx: f64, dy: f64, thumb_h: f64) -> Release {
     match drag {
         Drag::Pending => Release::Activate,
+        Drag::Scroll => Release::SnapBack,
         Drag::Dismiss => {
             let needed = CLOSE_DISTANCE.min(thumb_h * CLOSE_SHARE);
             if -dy >= needed {
@@ -433,6 +438,153 @@ pub fn release(drag: Drag, dx: f64, dy: f64, thumb_h: f64) -> Release {
                 Release::SnapBack
             } else {
                 Release::Drop
+            }
+        }
+    }
+}
+
+// -- Folio: a column of cards per panel (Andromeda, Surface Duo) -------------------------
+//
+// Each panel shows its windows as one column of large cards that scrolls ALONG the hinge
+// (vertically with the panels side by side, sideways when they are stacked). Across it, a card
+// swiped AWAY from the hinge closes its window, and one flicked TOWARDS the hinge goes to the
+// other panel. A tap opens; held still first, a card is carried as before (the span band).
+
+/// The way a panel's column scrolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Up and down (the panels side by side).
+    Vertical,
+    /// Left and right (the panels stacked, the phone on its side).
+    Horizontal,
+}
+
+/// A card's share of its panel's width across the column.
+pub const COLUMN_SHARE: f64 = 0.78;
+/// A flick towards the hinge: at least this far (px) ...
+pub const FLICK_DISTANCE: f64 = 40.0;
+/// ... within this long (s), or this share of the card's width however slow.
+pub const FLICK_SECONDS: f64 = 0.35;
+/// See [`FLICK_SECONDS`].
+pub const FLICK_SHARE: f64 = 0.45;
+
+/// The column's axis for a panel whose other panel lies `toward`.
+pub fn axis_for(toward: Option<Dir>) -> Axis {
+    match toward {
+        Some(Dir::Up) | Some(Dir::Down) => Axis::Horizontal,
+        _ => Axis::Vertical,
+    }
+}
+
+/// The unit step towards the other panel (the hinge), (0, 0) with none.
+pub fn inward(toward: Option<Dir>) -> (f64, f64) {
+    match toward {
+        Some(Dir::Right) => (1.0, 0.0),
+        Some(Dir::Left) => (-1.0, 0.0),
+        Some(Dir::Up) => (0.0, -1.0),
+        Some(Dir::Down) => (0.0, 1.0),
+        None => (0.0, 0.0),
+    }
+}
+
+/// The cards of `windows` ((id, w, h), front first) in one column in `area`, scrolled
+/// `scroll` px along `axis`; with the column's whole length (for the scroll's limits).
+pub fn column_layout(area: Rect, windows: &[(u64, f64, f64)], axis: Axis, scroll: f64) -> (Vec<Card>, f64) {
+    if windows.is_empty() || area.w <= 0.0 || area.h <= 0.0 {
+        return (Vec::new(), 0.0);
+    }
+    // No buttons on Folio's cards (a swipe closes, a flick moves): out of reach.
+    let nowhere = Rect::new(-1.0e6, -1.0e6, 0.0, 0.0);
+    let mut cursor = GAP;
+    let mut cards = Vec::new();
+    for (id, w, h) in windows {
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let card = match axis {
+            Axis::Vertical => {
+                let scale = (area.w * COLUMN_SHARE / w).min((area.h * 0.8 - LABEL) / h).max(0.01);
+                let (tw, th) = (w * scale, h * scale);
+                let x = area.x + (area.w - tw) / 2.0;
+                let y = area.y + cursor + LABEL - scroll;
+                cursor += LABEL + th + GAP;
+                (Rect::new(x, y, tw, th), scale)
+            }
+            Axis::Horizontal => {
+                let scale = ((area.h * COLUMN_SHARE - LABEL) / h).min(area.w * 0.7 / w).max(0.01);
+                let (tw, th) = (w * scale, h * scale);
+                let x = area.x + cursor - scroll;
+                let y = area.y + (area.h - th - LABEL) / 2.0 + LABEL;
+                cursor += tw + GAP;
+                (Rect::new(x, y, tw, th), scale)
+            }
+        };
+        let (thumb, scale) = card;
+        let label = Rect::new(thumb.x, thumb.y - LABEL, thumb.w, LABEL);
+        cards.push(Card { id: *id, thumb, label, scale, close: nowhere, move_to: None, force: None });
+    }
+    (cards, cursor)
+}
+
+/// The scroll kept within the column: `content` long, seen through `view`.
+pub fn clamp_scroll(scroll: f64, content: f64, view: f64) -> f64 {
+    scroll.clamp(0.0, (content - view).max(0.0))
+}
+
+/// Classify a finger on a card `(dx, dy)` from where it went down (Folio).
+pub fn classify_folio(dx: f64, dy: f64, axis: Axis) -> Drag {
+    if dx.hypot(dy) < TAP_SLOP {
+        return Drag::Pending;
+    }
+    let (along, across) = match axis {
+        Axis::Vertical => (dy.abs(), dx.abs()),
+        Axis::Horizontal => (dx.abs(), dy.abs()),
+    };
+    if along >= across {
+        Drag::Scroll
+    } else {
+        Drag::Dismiss
+    }
+}
+
+/// The verdict for a card let go after `(dx, dy)` in `seconds` (Folio): away from the hinge
+/// far enough closes it, a flick towards it moves it across, else it goes back.
+pub fn release_folio(
+    drag: Drag,
+    dx: f64,
+    dy: f64,
+    seconds: f64,
+    toward: Option<Dir>,
+    card_w: f64,
+) -> Release {
+    match drag {
+        Drag::Pending => Release::Activate,
+        Drag::Scroll => Release::SnapBack,
+        Drag::Carry | Drag::Lifted => {
+            if dx.hypot(dy) < TAP_SLOP {
+                Release::SnapBack
+            } else {
+                Release::Drop
+            }
+        }
+        Drag::Dismiss => {
+            let needed = CLOSE_DISTANCE.min(card_w * CLOSE_SHARE);
+            let (ix, iy) = inward(toward);
+            if toward.is_none() {
+                // One panel: no hinge to flick to; either way across closes.
+                let away = match axis_for(None) {
+                    Axis::Vertical => dx.abs(),
+                    Axis::Horizontal => dy.abs(),
+                };
+                return if away >= needed { Release::Close } else { Release::SnapBack };
+            }
+            let towards = dx * ix + dy * iy;
+            if -towards >= needed {
+                Release::Close
+            } else if (towards >= FLICK_DISTANCE && seconds <= FLICK_SECONDS)
+                || towards >= card_w * FLICK_SHARE
+            {
+                Release::MoveAcross
+            } else {
+                Release::SnapBack
             }
         }
     }
@@ -468,6 +620,79 @@ pub fn dismiss_alpha(dy: f64, thumb_h: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folio_columns_scroll_along_the_hinge() {
+        assert_eq!(axis_for(Some(Dir::Right)), Axis::Vertical);
+        assert_eq!(axis_for(Some(Dir::Left)), Axis::Vertical);
+        assert_eq!(axis_for(Some(Dir::Up)), Axis::Horizontal);
+        assert_eq!(axis_for(None), Axis::Vertical);
+        assert_eq!(inward(Some(Dir::Right)), (1.0, 0.0));
+        assert_eq!(inward(Some(Dir::Up)), (0.0, -1.0));
+        assert_eq!(inward(None), (0.0, 0.0));
+    }
+
+    #[test]
+    fn folio_column_of_large_cards_front_first() {
+        let area = Rect::new(0.0, 48.0, 540.0, 700.0);
+        let windows = [(1, 540.0, 700.0), (2, 540.0, 700.0), (3, 540.0, 700.0)];
+        let (cards, len) = column_layout(area, &windows, Axis::Vertical, 0.0);
+        assert_eq!(cards.len(), 3);
+        assert_eq!(cards.iter().map(|c| c.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+        // large: the column's share of the width at most, within 80 % of the height, centred
+        assert!(cards[0].thumb.w <= 540.0 * COLUMN_SHARE + 0.5);
+        assert!(cards[0].thumb.h + LABEL <= 700.0 * 0.8 + 0.5);
+        assert!(cards[0].thumb.w > 540.0 * 0.7);
+        let (wide, _) = column_layout(area, &[(9, 540.0, 300.0)], Axis::Vertical, 0.0);
+        assert!((wide[0].thumb.w - 540.0 * COLUMN_SHARE).abs() < 1.0); // a wide window: the share
+        assert!((cards[0].thumb.center().0 - 270.0).abs() < 1.0);
+        // one after the other down the panel, longer than the panel: it scrolls
+        assert!(cards[1].thumb.y > cards[0].thumb.y + cards[0].thumb.h);
+        assert!(len > area.h);
+        // scrolled 100 px: everything 100 px up
+        let (moved, _) = column_layout(area, &windows, Axis::Vertical, 100.0);
+        assert!((moved[0].thumb.y - (cards[0].thumb.y - 100.0)).abs() < 1e-6);
+        // stacked panels: the column runs sideways
+        let (side, _) = column_layout(Rect::new(0.0, 48.0, 760.0, 490.0), &windows, Axis::Horizontal, 0.0);
+        assert!(side[1].thumb.x > side[0].thumb.x + side[0].thumb.w);
+    }
+
+    #[test]
+    fn folio_scroll_stays_within_the_column() {
+        assert_eq!(clamp_scroll(-50.0, 1500.0, 700.0), 0.0);
+        assert_eq!(clamp_scroll(900.0, 1500.0, 700.0), 800.0);
+        assert_eq!(clamp_scroll(300.0, 1500.0, 700.0), 300.0);
+        assert_eq!(clamp_scroll(300.0, 500.0, 700.0), 0.0); // fits: no scroll
+    }
+
+    #[test]
+    fn folio_drags_along_scroll_across_swipe() {
+        assert_eq!(classify_folio(3.0, 4.0, Axis::Vertical), Drag::Pending);
+        assert_eq!(classify_folio(5.0, -60.0, Axis::Vertical), Drag::Scroll);
+        assert_eq!(classify_folio(-60.0, 8.0, Axis::Vertical), Drag::Dismiss);
+        assert_eq!(classify_folio(60.0, 8.0, Axis::Horizontal), Drag::Scroll);
+        assert_eq!(classify_folio(4.0, 60.0, Axis::Horizontal), Drag::Dismiss);
+    }
+
+    #[test]
+    fn folio_away_closes_a_flick_in_moves_across() {
+        let right = Some(Dir::Right); // the left panel: the hinge is to the right
+        let w = 420.0;
+        assert_eq!(release_folio(Drag::Dismiss, -160.0, 0.0, 0.4, right, w), Release::Close);
+        assert_eq!(release_folio(Drag::Dismiss, -40.0, 0.0, 0.4, right, w), Release::SnapBack);
+        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.15, right, w), Release::MoveAcross); // quick
+        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.9, right, w), Release::SnapBack); // slow, short
+        assert_eq!(release_folio(Drag::Dismiss, 200.0, 0.0, 0.9, right, w), Release::MoveAcross); // far
+                                                                                                  // the right panel mirrors it
+        let left = Some(Dir::Left);
+        assert_eq!(release_folio(Drag::Dismiss, 160.0, 0.0, 0.4, left, w), Release::Close);
+        assert_eq!(release_folio(Drag::Dismiss, -60.0, 0.0, 0.15, left, w), Release::MoveAcross);
+        // no other panel: nowhere to move, away still closes
+        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.15, None, w), Release::SnapBack);
+        assert_eq!(release_folio(Drag::Pending, 0.0, 0.0, 0.1, right, w), Release::Activate);
+        assert_eq!(release_folio(Drag::Scroll, 0.0, 300.0, 0.3, right, w), Release::SnapBack);
+        assert_eq!(release_folio(Drag::Lifted, 50.0, 40.0, 1.0, right, w), Release::Drop);
+    }
 
     const PANEL: (f64, f64) = (538.0, 757.0);
 
