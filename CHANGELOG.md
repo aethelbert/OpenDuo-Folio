@@ -35,7 +35,8 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   rightmost lit panel only (tried on the phone). Folio's own app menu and
   shade are drawers that duo-wc moves with the finger (`drawer.rs`: drawn
   where the finger pulls them every frame, settled on a spring); tried on the
-  phone with synthetic swipes and in the simulator.
+  phone with synthetic swipes and in the simulator; the owner reports they
+  feel fluid.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

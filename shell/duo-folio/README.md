@@ -15,7 +15,7 @@ Swipes: up from the bottom edge pulls Folio's app menu, down from the top edge i
 follow the finger (duo-wc moves them, `compositor/duo-wc/src/drawer.rs`) and settle open or closed
 on a spring. A swipe from the other edge pushes an open one back; swipe up and hold is the task
 overview. Tried on the phone with synthetic swipes (duo-wc/tools/touch.py) and in the simulator;
-how fluid it feels is for the owner's fingers to judge.
+the owner reports they feel fluid on the phone (19 November 2026).
 
 Install on a phone: `shell/duo-shell/install.sh`, `compositor/duo-wc/install.sh` (the pen
 change), `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh enable`. Back to the
