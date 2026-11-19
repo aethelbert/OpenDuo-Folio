@@ -17,6 +17,17 @@ on a spring. A swipe from the other edge pushes an open one back; swipe up and h
 overview. Tried on the phone with synthetic swipes (duo-wc/tools/touch.py) and in the simulator;
 the owner reports they feel fluid on the phone (19 November 2026).
 
+The shade follows mockup board 9: a first pull shows notifications (round quick icons,
+cards with their actions, what plays), a second pull every setting (brightness, tiles with what
+each is set to). With both panels lit both shades come down together, notes on one and settings
+on the other; on one panel the notes come first and a second pull turns it to settings. A drag
+inside an open drawer the closing way closes it (down in the app menu once its list is at the
+top, up in the shade). Tried on the phone with synthetic swipes: the two-panel shade, and a
+swipe up inside it closing both.
+
+On its side (the panels one above the other) the whole bar goes to the upper panel and Today
+lays its tiles in one row; not yet tried on the phone.
+
 Install on a phone: `shell/duo-shell/install.sh`, `compositor/duo-wc/install.sh` (the pen
 change), `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh enable`. Back to the
 classic shell: `shell/duo-folio/install.sh disable` (or delete `/etc/duo2/folio`); three failed
