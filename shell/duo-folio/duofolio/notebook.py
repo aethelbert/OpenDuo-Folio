@@ -1,0 +1,138 @@
+"""The Journal as a notebook: two facing pages (n and n + 1, the same pages as the home's
+Journal), opened from the home's Journal and spread over both panels by Folio (duo-wc's
+move_window span). Spread over side-by-side panels the pages meet exactly at the hinge, the gap
+between them (duoshell/hinge.py); on one panel, or stacked, it is one page. An app of its own
+(org.duo2os.Journal), so the pen draws in it as in the home's Journal (duo-wc's pen_apps).
+"""
+
+import os
+import pathlib
+import sys
+from collections.abc import Callable
+
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+from . import style
+from .clips import ClipStore
+from .journalstore import JournalStore
+from .journalview import JournalView
+from .settings import SettingsStore
+
+APP_ID = "org.duo2os.Journal"
+
+
+def _panels_from_wc() -> list:
+    from duoshell import hinge, wc
+
+    try:
+        return hinge.panels_from(wc.request("get_outputs"))
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+
+class NotebookWindow(Gtk.ApplicationWindow):
+    def __init__(
+        self,
+        app,
+        data: pathlib.Path,
+        config: pathlib.Path,
+        start: int,
+        panels: Callable[[], list] = _panels_from_wc,
+    ):
+        super().__init__(application=app, title="Journal")
+        self.add_css_class("folio-notebook")
+        self._panels = panels
+        self._size = None
+        self._turning = False
+        store = JournalStore(data / "journal")
+        settings = SettingsStore(config / "settings.json")
+        tasks = ClipStore(data / "tasks.json")
+        pins = ClipStore(data / "pins.json")
+        self.left = JournalView(
+            store,
+            settings,
+            tasks,
+            pins,
+            lambda: None,
+            extra=(("window-close-symbolic", "Close notebook", self.close),),
+        )
+        self.close_button = self.left.extra_buttons[0]
+        self.right = JournalView(store, settings, tasks, pins, lambda: None)
+        self.gap = Gtk.Box()
+        self.gap.add_css_class("folio-notebook-gap")
+        row = Gtk.Box()
+        for part in (self.left, self.gap, self.right):
+            row.append(part)
+        self.left.set_hexpand(True)
+        self.right.set_hexpand(True)
+        self.set_child(row)
+        self.left.on_page_shown = self._left_turned
+        self.right.on_page_shown = self._right_turned
+        self.left.show_page(max(1, start))
+        self.connect("close-request", self._closing)
+
+    # -- the spread turns together ------------------------------------------------
+
+    def _left_turned(self, number: int) -> None:
+        if not self._turning and self.right.page.number != number + 1:
+            self._turning = True
+            try:
+                self.right.show_page(number + 1)
+            finally:
+                self._turning = False
+
+    def _right_turned(self, number: int) -> None:
+        if not self._turning and number > 1 and self.left.page.number != number - 1:
+            self._turning = True
+            try:
+                self.left.show_page(number - 1)
+            finally:
+                self._turning = False
+
+    # -- the hinge ------------------------------------------------------------------
+
+    def do_size_allocate(self, width, height, baseline):
+        Gtk.ApplicationWindow.do_size_allocate(self, width, height, baseline)
+        if (width, height) != self._size:
+            self._size = (width, height)
+            GLib.idle_add(lambda: self.fit(width, height) or False)
+
+    def fit(self, width: int, height: int) -> None:
+        """Two pages meeting at the hinge when spread over side-by-side panels, else one."""
+        from duoshell import hinge
+
+        split = hinge.split(width, height, self._panels())
+        self.right.set_visible(split.spanned)
+        self.gap.set_visible(split.spanned and split.gap > 0)
+        self.gap.set_size_request(split.gap, -1)
+
+    def _closing(self, _window) -> bool:
+        self.left.flush()
+        self.right.flush()
+        return False
+
+
+def main(argv=None) -> int:
+    app = Gtk.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+    start = 1
+    args = list(argv if argv is not None else sys.argv[1:])
+    if args[:1] == ["--page"] and len(args) > 1 and args[1].isdigit():
+        start = int(args[1])
+
+    def activate(application):
+        provider = Gtk.CssProvider()
+        provider.load_from_data(style.css().encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        data = pathlib.Path(GLib.get_user_data_dir()) / "duo-folio"
+        config = pathlib.Path(GLib.get_user_config_dir()) / "duo-folio"
+        NotebookWindow(application, data, config, start).present()
+
+    app.connect("activate", activate)
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("GDK_BACKEND", "wayland")
+    sys.exit(main())

@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -sE
+"""duo-folio-journal: the Journal as a notebook, two facing pages (duofolio/notebook.py).
+
+  duo-folio-journal [--page N]
+"""
+
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+for shell_dir in (os.path.join(os.path.dirname(here), "duo-shell"), "/usr/local/lib/duo-shell"):
+    if os.path.isdir(os.path.join(shell_dir, "duoshell")):
+        sys.path.insert(0, shell_dir)
+        break
+sys.path.insert(0, here)
+
+from duofolio.notebook import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

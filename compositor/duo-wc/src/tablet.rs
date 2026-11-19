@@ -177,6 +177,8 @@ pub const DEFAULT_APPS: &[&str] = &[
     "org.duo2os.Nibfair",
     // Folio's Journal (shell/duo-folio) is a layer surface: its namespace stands for its app id.
     "duo-folio-home",
+    // ... and as a notebook over both panels, an app of its own.
+    "org.duo2os.Journal",
 ];
 
 /// `pen_apps`'s text -> the list: comma or space separated, empty parts
@@ -1001,7 +1003,8 @@ mod tests {
             "org.inkscape.Inkscape",
             "org.duo2os.PenTest",
             "org.duo2os.Nibfair",
-            "duo-folio-home", // Folio's Journal: a layer surface, its namespace is its id
+            "duo-folio-home",     // Folio's Journal: a layer surface, its namespace is its id
+            "org.duo2os.Journal", // Folio's Journal as a notebook (an app window)
         ];
         for app in drawing {
             assert!(drawing_app(app, &list), "{app}");

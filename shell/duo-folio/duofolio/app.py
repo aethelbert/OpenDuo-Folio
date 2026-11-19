@@ -224,6 +224,7 @@ def _build_class():
                 self.pins,
                 self.clips_changed,
                 top_inset=tokens.BAR_HEIGHT,
+                extra=(("view-dual-symbolic", "Open as notebook", self.open_notebook),),
             )
             self.today = TodayView(top_inset=tokens.BAR_HEIGHT)
             # Today scrolls if a panel is ever too short for it (a safety net: on its side it
@@ -394,6 +395,8 @@ def _build_class():
 
         def on_event(self, message):
             super().on_event(message)
+            if message.get("event") == "state" or isinstance(message.get("ok"), dict):
+                self._watch_notebook()
             if message.get("event") == "power_menu":
                 self.show_power_menu(message.get("output"))
                 return
@@ -430,6 +433,37 @@ def _build_class():
                     if is_open and other != output:
                         shades[other] = False
                         self.close_drawer(other, "shade")
+
+        # -- the Journal as a notebook (org.duo2os.Journal, spread over both panels) ----
+
+        NOTEBOOK = "org.duo2os.Journal"
+
+        def open_notebook(self) -> None:
+            """The Journal as two facing pages over both panels, from the page shown here."""
+            self.journal.flush()
+            command = "duo-folio-journal --page %d" % self.journal.page.number
+            try:
+                info = Gio.AppInfo.create_from_commandline(
+                    command, "Journal", Gio.AppInfoCreateFlags.NONE
+                )
+                info.launch([], Gdk.Display.get_default().get_app_launch_context())
+                self._notebook_pending = True
+                log("notebook opened from page", self.journal.page.number)
+            except GLib.Error as e:
+                log("could not open the notebook: %s" % e.message)
+
+        def _watch_notebook(self) -> None:
+            """Span the notebook as it comes; when it goes, show its ink here."""
+            windows = (self.wc_state or {}).get("windows") or []
+            mine = [w for w in windows if w.get("app_id") == self.NOTEBOOK]
+            if mine and getattr(self, "_notebook_pending", False):
+                self._notebook_pending = False
+                if mine[0].get("placement") != "span":
+                    self.link.request("move_window", app_id=self.NOTEBOOK, target="span")
+            was_open = getattr(self, "_notebook_open", False)
+            self._notebook_open = bool(mine)
+            if was_open and not mine:
+                self.journal.show_page(self.journal.page.number)  # reload: the notebook wrote
 
         # -- the power menu (the power key held: duo-wc's power_menu) -----------------
 

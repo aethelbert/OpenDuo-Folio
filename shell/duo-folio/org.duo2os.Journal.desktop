@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Journal
+Comment=Folio's Journal as a notebook, two facing pages
+Exec=duo-folio-journal
+Icon=accessories-text-editor
+Categories=Office;
+StartupNotify=true

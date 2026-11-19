@@ -63,9 +63,12 @@ class JournalView(Gtk.Box):
         autosave_ms: int = 1000,
         today: Callable[[], str] = _today,
         top_inset: int = 0,
+        extra: tuple = (),
     ):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.add_css_class("folio-journal")
+        # Told the number of every page shown (the notebook turns its other page with it).
+        self.on_page_shown: Callable[[int], None] = lambda _number: None
         self.store, self.settings, self.tasks, self.pins = store, settings, tasks, pins
         self.on_clips_changed = on_clips_changed
         self.autosave_ms = autosave_ms
@@ -82,6 +85,7 @@ class JournalView(Gtk.Box):
         )
         self.canvas.finger_writes = finger_writes(settings)
 
+        self._extra = extra
         self._build()
         store.prune_trailing_empty()
         self.show_page(store.start_number())
@@ -115,12 +119,18 @@ class JournalView(Gtk.Box):
         self.clear_button = _icon_button(
             "edit-clear-all-symbolic", "Clear page", self.canvas.clear_page
         )
+        # Extra buttons the caller adds ((icon, name, callback): the home's "open as notebook",
+        # the notebook's "close").
+        self.extra_buttons = [
+            _icon_button(icon, name, callback) for icon, name, callback in self._extra
+        ]
         for b in (
             self.prev_button,
             self.next_button,
             self.undo_button,
             self.redo_button,
             self.clear_button,
+            *self.extra_buttons,
         ):
             head.append(b)
         self.append(head)
@@ -200,6 +210,7 @@ class JournalView(Gtk.Box):
         self.title.set_text("Page %d" % self.page.number)
         self.date.set_text(short_date(self.page.created))
         self._refresh_buttons()
+        self.on_page_shown(self.page.number)
 
     def _previous(self) -> None:
         n = self.store.previous_number(self.page.number)

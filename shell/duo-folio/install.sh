@@ -34,7 +34,8 @@ case ${1:-install} in
 install)
     stage=$(duo2_stage duo-folio)
     duo2_ssh "rm -rf $stage && mkdir -p $stage/duofolio"
-    duo2_scp "$here/duo-folio" "$here/duo-folio-theme" "$DUO2_HOST:$stage/"
+    duo2_scp "$here/duo-folio" "$here/duo-folio-theme" "$here/duo-folio-journal" \
+        "$here/org.duo2os.Journal.desktop" "$DUO2_HOST:$stage/"
     duo2_scp "$here"/duofolio/*.py "$DUO2_HOST:$stage/duofolio/"
     # shellcheck disable=SC2086 # the splitting is the point
     plist=$(printf '%s ' $packages)
@@ -49,7 +50,7 @@ fi
 cd $stage
 sudo rm -rf /usr/local/lib/duo-folio.new
 sudo install -d /usr/local/lib/duo-folio.new/duofolio
-sudo install -m 0755 duo-folio duo-folio-theme /usr/local/lib/duo-folio.new/
+sudo install -m 0755 duo-folio duo-folio-theme duo-folio-journal /usr/local/lib/duo-folio.new/
 sudo install -m 0644 duofolio/*.py /usr/local/lib/duo-folio.new/duofolio/
 sudo rm -rf /usr/local/lib/duo-folio.old
 [ -d /usr/local/lib/duo-folio ] && sudo mv /usr/local/lib/duo-folio /usr/local/lib/duo-folio.old
@@ -57,6 +58,8 @@ sudo mv /usr/local/lib/duo-folio.new /usr/local/lib/duo-folio
 sudo rm -rf /usr/local/lib/duo-folio.old
 sudo ln -sf /usr/local/lib/duo-folio/duo-folio /usr/local/bin/duo-folio
 sudo ln -sf /usr/local/lib/duo-folio/duo-folio-theme /usr/local/bin/duo-folio-theme
+sudo ln -sf /usr/local/lib/duo-folio/duo-folio-journal /usr/local/bin/duo-folio-journal
+sudo install -m 0644 org.duo2os.Journal.desktop /usr/share/applications/org.duo2os.Journal.desktop
 rm -rf $stage
 if [ -e /etc/duo2/folio ]; then
     echo 'installed: /usr/local/lib/duo-folio (enabled: the next shell start is Folio)'
