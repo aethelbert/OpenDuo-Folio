@@ -1,0 +1,118 @@
+#!/bin/bash
+# duo-sim: run OpenDuo's interface (duo-wc and duo-shell) in a window on a
+# Linux desktop: the desktop simulator (scripts/sim/README.md).
+#
+#   scripts/sim/duo-sim [--fresh] [--sim-scale N] [--no-build]
+#
+#   --fresh         start from an empty profile (the simulator's own home)
+#   --sim-scale N   the window's scale, 0.25..1 (default: fitted, 0.5)
+#   --no-build      do not run cargo first
+#
+# Everything runs on a private D-Bus session and in a private runtime
+# directory, with its own profile (DUO_SIM_PROFILE, default
+# ~/.local/share/duo-sim/profile), so nothing it does changes the desktop's
+# own settings or takes its D-Bus names. One simulator at a time.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+fresh='' scale='' build=1
+while [ $# -gt 0 ]; do
+    case $1 in
+    --fresh) fresh=1 ;;
+    --no-build) build= ;;
+    --sim-scale)
+        [ $# -ge 2 ] || { echo "duo-sim: --sim-scale needs a value" >&2; exit 2; }
+        scale=$2
+        shift
+        ;;
+    --sim-scale=*) scale=${1#*=} ;;
+    -h | --help)
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *) echo "duo-sim: unknown argument: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+# What the host needs (Arch / CachyOS package names).
+missing=()
+for cmd in cargo dbus-run-session python3; do
+    command -v "$cmd" >/dev/null || missing+=("$cmd")
+done
+# As the shell loads it (shell/duo-shell/duo-shell).
+python3 -c 'import ctypes; ctypes.CDLL("libgtk4-layer-shell.so.0")' 2>/dev/null || missing+=(gtk4-layer-shell)
+python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null ||
+    missing+=(python-gobject libadwaita)
+python3 -c 'import pywayland' 2>/dev/null || missing+=(python-pywayland)
+if [ ${#missing[@]} -gt 0 ]; then
+    echo "duo-sim: missing on this computer: ${missing[*]}" >&2
+    echo "duo-sim: install with: sudo pacman -S --needed ${missing[*]}" >&2
+    exit 1
+fi
+command -v squeekboard >/dev/null || echo "duo-sim: no squeekboard: no on-screen keyboard (sudo pacman -S squeekboard)" >&2
+
+[ -n "${WAYLAND_DISPLAY:-}" ] || { echo "duo-sim: needs a Wayland desktop (no WAYLAND_DISPLAY)" >&2; exit 1; }
+case $WAYLAND_DISPLAY in
+/*) host_wayland=$WAYLAND_DISPLAY ;;
+*) host_wayland=${XDG_RUNTIME_DIR:?}/$WAYLAND_DISPLAY ;;
+esac
+
+profile=${DUO_SIM_PROFILE:-$HOME/.local/share/duo-sim/profile}
+mkdir -p "$(dirname "$profile")"
+# One at a time: the lock is held while this script runs and goes with it,
+# also when it is killed.
+exec 9>"$(dirname "$profile")/duo-sim.lock"
+if ! flock -n 9; then
+    echo "duo-sim: a simulator is already running (lock $(dirname "$profile")/duo-sim.lock)" >&2
+    exit 1
+fi
+# With the lock held, any other simulator's runtime directory is left over
+# from a launcher that was killed (SIGKILL: no cleanup): end its session's
+# process group and remove it.
+for stale in "${XDG_RUNTIME_DIR:-/tmp}"/duo-sim.*; do
+    [ -d "$stale" ] || continue
+    if [ -s "$stale/session.pid" ]; then
+        kill -TERM -- "-$(cat "$stale/session.pid")" 2>/dev/null || true
+    fi
+    rm -rf -- "$stale"
+    echo "duo-sim: removed a stale run: $stale" >&2
+done
+if [ -n "$fresh" ]; then
+    rm -rf -- "$profile"
+fi
+mkdir -p "$profile"/{home,config,data,state,cache}
+
+if [ -n "$build" ]; then
+    (cd "$repo/compositor/duo-wc" && cargo build --features windowed)
+fi
+wc=$repo/compositor/duo-wc/target/debug/duo-wc
+[ -x "$wc" ] || { echo "duo-sim: no $wc (run without --no-build)" >&2; exit 1; }
+
+run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/duo-sim.XXXXXX")
+cleanup() {
+    # The session's process group (sim-session's keepers, the shell, the
+    # keyboard, the panel): gone with the simulator.
+    if [ -s "$run/session.pid" ]; then
+        kill -TERM -- "-$(cat "$run/session.pid")" 2>/dev/null || true
+    fi
+    rm -rf -- "$run"
+}
+trap cleanup EXIT
+
+host_runtime=${XDG_RUNTIME_DIR:-}
+export HOME=$profile/home XDG_CONFIG_HOME=$profile/config XDG_DATA_HOME=$profile/data \
+    XDG_STATE_HOME=$profile/state XDG_CACHE_HOME=$profile/cache
+export XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=$host_wayland
+export DUO_SIM_REPO=$repo DUO_SIM_HOST_WAYLAND=$host_wayland DUO_SIM_HOST_RUNTIME=$host_runtime
+echo "duo-sim: runtime $run, profile $profile"
+# In the background, so a SIGTERM or SIGINT to this script reaches the
+# simulator (bash would hold the signal until a foreground child ends);
+# duo-wc ends its session on SIGTERM.
+# 9>&-: the lock stays with this script, not with what it starts.
+dbus-run-session -- "$wc" --windowed ${scale:+--sim-scale "$scale"} -- "$here/sim-session" 9>&- &
+child=$!
+# dbus-run-session does not pass the signal on: duo-wc, its child, gets it.
+trap 'pkill -TERM -P "$child" 2>/dev/null; wait "$child"; exit 143' TERM INT
+wait "$child"

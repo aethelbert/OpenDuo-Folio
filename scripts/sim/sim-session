@@ -1,0 +1,68 @@
+#!/bin/sh
+# The desktop simulator's session (scripts/sim/duo-sim starts duo-wc with it):
+# the shell from the repository, the on-screen keyboard when there is one,
+# and the control panel on the host desktop. Modelled on duo-wc's own
+# session (compositor/duo-wc/dist/session), without the phone's paths,
+# services and audio. It never ends while the shell runs: when it exits,
+# duo-wc stops.
+#
+# The shell and the keyboard get duo-wc's trusted Wayland connection
+# through `duoctl exec-trusted`; the control panel keeps the session's
+# trust factory (DUO_WC_TRUST_FD) for its control requests and shows on
+# the host desktop (DUO_SIM_HOST_WAYLAND).
+set -u
+
+repo=${DUO_SIM_REPO:?run scripts/sim/duo-sim}
+run=${XDG_RUNTIME_DIR:?}
+duoctl=$repo/compositor/duo-wc/dist/duoctl
+shell=$repo/shell/duo-shell/duo-shell
+
+# The simulator offers clients no GPU buffers (no linux-dmabuf): GTK draws
+# with its software renderer, which needs none (Vulkan crashed without).
+export GSK_RENDERER=cairo
+
+# duo-wc starts the session as a process group of its own: the launcher
+# ends that group (the keepers and what they started) when duo-wc is gone.
+echo $$ >"$run/session.pid"
+
+# For apps started from a terminal: . "$run/session.env"; gnome-text-editor &
+{
+    echo "export XDG_RUNTIME_DIR=$run"
+    echo "export WAYLAND_DISPLAY=$run/${WAYLAND_DISPLAY##*/}"
+    echo "export DUO_WC_SOCKET=$DUO_WC_SOCKET"
+    echo "export GSK_RENDERER=$GSK_RENDERER"
+    echo "export DBUS_SESSION_BUS_ADDRESS='${DBUS_SESSION_BUS_ADDRESS:-}'"
+    for v in HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
+        eval "echo \"export $v=\$$v\""
+    done
+} >"$run/session.env"
+
+# keep NAME COMMAND...: run it, and again when it exits (backing off).
+keep() {
+    name=$1
+    shift
+    (
+        delay=1
+        while :; do
+            started=$(date +%s)
+            "$@" &
+            echo $! >"$run/$name.pid"
+            wait $!
+            code=$?
+            [ $(($(date +%s) - started)) -ge 60 ] && delay=1
+            echo "sim-session: $name exited ($code); again in ${delay} s" >&2
+            sleep "$delay"
+            [ "$delay" -lt 60 ] && delay=$((delay * 2))
+        done
+    ) &
+}
+
+keep duo-shell python3 "$duoctl" exec-trusted --wayland --keep-trust -- "$shell"
+if command -v squeekboard >/dev/null; then
+    keep osk python3 "$duoctl" exec-trusted --wayland -- env GTK_THEME=Adwaita:dark squeekboard
+fi
+WAYLAND_DISPLAY=${DUO_SIM_HOST_WAYLAND:?} XDG_RUNTIME_DIR=${DUO_SIM_HOST_RUNTIME:-$run} \
+    "$repo/scripts/sim/duo-sim-panel" >"$run/panel.log" 2>&1 &
+
+# The session lives as long as the compositor: wait for the shell's keeper.
+wait
