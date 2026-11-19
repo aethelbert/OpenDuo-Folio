@@ -957,10 +957,16 @@ impl DuoWc {
     /// A carried window goes back to where it was (a swipe that held still:
     /// the overview opens instead).
     pub fn carry_put_back(&mut self, reason: &str) {
-        if let Some(drag) = self.carry.drag.as_mut() {
-            drag.target = None;
-        }
-        self.drag_drop(reason);
+        // Not through drag_drop: dropping activates the window, and an activated window closes
+        // the overview this hold is opening. The picture just flies back to the window's place.
+        let Some(drag) = self.carry.drag.take() else {
+            return;
+        };
+        info!(id = window_data(&drag.window).id, reason, "carried window put back");
+        self.carry.gfx.forget("drag/");
+        self.fly_on(&drag.window, drag.ghost);
+        self.events_dirty = true;
+        self.queue_redraw_all();
     }
 
     /// Home on a panel: its windows are set aside (shrinking towards the
