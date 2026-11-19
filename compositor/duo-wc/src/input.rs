@@ -504,7 +504,10 @@ pub(crate) fn touch_down(
     // Inside an open drawer whose content is at its closing end: held until it
     // is clear whether it pushes the drawer closed (crate::drawer::inside).
     let now = std::time::Instant::now();
-    let inside = crate::drawer::with(|d| d.interactive_on(&output, now).filter(|ns| d.closable(&output, ns)));
+    // Never while locked: the lock screen takes every touch (an open drawer is not drawn then).
+    let inside = (!state.lock.locked)
+        .then(|| crate::drawer::with(|d| d.interactive_on(&output, now).filter(|ns| d.closable(&output, ns))))
+        .flatten();
     if let (Some(ns), Some(area)) = (inside, output_area(state, &output)) {
         let partners = drawer_partners(state, &output, ns, true);
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
