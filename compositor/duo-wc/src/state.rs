@@ -807,6 +807,10 @@ impl DuoWc {
     /// flipped onto it; power::shows_picture). Touches reach clients only
     /// here: a lit panel that is still black takes none.
     pub fn panel_shows(&self, output: &str) -> bool {
+        #[cfg(feature = "windowed")]
+        if let Some(sim) = &self.sim {
+            return self.is_lit(output) && sim.is_lit(output);
+        }
         self.is_lit(output) && self.tty.surfaces().iter().any(|s| s.name == output && s.shows_picture())
     }
 
@@ -908,6 +912,11 @@ impl DuoWc {
     /// clients); the idle timer runs while anything is lit; the active output
     /// moves to a lit panel when it goes dark.
     pub fn apply_power(&mut self) {
+        #[cfg(feature = "windowed")]
+        if self.sim.is_some() {
+            self.sim_apply_power();
+            return;
+        }
         let was_lit = self.tty.surfaces().iter().any(|s| s.want_on);
         let wanted: Vec<_> = self
             .tty
@@ -1348,14 +1357,14 @@ impl DuoWc {
         }
     }
 
-    fn disarm_idle_timer(&mut self) {
+    pub(crate) fn disarm_idle_timer(&mut self) {
         if let Some(token) = self.idle_timer.take() {
             self.loop_handle.remove(token);
         }
     }
 
     /// Touch points on panels that went dark end for the clients.
-    fn cancel_touches_on(&mut self, outputs: &[String]) {
+    pub(crate) fn cancel_touches_on(&mut self, outputs: &[String]) {
         let affected = self.touch_slots.values().any(|slot| slot.delivered && outputs.contains(&slot.output));
         if !affected {
             return;
@@ -2891,6 +2900,11 @@ impl DuoWc {
 
     /// Ask for a frame on every output.
     pub fn queue_redraw_all(&mut self) {
+        #[cfg(feature = "windowed")]
+        if let Some(sim) = &self.sim {
+            sim.request_redraw();
+            return;
+        }
         let crtcs = self.tty.crtcs();
         for crtc in crtcs {
             self.queue_redraw(crtc);

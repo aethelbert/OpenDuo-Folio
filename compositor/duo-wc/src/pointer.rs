@@ -768,6 +768,11 @@ impl DuoWc {
 
     /// Ask for a frame on the output with this name / object.
     pub fn queue_redraw_output(&mut self, output: &Output) {
+        #[cfg(feature = "windowed")]
+        if let Some(sim) = &self.sim {
+            sim.request_redraw();
+            return;
+        }
         let crtc = self.tty.surfaces().iter().find(|s| s.output == *output).map(|s| s.crtc);
         if let Some(crtc) = crtc {
             self.queue_redraw(crtc);

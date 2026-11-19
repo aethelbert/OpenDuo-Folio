@@ -429,6 +429,8 @@ pub(crate) fn touch_down(
             if let Some(crtc) = state.tty.surfaces().iter().find(|s| s.name == output).map(|s| s.crtc) {
                 state.queue_redraw(crtc);
             }
+            #[cfg(feature = "windowed")]
+            state.queue_redraw_all();
         } else {
             debug!(output, slot = slot_id, wake, "touch on a dark panel, not delivered");
         }

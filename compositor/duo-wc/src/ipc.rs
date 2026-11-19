@@ -1046,6 +1046,10 @@ pub fn factory(
 fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
     match request {
         Request::GetOutputs => {
+            #[cfg(feature = "windowed")]
+            if state.sim.is_some() {
+                return Ok(crate::sim::outputs_report(state));
+            }
             let outputs: Vec<serde_json::Value> = state
                 .tty
                 .surfaces()
@@ -1725,6 +1729,10 @@ fn tile_side(state: &DuoWc, window: &smithay::desktop::Window) -> Option<&'stati
 
 /// Which panels are lit, after a power or pose change.
 fn power_report(state: &DuoWc) -> serde_json::Value {
+    #[cfg(feature = "windowed")]
+    if state.sim.is_some() {
+        return crate::sim::power_report(state);
+    }
     let outputs: serde_json::Map<String, serde_json::Value> = state
         .tty
         .surfaces()

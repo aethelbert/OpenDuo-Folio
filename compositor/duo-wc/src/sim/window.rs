@@ -3,15 +3,14 @@
 
 use anyhow::{anyhow, Context as _, Result};
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::renderer::{Color32F, Frame as _, Renderer as _};
 use smithay::backend::winit::{self, WinitEvent};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::Window as WinitWindowAttributes;
-use smithay::utils::{Rectangle, Transform};
+use smithay::utils::Transform;
 use std::sync::atomic::Ordering;
-use tracing::{info, warn};
+use tracing::info;
 
 use super::layout::{WindowLayout, PANEL};
 use super::Sim;
@@ -95,35 +94,7 @@ fn on_event(state: &mut DuoWc, event: WinitEvent) {
             info!("simulator window closed");
             state.running.store(false, Ordering::SeqCst);
         }
-        WinitEvent::Redraw => redraw(state),
+        WinitEvent::Redraw => super::draw::frame(state),
         WinitEvent::Focus(_) | WinitEvent::Input(_) => {}
-    }
-}
-
-/// Draw the window: for now the bezel colour and the two panels' areas.
-fn redraw(state: &mut DuoWc) {
-    let Some(sim) = state.sim.as_mut() else {
-        return;
-    };
-    let size = sim.backend.window_size();
-    let layout = sim.layout;
-    let result = (|| -> Result<()> {
-        let (renderer, mut framebuffer) = sim.backend.bind().map_err(|e| anyhow!("bind: {e:?}"))?;
-        let mut frame =
-            renderer.render(&mut framebuffer, size, Transform::Normal).map_err(|e| anyhow!("{e}"))?;
-        let bg = crate::backend::BACKGROUND;
-        frame.clear(Color32F::new(bg[0], bg[1], bg[2], bg[3]), &[Rectangle::from_size(size)])?;
-        for panel in 0..2 {
-            let (x, y, w, h) = layout.panel_rect(panel);
-            let rect = Rectangle::new((x as i32, y as i32).into(), (w as i32, h as i32).into());
-            frame.clear(Color32F::new(0.0, 0.0, 0.0, 1.0), &[rect])?;
-        }
-        let _ = frame.finish().map_err(|e| anyhow!("{e}"))?;
-        drop(framebuffer);
-        sim.backend.submit(None).map_err(|e| anyhow!("submit: {e:?}"))?;
-        Ok(())
-    })();
-    if let Err(err) = result {
-        warn!(?err, "simulator frame failed");
     }
 }
