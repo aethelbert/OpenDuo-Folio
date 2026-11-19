@@ -173,8 +173,17 @@ pub fn elements(
             let Some(geometry) = layers.layer_geometry(layer) else {
                 continue;
             };
+            // A drawer (crate::drawer) is drawn where the finger has pulled
+            // it, or not at all while closed; every other layer as it is.
+            let Some(dy) =
+                crate::drawer::draw_offset(&output.name(), layer.namespace(), geometry.size.h as f64)
+            else {
+                continue;
+            };
             // Layer geometry is already relative to its output.
-            let location: Point<i32, Physical> = geometry.loc.to_physical_precise_round(scale);
+            let location: Point<i32, Physical> = (geometry.loc.to_f64()
+                + Point::<f64, Logical>::from((0.0, dy)))
+            .to_physical_precise_round(scale);
             elements.extend(AsRenderElements::<GlesRenderer>::render_elements::<Element>(
                 layer, renderer, location, scale, 1.0,
             ));

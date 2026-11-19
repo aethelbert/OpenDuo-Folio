@@ -339,6 +339,8 @@ pub struct SwipeTouch {
     pub timer: Option<RegistrationToken>,
     /// The furthest it came inwards (a back that comes back cancels).
     pub furthest: f64,
+    /// The drawer this swipe pulls (crate::drawer), if the shell has one there.
+    pub drawer: Option<&'static str>,
 }
 
 /// The data of a window, which every mapped window has.
@@ -2834,6 +2836,10 @@ impl DuoWc {
                     }
                     if self.osk_hidden() && OSK_NAMESPACES.contains(&layer.namespace()) {
                         // Put away by a tap beside the field: not touched.
+                        continue;
+                    }
+                    if !crate::drawer::takes_touch(&output.name(), layer.namespace()) {
+                        // A drawer takes touches only open and settled (crate::drawer).
                         continue;
                     }
                     if *wanted == Layer::Overlay

@@ -56,6 +56,12 @@ impl Spring {
         Spring { from, velocity: 0.0, to, start: now, params }
     }
 
+    /// A spring going from `from` to `to`, already moving at `velocity` (per
+    /// second): a finger's fling carries on into the settle.
+    pub fn moving(from: f64, velocity: f64, to: f64, now: Instant, params: Params) -> Self {
+        Spring { from, velocity, to, start: now, params }
+    }
+
     /// Value and speed `t` seconds after the start.
     fn eval(&self, t: f64) -> (f64, f64) {
         let Params { omega, zeta } = self.params;

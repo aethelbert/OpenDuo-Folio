@@ -684,7 +684,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     // The overview's cards are flying to their places: the next vblank
     // draws again.
     state.carry_tick();
-    let mut animating = state.overview_animating() || state.carry_animating();
+    let mut animating =
+        state.overview_animating() || state.carry_animating() || crate::drawer::animating_now();
     let carry = state
         .tty
         .surfaces()

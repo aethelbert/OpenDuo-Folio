@@ -14,6 +14,7 @@ pub mod cli;
 pub mod config;
 pub mod desk;
 pub mod dialog;
+pub mod drawer;
 pub mod events;
 pub mod extout;
 pub mod front;
