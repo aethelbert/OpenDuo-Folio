@@ -106,6 +106,19 @@ impl Arms {
     pub const ALL: Arms = Arms { bottom: true, top: true, left: true, right: true };
 }
 
+/// Over stacked panels the top or bottom edge that faces the hinge starts
+/// nothing: the shade comes from the top of the device and the app menu (and
+/// the carry, and the overview) from its bottom, never from the middle
+/// (`facing`: which side of this panel faces the hinge; crate::snap::Hinge).
+pub fn hinge_disarmed(arms: Arms, facing: Option<crate::split::Side>) -> Arms {
+    use crate::split::Side;
+    match facing {
+        Some(Side::Bottom) => Arms { bottom: false, ..arms },
+        Some(Side::Top) => Arms { top: false, ..arms },
+        _ => arms,
+    }
+}
+
 /// How far inwards a held touch must travel to be a swipe from `edge`
 /// (logical px): the side edges decide sooner, so the back arrow shows up
 /// under the finger.
@@ -344,6 +357,21 @@ mod tests {
     const PANEL: Area = Area { x: 564.0, y: 0.0, w: 538.0, h: 757.0 };
 
     const BOTTOM: Arms = Arms { bottom: true, top: false, left: false, right: false };
+
+    #[test]
+    fn over_stacked_panels_the_edges_at_the_hinge_start_nothing() {
+        use crate::split::Side;
+        let all = Arms::ALL;
+        // the upper panel: its bottom edge is the hinge
+        let upper = hinge_disarmed(all, Some(Side::Bottom));
+        assert!(!upper.bottom && upper.top && upper.left && upper.right);
+        // the lower panel: its top edge is the hinge
+        let lower = hinge_disarmed(all, Some(Side::Top));
+        assert!(lower.bottom && !lower.top && lower.left && lower.right);
+        // side by side, or one panel: the top and bottom edges as before
+        assert_eq!(hinge_disarmed(all, Some(Side::Left)), all);
+        assert_eq!(hinge_disarmed(all, None), all);
+    }
 
     #[test]
     fn only_the_bottom_strip_is_an_edge_when_only_it_is_armed() {

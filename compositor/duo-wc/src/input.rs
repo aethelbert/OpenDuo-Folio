@@ -758,11 +758,10 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                             } else {
                                 d.begin(output, ns, now);
                             }
-                            if let Some(drawer) = d.get_mut(output, ns) {
-                                drawer.drag(shown, now);
-                            }
                         }
                     });
+                    chain_drawers(state, &panels, ns);
+                    drag_drawers(&panels, ns, shown);
                     if !drawer_closing {
                         for output in &panels {
                             crate::ipc::broadcast(state, &crate::drawer::event(output, ns, "opening"));
@@ -1103,37 +1102,68 @@ const BACK_CLOSES: &[&str] = &["duo-quick", "duo-launcher", "duo-confirm", "duo-
 /// the shade comes down over every lit panel that has one (closing: the
 /// ones where it shows).
 fn drawer_partners(state: &DuoWc, output: &str, namespace: &'static str, closing: bool) -> Vec<String> {
-    if namespace != crate::drawer::SHADE {
-        return Vec::new();
-    }
     let now = std::time::Instant::now();
     let names: Vec<String> = state.outputs.iter().map(|o| o.name()).collect();
-    names
+    let others: Vec<String> = names
         .into_iter()
         .filter(|o| o != output && state.is_lit(o) && state.layer_shown(o, &[namespace]))
         .filter(|o| !closing || crate::drawer::with(|d| d.get(o, namespace).is_some_and(|x| x.visible(now))))
-        .collect()
+        .collect();
+    if namespace == crate::drawer::SHADE {
+        return others;
+    }
+    // The app menu: over stacked panels it covers both, one after the other
+    // (crate::drawer::chain); side by side it stays on its own panel.
+    let mut panels = vec![output.to_owned()];
+    panels.extend(others);
+    if drawer_order(state, &panels, namespace).is_empty() {
+        return Vec::new();
+    }
+    panels.split_off(1)
 }
 
-/// The finger is at `shown` for these panels' drawer.
-fn drag_drawers(panels: &[String], namespace: &'static str, shown: f64) {
-    let now = std::time::Instant::now();
+/// These panels' drawer of `namespace` in the order it covers them (stacked
+/// panels: crate::drawer::chain), empty when they move together.
+fn drawer_order(state: &DuoWc, panels: &[String], namespace: &str) -> Vec<String> {
+    let at: Vec<(String, (f64, f64))> =
+        panels.iter().filter_map(|p| output_area(state, p).map(|a| (p.clone(), (a.x, a.y)))).collect();
+    crate::drawer::chain(namespace, &at)
+}
+
+/// These panels' drawer moves as a chain (stacked) or each by itself.
+fn chain_drawers(state: &DuoWc, panels: &[String], namespace: &'static str) {
+    let order = drawer_order(state, panels, namespace);
     crate::drawer::with(|d| {
-        for output in panels {
-            if let Some(drawer) = d.get_mut(output, namespace) {
-                drawer.drag(shown, now);
+        if order.is_empty() {
+            for p in panels {
+                d.set_chain(namespace, std::slice::from_ref(p));
             }
+        } else {
+            d.set_chain(namespace, &order);
         }
     });
 }
 
-/// Let go of these panels' drawer: each settles open or closed on its spring
-/// (the same finger: the same decision), and the shell hears it.
+/// The finger on `panels[0]` has its drawer at `shown`: these panels' drawer
+/// follows (a chain: each its own stretch of it).
+fn drag_drawers(panels: &[String], namespace: &'static str, shown: f64) {
+    let now = std::time::Instant::now();
+    if let Some(touched) = panels.first() {
+        crate::drawer::with(|d| d.drag_chain(panels, touched, namespace, shown, now));
+    }
+}
+
+/// Let go of these panels' drawer (the finger on `panels[0]`): the panel
+/// under the finger decides, they all settle that way on their springs, and
+/// the shell hears it.
 fn release_drawers(state: &mut DuoWc, panels: &[String], namespace: &'static str) {
     let now = std::time::Instant::now();
+    let Some(touched) = panels.first() else {
+        return;
+    };
+    let open = crate::drawer::with(|d| d.release_chain(panels, touched, namespace, now));
+    let word = if open { "open" } else { "closed" };
     for output in panels {
-        let open = crate::drawer::with(|d| d.get_mut(output, namespace).map(|drawer| drawer.release(now)));
-        let word = if open == Some(true) { "open" } else { "closed" };
         info!(output, drawer = namespace, state = word, "drawer let go");
         crate::ipc::broadcast(state, &crate::drawer::event(output, namespace, word));
     }
@@ -1228,6 +1258,15 @@ fn go_back(state: &mut DuoWc, output: &str) -> &'static str {
 fn edge_arms(state: &DuoWc, output: &str) -> crate::gesture::Arms {
     use crate::config::BackSwipe;
     let mut arms = crate::gesture::Arms { bottom: true, top: true, left: false, right: false };
+    {
+        let panels = state.snap_panels(u64::MAX);
+        let rects: Vec<crate::overview::Rect> = panels.iter().map(|p| p.rect).collect();
+        if let (Some(h @ crate::snap::Hinge::Horizontal { .. }), Some(i)) =
+            (crate::snap::hinge(&rects), panels.iter().position(|p| p.name == output))
+        {
+            arms = crate::gesture::hinge_disarmed(arms, h.facing_side(i));
+        }
+    }
     match state.back_swipe {
         BackSwipe::Off => {}
         BackSwipe::Both => {

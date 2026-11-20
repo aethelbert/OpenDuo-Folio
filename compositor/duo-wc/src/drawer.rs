@@ -125,12 +125,18 @@ impl Drawer {
 
     /// The finger lifts: settles open or closed; whether it opens.
     pub fn release(&mut self, now: Instant) -> bool {
+        let open = settles_open(self.shown(now), self.velocity);
+        self.settle(open, now);
+        open
+    }
+
+    /// Let go, decided already (a chain decides once for all its panels):
+    /// carries on at the finger's speed to open or closed.
+    pub fn settle(&mut self, open: bool, now: Instant) {
         let shown = self.shown(now);
-        let open = settles_open(shown, self.velocity);
         self.dragging = false;
         let to = if open { UNITS } else { 0.0 };
         self.spring = Spring::moving(shown * UNITS, self.velocity * UNITS, to, now, SETTLE);
-        open
     }
 
     /// Opened or closed by the shell, from wherever it is.
@@ -167,6 +173,36 @@ impl Drawer {
 
 /// How far a touch inside an open drawer moves before it is decided.
 pub const INSIDE_DECIDE: f64 = 14.0;
+
+/// The panels a drawer covers one after the other, in that order: over
+/// stacked panels (the phone held with the hinge across) the shade comes down
+/// over the top panel and only then over the bottom one, the app menu comes up
+/// over the bottom panel and then the top one. Empty when there is no chain
+/// (one panel, or side by side: each panel's drawer moves by itself).
+/// `panels`: (name, (x, y)) of the panels that show the drawer.
+pub fn chain(namespace: &str, panels: &[(String, (f64, f64))]) -> Vec<String> {
+    if panels.len() < 2 {
+        return Vec::new();
+    }
+    let mut sorted = panels.to_vec();
+    sorted.sort_by(|a, b| a.1 .1.total_cmp(&b.1 .1));
+    let (first, last) = (sorted[0].1, sorted[sorted.len() - 1].1);
+    if (last.1 - first.1).abs() <= (last.0 - first.0).abs() {
+        return Vec::new();
+    }
+    if namespace == APPS {
+        sorted.reverse();
+    }
+    sorted.into_iter().map(|(name, _)| name).collect()
+}
+
+/// Where one panel's part of a chain is: `index` of `of` panels. The chain
+/// moves as one (every member the same spring, 0 closed .. 1 open), and panel
+/// `index` shows the stretch from index/of to (index + 1)/of of it.
+fn staged(raw: f64, (index, of): (usize, usize)) -> f64 {
+    let top = if index + 1 == of { 1.05 } else { 1.0 };
+    (raw * of as f64 - index as f64).clamp(0.0, top)
+}
 
 /// What a touch that went down inside an open drawer is, so far.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -212,6 +248,8 @@ pub struct Drawers {
     closable: HashMap<(String, &'static str), bool>,
     /// Touches that went down inside an open drawer, by touch slot.
     pub inside: HashMap<u32, InsideTouch>,
+    /// Panels in a chain ([`chain`]): (index, of). Not here: a chain of one.
+    stages: HashMap<(String, &'static str), (usize, usize)>,
 }
 
 /// A touch inside an open drawer, held until it is decided ([`inside`]).
@@ -282,6 +320,82 @@ impl Drawers {
     pub fn forget(&mut self, output: &str) {
         self.map.retain(|(o, _), _| o != output);
         self.closable.retain(|(o, _), _| o != output);
+        self.stages.retain(|(o, _), _| o != output);
+    }
+
+    /// These panels' drawer of `namespace` moves as one chain, in this order
+    /// (one panel: by itself, as a drawer always did).
+    pub fn set_chain(&mut self, namespace: &'static str, order: &[String]) {
+        self.stages.retain(|(o, n), _| *n != namespace || !order.contains(o));
+        if order.len() > 1 {
+            for (index, output) in order.iter().enumerate() {
+                self.stages.insert((output.clone(), namespace), (index, order.len()));
+            }
+        }
+    }
+
+    fn stage(&self, output: &str, namespace: &str) -> (usize, usize) {
+        self.stages
+            .iter()
+            .find(|((o, n), _)| o == output && *n == namespace)
+            .map(|(_, s)| *s)
+            .unwrap_or((0, 1))
+    }
+
+    /// How much of `output` the drawer covers (0 .. 1), its part of a chain.
+    pub fn shown(&self, output: &str, namespace: &str, now: Instant) -> f64 {
+        self.get(output, namespace)
+            .map(|d| staged(d.shown(now), self.stage(output, namespace)))
+            .unwrap_or(0.0)
+    }
+
+    /// How the drawer is drawn on `output`: translated by this much, or not
+    /// at all (closed, or a later panel of a chain the drawer has not reached).
+    pub fn offset(&self, output: &str, namespace: &str, panel_h: f64, now: Instant) -> Option<f64> {
+        let drawer = self.get(output, namespace).filter(|d| d.visible(now))?;
+        let stage = self.stage(output, namespace);
+        let shown = staged(drawer.shown(now), stage);
+        if stage.0 > 0 && shown <= 0.0 {
+            return None;
+        }
+        Some(translation(namespace, shown, panel_h))
+    }
+
+    /// A finger on `touched` has its drawer at `finger` (0 .. 1 of that
+    /// panel): the whole chain `order` follows.
+    pub fn drag_chain(
+        &mut self,
+        order: &[String],
+        touched: &str,
+        namespace: &str,
+        finger: f64,
+        now: Instant,
+    ) {
+        let (index, of) = self.stage(touched, namespace);
+        let raw = (index as f64 + finger.clamp(0.0, 1.0)) / of as f64;
+        for output in order {
+            if let Some(drawer) = self.get_mut(output, namespace) {
+                drawer.drag(raw, now);
+            }
+        }
+    }
+
+    /// The finger lifts from `touched`: the panel under it decides (its own
+    /// share and speed, [`settles_open`]) and the chain settles that way
+    /// together. Whether it opens.
+    pub fn release_chain(&mut self, order: &[String], touched: &str, namespace: &str, now: Instant) -> bool {
+        let (index, of) = self.stage(touched, namespace);
+        let Some(drawer) = self.get(touched, namespace) else {
+            return false;
+        };
+        let finger = staged(drawer.shown(now), (index, of)).min(1.0);
+        let open = settles_open(finger, drawer.velocity * of as f64);
+        for output in order {
+            if let Some(drawer) = self.get_mut(output, namespace) {
+                drawer.settle(open, now);
+            }
+        }
+        open
     }
 }
 
@@ -308,10 +422,7 @@ pub fn draw_offset(output: &str, namespace: &str, panel_h: f64) -> Option<f64> {
         return Some(0.0);
     }
     let now = Instant::now();
-    with(|d| match d.get(output, namespace) {
-        Some(drawer) if drawer.visible(now) => Some(translation(namespace, drawer.shown(now), panel_h)),
-        _ => None,
-    })
+    with(|d| d.offset(output, namespace, panel_h, now))
 }
 
 /// Whether a layer surface of `namespace` on `output` takes touches (a
@@ -470,6 +581,89 @@ mod tests {
         assert_eq!(inside(APPS, (100.0, 300.0), (130.0, 316.0)), Inside::Release); // sideways
         assert_eq!(inside(SHADE, (100.0, 300.0), (100.0, 270.0)), Inside::Close(30.0));
         assert_eq!(inside(SHADE, (100.0, 300.0), (100.0, 330.0)), Inside::Release);
+    }
+
+    #[test]
+    fn stacked_panels_chain_the_shade_from_the_top_and_the_apps_from_the_bottom() {
+        let stacked = [("DSI-1".to_owned(), (0.0, 538.0)), ("DSI-2".to_owned(), (0.0, 0.0))];
+        assert_eq!(chain(SHADE, &stacked), vec!["DSI-2".to_owned(), "DSI-1".to_owned()]);
+        assert_eq!(chain(APPS, &stacked), vec!["DSI-1".to_owned(), "DSI-2".to_owned()]);
+        // side by side: no chain, each panel's drawer moves by itself (as before)
+        let book = [("DSI-1".to_owned(), (0.0, 0.0)), ("DSI-2".to_owned(), (564.0, 0.0))];
+        assert!(chain(SHADE, &book).is_empty());
+        assert!(chain(SHADE, &stacked[..1]).is_empty());
+    }
+
+    fn chained_shade(t0: Instant) -> Drawers {
+        let mut all = Drawers::default();
+        let order = ["TOP".to_owned(), "BOTTOM".to_owned()];
+        for o in &order {
+            all.begin(o, SHADE, t0);
+        }
+        all.set_chain(SHADE, &order);
+        all
+    }
+
+    #[test]
+    fn a_chained_shade_fills_the_first_panel_then_the_second() {
+        let t0 = Instant::now();
+        let mut all = chained_shade(t0);
+        let order = ["TOP".to_owned(), "BOTTOM".to_owned()];
+        let t1 = t0 + Duration::from_millis(100);
+        all.drag_chain(&order, "TOP", SHADE, 0.5, t1);
+        assert!((all.shown("TOP", SHADE, t1) - 0.5).abs() < 1e-9);
+        assert_eq!(all.shown("BOTTOM", SHADE, t1), 0.0);
+        assert_eq!(all.offset("BOTTOM", SHADE, 800.0, t1), None); // nothing of it shows yet
+        let t2 = t0 + Duration::from_millis(400);
+        all.drag_chain(&order, "TOP", SHADE, 1.0, t2);
+        assert!((all.shown("TOP", SHADE, t2) - 1.0).abs() < 1e-9);
+        assert_eq!(all.shown("BOTTOM", SHADE, t2), 0.0);
+        assert!(all.release_chain(&order, "TOP", SHADE, t2));
+        // on its way: the top panel is covered before the bottom one moves on
+        let mut saw_second_moving = false;
+        for ms in (10..1500).step_by(10) {
+            let t = t2 + Duration::from_millis(ms);
+            let (top, bottom) = (all.shown("TOP", SHADE, t), all.shown("BOTTOM", SHADE, t));
+            if bottom > 0.0 && bottom < 0.99 {
+                saw_second_moving = true;
+                assert!(top >= 0.999, "the bottom panel moved while the top one was at {top}");
+            }
+        }
+        assert!(saw_second_moving);
+        let later = t2 + Duration::from_secs(3);
+        assert!(all.get("TOP", SHADE).unwrap().interactive(later));
+        assert!(all.get("BOTTOM", SHADE).unwrap().interactive(later));
+        assert!((all.shown("BOTTOM", SHADE, later) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_touched_panel_decides_a_chained_release() {
+        let t0 = Instant::now();
+        let mut all = chained_shade(t0);
+        let order = ["TOP".to_owned(), "BOTTOM".to_owned()];
+        all.drag_chain(&order, "TOP", SHADE, 0.3, t0 + Duration::from_millis(400));
+        all.drag_chain(&order, "TOP", SHADE, 0.45, t0 + Duration::from_millis(900));
+        // 0.45 of the top panel is past the share, though only 0.225 of the chain
+        assert!(all.release_chain(&order, "TOP", SHADE, t0 + Duration::from_millis(900)));
+    }
+
+    #[test]
+    fn a_chained_shade_closes_from_the_last_panel_first() {
+        let t0 = Instant::now();
+        let mut all = chained_shade(t0);
+        let order = ["TOP".to_owned(), "BOTTOM".to_owned()];
+        all.drag_chain(&order, "TOP", SHADE, 1.0, t0 + Duration::from_millis(100));
+        all.release_chain(&order, "TOP", SHADE, t0 + Duration::from_millis(100));
+        let open = t0 + Duration::from_secs(3);
+        for o in &order {
+            all.get_mut(o, SHADE).unwrap().grab(open);
+        }
+        let t1 = open + Duration::from_millis(50);
+        all.drag_chain(&order, "BOTTOM", SHADE, 0.4, t1);
+        assert!((all.shown("BOTTOM", SHADE, t1) - 0.4).abs() < 1e-9);
+        assert!((all.shown("TOP", SHADE, t1) - 1.0).abs() < 1e-9);
+        assert!(!all.release_chain(&order, "BOTTOM", SHADE, open + Duration::from_millis(900)));
+        assert!(!all.get("TOP", SHADE).unwrap().visible(open + Duration::from_secs(5)));
     }
 
     #[test]
