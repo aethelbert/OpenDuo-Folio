@@ -524,6 +524,8 @@ pub struct DuoWc {
     /// zphoc_device_state_v1, the hardware keyboards (phosh-osk-stub;
     /// guarded): [`crate::devicestate`].
     pub device_state: crate::devicestate::DeviceState,
+    /// The shell draws the on-screen keyboard (Folio, crate::fkeys).
+    pub keyboard_claim: crate::fkeys::Claim,
     /// Edge swipes are recognised (the config's `edge_swipe`).
     pub edge_swipe: bool,
     /// Touches held at an edge, by seat slot.
@@ -3285,6 +3287,43 @@ impl DuoWc {
         true
     }
 
+    /// The shell claims (or gives up) the on-screen keyboard for `ttl`
+    /// (crate::fkeys::Claim): the stock one is hidden and kept folded; a
+    /// claim not renewed in time gives it back by itself.
+    pub fn set_keyboard_claim(&mut self, own: bool, ttl: std::time::Duration) {
+        let now = std::time::Instant::now();
+        self.keyboard_claim.set(own, ttl, now);
+        self.device_state.set_shell_keyboard(own);
+        if own {
+            let timer = smithay::reexports::calloop::timer::Timer::from_duration(ttl);
+            let inserted = self.loop_handle.insert_source(timer, |_, _, state: &mut DuoWc| {
+                if !state.keyboard_claim.held(std::time::Instant::now()) {
+                    info!("the shell's keyboard claim lapsed: the stock keyboard again");
+                    state.device_state.set_shell_keyboard(false);
+                    state.events_dirty = true;
+                    state.queue_redraw_all();
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+            if let Err(err) = inserted {
+                warn!(?err, "keyboard claim timer");
+            }
+        }
+        self.events_dirty = true;
+        self.queue_redraw_all();
+    }
+
+    /// The panel of the window whose text field wants a keyboard now
+    /// ([`Snapshot::text_input`]).
+    pub fn text_input_output(&self) -> Option<String> {
+        if self.lock.locked || self.osk_put_away() {
+            return None;
+        }
+        let client = self.keyboard_focus_client()?;
+        self.textspy.enabled_of(&client)?;
+        self.keyboard_output().map(|o| o.name())
+    }
+
     /// What the event stream's subscribers see.
     pub fn snapshot(&self) -> Snapshot {
         let lit: Vec<String> =
@@ -3318,6 +3357,7 @@ impl DuoWc {
             active_output: self.active_output().map(|o| o.name()),
             keyboard_output: self.keyboard_output().map(|o| o.name()),
             osk_away: self.osk_put_away(),
+            text_input: self.text_input_output(),
             osk_output: if self.taskview.open { None } else { self.osk_output().map(|o| o.name()) },
             overview: self.taskview.open,
             overview_cards: self.overview_labels(),

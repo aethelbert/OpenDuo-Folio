@@ -98,6 +98,9 @@ pub struct DeviceState {
     /// Laptop mode's keyboard panel is up (a keyboard to type on, as a
     /// plugged one: crate::laptopmode).
     laptop: bool,
+    /// The shell draws the on-screen keyboard (crate::fkeys): the stock
+    /// one must not unfold by itself either.
+    shell: bool,
 }
 
 impl DeviceState {
@@ -108,7 +111,17 @@ impl DeviceState {
 
     /// Whether a hardware keyboard is attached.
     pub fn hw_keyboard(&self) -> bool {
-        !self.keyboards.is_empty() || self.laptop
+        !self.keyboards.is_empty() || self.laptop || self.shell
+    }
+
+    /// The shell's own keyboard came or went (crate::fkeys::Claim).
+    pub fn set_shell_keyboard(&mut self, on: bool) {
+        let before = self.hw_keyboard();
+        self.shell = on;
+        if before != self.hw_keyboard() {
+            info!(on, "the shell's keyboard: the stock on-screen keyboard keeps folded");
+            self.announce();
+        }
     }
 
     /// Laptop mode's keyboard panel came or went: it counts as a hardware

@@ -157,6 +157,11 @@ pub struct Snapshot {
     pub keyboard_output: Option<String>,
     /// The panel the on-screen keyboard is shown on, while it is.
     pub osk_output: Option<String>,
+    /// The panel of the window whose text field wants a keyboard now (the
+    /// keyboard focus's client has an enabled text input; not while it is
+    /// put away by a tap beside it, nor locked): Folio's keyboard
+    /// (crate::fkeys).
+    pub text_input: Option<String>,
     /// The on-screen keyboard is up for the app but put away by a tap beside
     /// its text field (crate::oskleave): the bar's button brings it back.
     pub osk_away: bool,
@@ -232,6 +237,9 @@ pub fn changes(old: &Snapshot, new: &Snapshot) -> Vec<&'static str> {
     if old.osk_output != new.osk_output {
         changed.push("osk");
     }
+    if old.text_input != new.text_input {
+        changed.push("text_input");
+    }
     if old.overview != new.overview || old.overview_cards != new.overview_cards {
         changed.push("overview");
     }
@@ -297,6 +305,7 @@ mod tests {
             active_output: Some("DSI-1".into()),
             keyboard_output: Some("DSI-1".into()),
             osk_output: None,
+            text_input: None,
             osk_away: false,
             overview: false,
             overview_cards: Vec::new(),
@@ -436,6 +445,13 @@ mod tests {
         new.blanked = true;
         new.lit.clear();
         assert_eq!(changes(&base(), &new), vec!["power"]);
+    }
+
+    #[test]
+    fn a_text_field_wanting_the_keyboard_is_told() {
+        let mut new = base();
+        new.text_input = Some("DSI-2".into());
+        assert_eq!(changes(&base(), &new), vec!["text_input"]);
     }
 
     #[test]

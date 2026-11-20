@@ -99,6 +99,25 @@ pub enum SimPress {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "request", rename_all = "snake_case")]
 pub enum Request {
+    /// Type one key into the seat as a hardware keyboard's (Folio's
+    /// on-screen keyboard, crate::fkeys): `code` an evdev code the keyboard
+    /// may type ([`crate::fkeys::typable`]), pressed or released.
+    TypeKey {
+        /// The evdev key code.
+        code: u32,
+        /// Down (true) or up.
+        pressed: bool,
+    },
+    /// The shell draws the on-screen keyboard itself (`own`), for `ttl_ms`
+    /// (default 60 s) unless renewed: the stock one is hidden meanwhile
+    /// (crate::fkeys::Claim).
+    ClaimKeyboard {
+        /// Claimed or given up.
+        own: bool,
+        /// How long the claim lasts.
+        #[serde(default)]
+        ttl_ms: Option<u64>,
+    },
     /// The desktop simulator's power key ([`crate::sim`]): a short or a
     /// long press, as the phone's PMIC key gives one.
     #[cfg(feature = "windowed")]
@@ -632,7 +651,9 @@ pub fn class(request: &Request) -> Class {
         | Request::SetRotateAnim { .. }
         | Request::ConfirmAnswer { .. }
         | Request::Screenshot { .. }
-        | Request::TrustedSocket { .. } => Class::Privileged,
+        | Request::TrustedSocket { .. }
+        | Request::TypeKey { .. }
+        | Request::ClaimKeyboard { .. } => Class::Privileged,
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { .. } => Class::Privileged,
     }
@@ -1652,6 +1673,24 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 "placement": *window_data(&target).placement.borrow(),
             }))
         }
+        Request::TypeKey { code, pressed } => {
+            if !crate::fkeys::typable(code) {
+                anyhow::bail!("type_key: {code} is not a key the keyboard types");
+            }
+            let time = crate::turnlog::monotonic_now().as_millis() as u32;
+            let key_state = if pressed {
+                smithay::backend::input::KeyState::Pressed
+            } else {
+                smithay::backend::input::KeyState::Released
+            };
+            crate::input::key_input(state, smithay::input::keyboard::Keycode::new(code + 8), key_state, time);
+            Ok(serde_json::json!({ "code": code, "pressed": pressed }))
+        }
+        Request::ClaimKeyboard { own, ttl_ms } => {
+            let ttl = ttl_ms.map(std::time::Duration::from_millis).unwrap_or(crate::fkeys::CLAIM_TTL);
+            state.set_keyboard_claim(own, ttl);
+            Ok(serde_json::json!({ "own": own }))
+        }
         Request::MoveWindow { window, app_id, target } => {
             let window = find_window(state, window, app_id)?;
             let mut words = target.split_whitespace();
@@ -1993,6 +2032,33 @@ mod tests {
             assert!(!Role::App.permits(c), "{line}");
             assert!(Role::Sensors.permits(c), "{line}");
             assert!(Role::Trusted.permits(c), "{line}");
+        }
+    }
+
+    #[test]
+    fn only_the_shell_claims_the_keyboard() {
+        let line = r#"{"request":"claim_keyboard","own":true,"ttl_ms":60000}"#;
+        let envelope: Envelope = serde_json::from_str(line).unwrap();
+        assert!(matches!(envelope.request, Request::ClaimKeyboard { own: true, ttl_ms: Some(60000) }));
+        let c = class_of(line);
+        assert!(!Role::App.permits(c) && Role::Trusted.permits(c));
+    }
+
+    #[test]
+    fn only_the_shell_types_keys_and_only_a_keyboard_s_keys() {
+        let line = r#"{"request":"type_key","code":30,"pressed":true}"#;
+        let envelope: Envelope = serde_json::from_str(line).unwrap();
+        assert!(matches!(envelope.request, Request::TypeKey { code: 30, pressed: true }));
+        let c = class_of(line);
+        assert_eq!(c, Class::Privileged);
+        assert!(!Role::App.permits(c) && !Role::Sensors.permits(c) && Role::Trusted.permits(c));
+        // letters, digits, Shift, Backspace, Enter, Space, arrows: yes
+        for code in [30, 2, 42, 14, 28, 57, 105, 106] {
+            assert!(crate::fkeys::typable(code), "{code}");
+        }
+        // the power and volume keys, and anything else: no
+        for code in [0, 113, 114, 115, 116, 142, 300] {
+            assert!(!crate::fkeys::typable(code), "{code}");
         }
     }
 

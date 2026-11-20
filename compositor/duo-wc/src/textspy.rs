@@ -144,6 +144,10 @@ impl DuoWc {
                     moved,
                     "text input commit"
                 );
+                if enabled != was {
+                    // Folio's keyboard follows the snapshot's text_input.
+                    self.events_dirty = true;
+                }
                 let changed = pending.enable == Some(true) && !was || moved || retyped;
                 let field = crate::oskleave::is_field(seen.cursor, seen.text.as_ref().map(|t| t.0.len()));
                 let terminal = seen.terminal;
@@ -194,7 +198,7 @@ impl DuoWc {
 
     /// The client with the keyboard focus (its text input is the one the
     /// input method serves).
-    fn keyboard_focus_client(&self) -> Option<ClientId> {
+    pub(crate) fn keyboard_focus_client(&self) -> Option<ClientId> {
         self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|s| s.client()).map(|c| c.id())
     }
 

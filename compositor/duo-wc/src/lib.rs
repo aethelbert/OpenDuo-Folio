@@ -17,6 +17,7 @@ pub mod dialog;
 pub mod drawer;
 pub mod events;
 pub mod extout;
+pub mod fkeys;
 pub mod front;
 pub mod gesture;
 pub mod grants;
@@ -310,6 +311,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         }),
         wlr_toplevels: Default::default(),
         device_state: Default::default(),
+        keyboard_claim: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),

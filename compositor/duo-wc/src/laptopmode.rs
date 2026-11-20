@@ -187,7 +187,7 @@ impl DuoWc {
     /// away (crate::oskleave) or held back at its start, or laptop mode is
     /// on (its keyboard panel is the keyboard).
     pub fn osk_hidden(&self) -> bool {
-        self.osk_put_away() || self.laptop_on()
+        self.osk_put_away() || self.laptop_on() || self.keyboard_claim.held(std::time::Instant::now())
     }
 
     /// Whether a touch going down on `output` is the keyboard panel's.
