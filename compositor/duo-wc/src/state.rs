@@ -3316,17 +3316,6 @@ impl DuoWc {
         self.queue_redraw_all();
     }
 
-    /// The panel of the window whose text field wants a keyboard now
-    /// ([`Snapshot::text_input`]).
-    pub fn text_input_output(&self) -> Option<String> {
-        if self.lock.locked || self.osk_put_away() {
-            return None;
-        }
-        let client = self.keyboard_focus_client()?;
-        self.textspy.enabled_of(&client)?;
-        self.keyboard_output().map(|o| o.name())
-    }
-
     /// What the event stream's subscribers see.
     pub fn snapshot(&self) -> Snapshot {
         let lit: Vec<String> =

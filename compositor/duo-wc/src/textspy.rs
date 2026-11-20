@@ -196,6 +196,38 @@ impl DuoWc {
         self.osk_away.away.is_some() || self.osk_start.held.is_some()
     }
 
+    /// The panel of the window whose text field wants a keyboard now
+    /// ([`Snapshot::text_input`]).
+    pub fn text_input_output(&self) -> Option<String> {
+        if self.lock.locked || self.osk_start.held.is_some() {
+            return None;
+        }
+        let client = self.keyboard_focus_client()?;
+        // Put away for THIS app (its owner's put-away button, crate::textspy):
+        // another app's text field still gets the keyboard.
+        if self.osk_away.away.as_ref() == Some(&client) {
+            return None;
+        }
+        self.textspy.enabled_of(&client)?;
+        self.keyboard_output().map(|o| o.name())
+    }
+
+    /// The shell's keyboard put away for the app being typed in, until a tap
+    /// in its text field (or its field anew) brings it back. Whether there
+    /// was an app to put it away for.
+    pub fn put_keyboard_away(&mut self) -> bool {
+        let Some(client) = self.keyboard_focus_client() else {
+            return false;
+        };
+        tracing::info!("the keyboard put away by its owner, until the text field is tapped");
+        self.osk_away.watch = None;
+        self.osk_away.away = Some(client);
+        self.events_dirty = true;
+        self.place_all();
+        self.queue_redraw_all();
+        true
+    }
+
     /// The client with the keyboard focus (its text input is the one the
     /// input method serves).
     pub(crate) fn keyboard_focus_client(&self) -> Option<ClientId> {

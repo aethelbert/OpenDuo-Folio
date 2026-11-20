@@ -108,6 +108,10 @@ pub enum Request {
         /// Down (true) or up.
         pressed: bool,
     },
+    /// The shell's keyboard put away by its owner (its put-away button):
+    /// away for the app being typed in until it is typed in again (a tap
+    /// in its text field brings it back, crate::textspy).
+    PutKeyboardAway,
     /// The shell draws the on-screen keyboard itself (`own`), for `ttl_ms`
     /// (default 60 s) unless renewed: the stock one is hidden meanwhile
     /// (crate::fkeys::Claim).
@@ -653,7 +657,8 @@ pub fn class(request: &Request) -> Class {
         | Request::Screenshot { .. }
         | Request::TrustedSocket { .. }
         | Request::TypeKey { .. }
-        | Request::ClaimKeyboard { .. } => Class::Privileged,
+        | Request::ClaimKeyboard { .. }
+        | Request::PutKeyboardAway => Class::Privileged,
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { .. } => Class::Privileged,
     }
@@ -1686,6 +1691,10 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             crate::input::key_input(state, smithay::input::keyboard::Keycode::new(code + 8), key_state, time);
             Ok(serde_json::json!({ "code": code, "pressed": pressed }))
         }
+        Request::PutKeyboardAway => {
+            let away = state.put_keyboard_away();
+            Ok(serde_json::json!({ "away": away }))
+        }
         Request::ClaimKeyboard { own, ttl_ms } => {
             let ttl = ttl_ms.map(std::time::Duration::from_millis).unwrap_or(crate::fkeys::CLAIM_TTL);
             state.set_keyboard_claim(own, ttl);
@@ -2033,6 +2042,15 @@ mod tests {
             assert!(Role::Sensors.permits(c), "{line}");
             assert!(Role::Trusted.permits(c), "{line}");
         }
+    }
+
+    #[test]
+    fn only_the_shell_puts_its_keyboard_away() {
+        let line = r#"{"request":"put_keyboard_away"}"#;
+        let envelope: Envelope = serde_json::from_str(line).unwrap();
+        assert!(matches!(envelope.request, Request::PutKeyboardAway));
+        let c = class_of(line);
+        assert!(!Role::App.permits(c) && Role::Trusted.permits(c));
     }
 
     #[test]
