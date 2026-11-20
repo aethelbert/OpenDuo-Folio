@@ -1,31 +1,41 @@
 """The Journal's writing area: a dotted page you draw on.
 
-`InkCanvas` keeps the committed strokes in a cached surface (rebuilt on
-undo, erase, resize) and redraws only the stroke being written, so ink stays
-smooth under software rendering. The gesture handlers are thin: they call
-the public `stroke_*`, `erase_at` and `lasso_*` methods, which tests call too.
-Coordinates in those methods are widget px; the page stores page units.
+`InkCanvas` keeps the page (its dots and committed strokes) as one texture, made when the
+page changes (a finished stroke is added to it; undo, erase and a new size remake it). A frame
+while writing hands GTK that same texture, which stays on the GPU, and draws only the stroke
+being written, within its bounds: on the phone the whole page re-rasterised and uploaded at
+every pen move made each frame take 15-28 ms (measured), so ink lagged and came in jumps.
+The pen's samples GTK merged between two frames come back from the stylus gesture's backlog,
+so a fast stroke keeps its shape (without them a curve was a few straight lines).
+
+The gesture handlers are thin: they call the public `stroke_*`, `erase_at` and `lasso_*`
+methods, which tests call too. Coordinates in those methods are widget px; the page stores
+page units.
 """
 
+import sys
 from collections.abc import Callable
 
 import cairo
-from gi.repository import Gdk, Gtk
+import gi
 
-from . import (
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
+
+from . import (  # noqa: E402
     inkdraw,
     tokens,
 )
-from .history import History
-from .selection import erase_hits, lasso_select
-from .strokes import MAX_STROKES, Page, Point, new_stroke, smooth, stroke_chunks
+from .history import History  # noqa: E402
+from .selection import erase_hits, lasso_select  # noqa: E402
+from .strokes import MAX_STROKES, Page, Point, new_stroke, smooth, stroke_chunks  # noqa: E402
 
 PEN_WIDTH = 0.005  # page units
 ERASER_PX = 14  # the eraser's reach, in widget px
 DOT_SPACING = tokens.px(18)
 
 
-class InkCanvas(Gtk.DrawingArea):
+class InkCanvas(Gtk.Widget):
     def __init__(
         self,
         page: Page,
@@ -49,11 +59,11 @@ class InkCanvas(Gtk.DrawingArea):
         self.on_selection = on_selection
         self._live: list[Point] | None = None
         self._lasso: list[tuple[float, float]] | None = None
-        self._cache: cairo.ImageSurface | None = None
+        self._cache: cairo.ImageSurface | None = None  # the page drawn: dots and strokes
         self._cache_key = None
+        self._texture: Gdk.Texture | None = None  # ... as GTK's texture
         self._ignore = False
         self._start = (0.0, 0.0)
-        self.set_draw_func(self._draw)
 
         drag = Gtk.GestureDrag()
         drag.set_touch_only(False)
@@ -123,11 +133,14 @@ class InkCanvas(Gtk.DrawingArea):
         points, self._live = smooth(self._live), None
         # What is written must be readable again: long strokes are split, and a full page
         # (MAX_STROKES) takes no more ink rather than saving a page the reader would refuse.
+        added = []
         for chunk in stroke_chunks(points):
             if len(self.page.strokes) >= MAX_STROKES:
                 break
-            self.history.add(new_stroke(self.color, PEN_WIDTH, chunk))
-        self.invalidate()
+            stroke = new_stroke(self.color, PEN_WIDTH, chunk)
+            self.history.add(stroke)
+            added.append(stroke)
+        self._add_to_page(added)
         if self.on_changed:
             self.on_changed()
 
@@ -229,7 +242,23 @@ class InkCanvas(Gtk.DrawingArea):
         self._dispatch("begin", x, y, self._pressure(gesture))
 
     def _pen_move(self, gesture, x, y):
+        ok, backlog = gesture.get_backlog()
+        for sample in self.samples(backlog if ok else []):
+            self._dispatch("move", *sample)
         self._dispatch("move", x, y, self._pressure(gesture))
+
+    @staticmethod
+    def samples(backlog) -> list[tuple[float, float, float]]:
+        """The pen's samples GTK merged before this motion (Gdk.TimeCoord: widget px), as
+        (x, y, pressure); 0.5 where the pen gave no pressure."""
+        x_axis, y_axis = int(Gdk.AxisUse.X), int(Gdk.AxisUse.Y)
+        p_axis, p_flag = int(Gdk.AxisUse.PRESSURE), int(Gdk.AxisFlags.PRESSURE)
+        out = []
+        for coord in backlog or []:
+            axes = coord.axes
+            pressure = axes[p_axis] if int(coord.flags) & p_flag else 0.5
+            out.append((axes[x_axis], axes[y_axis], pressure))
+        return out
 
     def _pen_up(self, x, y):
         self._dispatch("end", x, y)
@@ -251,26 +280,57 @@ class InkCanvas(Gtk.DrawingArea):
                 x += step
             y += step
 
-    def _committed(self, w: int, h: int) -> cairo.ImageSurface:
-        scale = self.get_scale_factor() or 1
+    def _scale(self) -> float:
+        """The screen's scale (fractional: 2.5 on the phone), for a texture as sharp as it."""
+        native = self.get_native()
+        surface = native.get_surface() if native is not None else None
+        return (surface.get_scale() if surface is not None else 0) or self.get_scale_factor() or 1
+
+    def _page_texture(self, w: int, h: int) -> Gdk.Texture:
+        """The page (dots and committed strokes) as a texture, made again only when the page
+        or the size changed."""
+        scale = self._scale()
         key = (w, h, scale)
         if self._cache is None or self._cache_key != key:
-            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w * scale, h * scale)
-            surface.set_device_scale(scale, scale)
-            inkdraw.draw_strokes(cairo.Context(surface), self.page.strokes, w)
-            self._cache, self._cache_key = surface, key
-        return self._cache
-
-    def _paint(self, cr: cairo.Context, w: int, h: int, cached: bool = True) -> None:
-        self._dots(cr, w, h)
-        if cached:
-            cr.set_source_surface(self._committed(w, h), 0, 0)
-            cr.paint()
-        else:
+            pw, ph = max(1, round(w * scale)), max(1, round(h * scale))
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, pw, ph)
+            surface.set_device_scale(pw / w, ph / h)
+            cr = cairo.Context(surface)
+            self._dots(cr, w, h)
             inkdraw.draw_strokes(cr, self.page.strokes, w)
+            self._cache, self._cache_key, self._texture = surface, key, None
+        if self._texture is None:
+            self._texture = _texture(self._cache)
+        return self._texture
+
+    def _add_to_page(self, strokes: list) -> None:
+        """Finished strokes go onto the page's picture as they are (not the whole page drawn
+        again), then to GTK as its new texture."""
+        if self._cache is not None and self._cache_key is not None and strokes:
+            inkdraw.draw_strokes(cairo.Context(self._cache), strokes, self._cache_key[0])
+            self._texture = None
+            self.queue_draw()
+        else:
+            self.invalidate()
+
+    def do_snapshot(self, snapshot) -> None:
+        w, h = self.get_width(), self.get_height()
+        if w <= 0 or h <= 0:
+            return
+        snapshot.append_texture(self._page_texture(w, h), Graphene.Rect().init(0, 0, w, h))
         if self._live:
-            live = new_stroke(self.color, PEN_WIDTH, self._live)
-            inkdraw.draw_strokes(cr, [live], w)
+            # only where the stroke being written is: a small picture each frame
+            reach = PEN_WIDTH * w * 1.4 + 2
+            xs, ys = [p.x * w for p in self._live], [p.y * w for p in self._live]
+            x0, y0 = max(0, min(xs) - reach), max(0, min(ys) - reach)
+            x1, y1 = min(w, max(xs) + reach), min(h, max(ys) + reach)
+            if x1 > x0 and y1 > y0:
+                cr = snapshot.append_cairo(Graphene.Rect().init(x0, y0, x1 - x0, y1 - y0))
+                inkdraw.draw_strokes(cr, [new_stroke(self.color, PEN_WIDTH, self._live)], w)
+        if self.selection or (self._lasso and len(self._lasso) > 1):
+            self._overlays(snapshot.append_cairo(Graphene.Rect().init(0, 0, w, h)), w)
+
+    def _overlays(self, cr: cairo.Context, w: int) -> None:
         self._selection_overlay(cr, w)
         if self._lasso and len(self._lasso) > 1:
             cr.set_source_rgb(*inkdraw.rgb(tokens.TIDE))
@@ -296,11 +356,31 @@ class InkCanvas(Gtk.DrawingArea):
         cr.stroke()
         cr.set_dash([])
 
-    def _draw(self, _area, cr, w, h):
-        self._paint(cr, w, h)
-
     def render_to_surface(self, w: int, h: int) -> cairo.ImageSurface:
         """The page as drawn at `w` x `h` (for tests and thumbnails of whole pages)."""
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-        self._paint(cairo.Context(surface), w, h, cached=False)
+        cr = cairo.Context(surface)
+        self._dots(cr, w, h)
+        inkdraw.draw_strokes(cr, self.page.strokes, w)
+        if self._live:
+            inkdraw.draw_strokes(cr, [new_stroke(self.color, PEN_WIDTH, self._live)], w)
+        self._overlays(cr, w)
         return surface
+
+
+# cairo's ARGB32 is a native-endian 32-bit word: B, G, R, A in memory on little-endian
+# machines (GDK_MEMORY_DEFAULT, a C macro GObject introspection does not carry).
+_CAIRO_FORMAT = (
+    Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED
+    if sys.byteorder == "little"
+    else Gdk.MemoryFormat.A8R8G8B8_PREMULTIPLIED
+)
+
+
+def _texture(surface: cairo.ImageSurface) -> Gdk.Texture:
+    """A cairo image as GTK's texture."""
+    surface.flush()
+    data = GLib.Bytes.new(bytes(surface.get_data()))
+    return Gdk.MemoryTexture.new(
+        surface.get_width(), surface.get_height(), _CAIRO_FORMAT, data, surface.get_stride()
+    )

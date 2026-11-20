@@ -42,13 +42,20 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   closes, flick towards the hinge moves); tried on the phone with synthetic
   touches, tuning still to do. `duo-folio-theme` gives every GTK and Qt app
   Folio's look. Folio's own on-screen keyboard (`keysmodel`, `keysplace`,
-  `keysview`): Full, Split (iOS's split layout, one keyboard joined through
-  the middle on a wide screen, a half per screen side by side) and Float,
-  word suggestions, haptics, a Resize frame for every edge and a Move mode
-  (a floating keyboard also moves by its grab bar or toolbar), kept per
-  posture. Tried on the phone with the panels stacked (synthetic touches:
-  typing from both halves, Move, Done); side by side and one wide screen
-  not tried on the phone yet.
+  `keysview`): Full, Split (the Galaxy Z Fold's split layout, one keyboard
+  joined through the middle on a wide screen, a half per screen side by
+  side) and Float, a number row (on by default, in the menu), word
+  suggestions, haptics, a Resize frame for every edge and a Move mode (a
+  floating keyboard also moves by its grab bar or toolbar), kept per
+  posture; docked at the bottom it keeps the handle in view under its keys.
+  With the panels stacked the handle is only at the bottom of the device.
+  Tried on the phone with the panels stacked (synthetic touches: typing
+  from both halves, Move, Done; the handle); side by side and one wide
+  screen not tried on the phone yet. The Journal's ink keeps every pen
+  sample (the stylus backlog), is drawn as curves, and no longer redraws
+  and uploads the whole page at every pen move (measured on the phone with
+  a finger stroke: GTK's paint 15-28 ms per frame before, a median of
+  7.8 ms after; with the real pen not measured).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

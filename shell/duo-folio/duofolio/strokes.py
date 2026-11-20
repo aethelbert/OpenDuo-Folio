@@ -124,6 +124,28 @@ def smooth(points: list[Point], tolerance: float = 0.0015) -> list[Point]:
     return out
 
 
+def curve_segments(points: list[Point]) -> list[tuple]:
+    """The pieces of the smooth line through `points`, as (start, control, end, pressure):
+    quadratic curves from midpoint to midpoint, each pulled by the point between them, a
+    straight piece from the first point and to the last. One unbroken line; no corner where
+    the pen moved fast between two samples."""
+    if len(points) < 2:
+        return []
+
+    def mid(a, b):
+        return ((a.x + b.x) / 2, (a.y + b.y) / 2)
+
+    first, last = points[0], points[-1]
+    start = mid(points[0], points[1])
+    out = [((first.x, first.y), (first.x, first.y), start, (points[0].p + points[1].p) / 2)]
+    for a, b, c in zip(points, points[1:], points[2:]):
+        end = mid(b, c)
+        out.append((start, (b.x, b.y), end, (a.p + 2 * b.p + c.p) / 4))
+        start = end
+    out.append((start, start, (last.x, last.y), (points[-2].p + last.p) / 2))
+    return out
+
+
 def stroke_chunks(points: list[Point], limit: int = MAX_POINTS) -> list[list[Point]]:
     """Split a long stroke so that each piece is one the reader accepts (at most `limit`
     points). Pieces share their joint point, so the ink stays connected."""

@@ -2,7 +2,7 @@
 
 import cairo
 
-from .strokes import Stroke
+from .strokes import Stroke, curve_segments
 
 MIN_LINE_PX = 1.2  # a thumbnail's lines never vanish
 
@@ -14,7 +14,8 @@ def rgb(hex_colour: str) -> tuple[float, float, float]:
 
 def draw_strokes(cr: cairo.Context, strokes: list[Stroke], width_px: float) -> None:
     """Draw `strokes` (page units) with `width_px` device px per page unit. Round caps and
-    joins; pressure swells a line between 0.6 and 1.4 of its width; a dot is a disc."""
+    joins; pressure swells a line between 0.6 and 1.4 of its width; a dot is a disc. The line
+    is a smooth curve through the points (strokes.curve_segments)."""
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     for s in strokes:
@@ -26,10 +27,19 @@ def draw_strokes(cr: cairo.Context, strokes: list[Stroke], width_px: float) -> N
             cr.arc(pts[0].x * width_px, pts[0].y * width_px, base * 0.8, 0, 6.2832)
             cr.fill()
             continue
-        for a, c in zip(pts, pts[1:], strict=False):
-            cr.set_line_width(base * (0.6 + 0.8 * (a.p + c.p) / 2))
-            cr.move_to(a.x * width_px, a.y * width_px)
-            cr.line_to(c.x * width_px, c.y * width_px)
+        k = width_px
+        for (sx, sy), (cx, cy), (ex, ey), p in curve_segments(pts):
+            cr.set_line_width(base * (0.6 + 0.8 * p))
+            cr.move_to(sx * k, sy * k)
+            # the quadratic piece as cairo's cubic
+            cr.curve_to(
+                (sx + 2 / 3 * (cx - sx)) * k,
+                (sy + 2 / 3 * (cy - sy)) * k,
+                (ex + 2 / 3 * (cx - ex)) * k,
+                (ey + 2 / 3 * (cy - ey)) * k,
+                ex * k,
+                ey * k,
+            )
             cr.stroke()
 
 

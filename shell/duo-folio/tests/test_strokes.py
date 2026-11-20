@@ -13,6 +13,7 @@ from duofolio.strokes import (
     Page,
     Point,
     Stroke,
+    curve_segments,
     new_id,
     new_stroke,
     page_from_dict,
@@ -113,6 +114,32 @@ class Strokes(unittest.TestCase):
             page_from_dict(d | {"strokes": "nope"})
         with self.assertRaises(ValueError):
             page_from_dict(d | {"number": 0})
+
+
+class Curves(unittest.TestCase):
+    """Ink is drawn as a smooth curve through its points (quadratic pieces from midpoint to
+    midpoint, the point between them pulling the curve), not as straight segments that show
+    corners wherever the pen moved fast."""
+
+    def test_a_curve_from_the_first_point_to_the_last_through_the_midpoints(self):
+        a, b, c = Point(0, 0, 0.2), Point(10, 0, 0.4), Point(10, 10, 0.6)
+        segs = curve_segments([a, b, c])
+        self.assertEqual(segs[0][0], (0, 0))  # starts at the first point
+        self.assertEqual(segs[-1][2], (10, 10))  # ends at the last
+        self.assertIn((5.0, 0.0), [seg[2] for seg in segs])  # through the midpoints
+        self.assertIn((10.0, 5.0), [seg[2] for seg in segs])
+        bend = next(seg for seg in segs if seg[0] == (5.0, 0.0))
+        self.assertEqual(bend[1], (10, 0))  # the corner point pulls the curve, not touched
+        for one, two in zip(segs, segs[1:]):
+            self.assertEqual(one[2], two[0])  # one unbroken line
+        self.assertTrue(all(0.2 <= seg[3] <= 0.6 for seg in segs))  # each piece's pressure
+
+    def test_two_points_a_straight_line_one_point_nothing(self):
+        segs = curve_segments([Point(0, 0, 0.5), Point(4, 0, 0.5)])
+        self.assertEqual(
+            [(seg[0], seg[2]) for seg in segs], [((0, 0), (2.0, 0.0)), ((2.0, 0.0), (4, 0))]
+        )
+        self.assertEqual(curve_segments([Point(1, 1, 0.5)]), [])
 
 
 class WriterStaysWithinReaderLimits(unittest.TestCase):

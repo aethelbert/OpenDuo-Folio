@@ -84,6 +84,45 @@ check(len(page.strokes) == 2, "two strokes: %d" % len(page.strokes))
 check(page.strokes[1].is_dot, "the tap is a dot")
 check(len(page.strokes[0].points) >= 2, "the stroke has points")
 
+
+# The pen's samples GTK merged between frames (the stylus backlog) are kept, pressure too.
+class _Coord:
+    def __init__(self, x, y, p=None):
+        self.axes = [0.0] * 12
+        self.axes[int(Gdk.AxisUse.X)], self.axes[int(Gdk.AxisUse.Y)] = x, y
+        if p is not None:
+            self.axes[int(Gdk.AxisUse.PRESSURE)] = p
+        self.flags = (
+            Gdk.AxisFlags.X | Gdk.AxisFlags.Y | (Gdk.AxisFlags.PRESSURE if p is not None else 0)
+        )
+
+
+canvas._pen_move(Gtk.GestureStylus(), 10, 10)  # no backlog (nothing writing): no harm
+got = canvas.samples([_Coord(10, 20, 0.7), _Coord(12, 21)])
+check(got == [(10, 20, 0.7), (12, 21, 0.5)], "the backlog's samples: %r" % got)
+
+# Drawn as GTK will: the page a texture made once, the live stroke on its own.
+snap = Gtk.Snapshot()
+canvas.stroke_begin(50, 50)
+canvas.stroke_move(90, 70, 0.5)
+canvas.do_snapshot(snap)
+texture = canvas._texture
+canvas.stroke_move(120, 90, 0.5)
+canvas.do_snapshot(Gtk.Snapshot())
+check(
+    texture is not None and canvas._texture is texture, "writing does not remake the page's picture"
+)
+check(snap.to_node() is not None, "a frame has something to show")
+before = len(view.page.strokes)
+canvas.stroke_end()
+check(
+    canvas._texture is None and len(view.page.strokes) == before + 1,
+    "a finished stroke: a new picture",
+)
+picture = canvas.render_to_surface(canvas.get_width(), canvas.get_height())
+check(picture.get_width() > 0, "the page renders")
+canvas.undo()
+
 # Clear the page: every stroke goes in one step, and one undo brings them all back.
 check(view.clear_button.get_sensitive(), "a page with ink can be cleared")
 inked = len(page.strokes)
