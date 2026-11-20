@@ -524,6 +524,98 @@ pub fn column_layout(area: Rect, windows: &[(u64, f64, f64)], axis: Axis, scroll
     (cards, cursor)
 }
 
+/// How Folio's overview takes the panels (the owner's): side by side it is on one screen,
+/// the one it was summoned on, with every app in its column; stacked it is one column over
+/// the whole display, from the upper panel onto the lower one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolioMode {
+    /// On this panel only.
+    One(String),
+    /// Over both stacked panels, the upper one first.
+    Stack {
+        /// The upper panel.
+        upper: String,
+        /// The lower panel.
+        lower: String,
+    },
+}
+
+/// Folio's overview over the lit `panels` ((name, rect)): summoned on `summoned` (a swipe
+/// there), else where the user is (`active`).
+pub fn folio_mode(panels: &[(String, Rect)], summoned: Option<&str>, active: Option<&str>) -> FolioMode {
+    if panels.len() >= 2 {
+        let (a, b) = (&panels[0], &panels[1]);
+        if (b.1.y - a.1.y).abs() > (b.1.x - a.1.x).abs() {
+            let (upper, lower) = if a.1.y <= b.1.y { (a, b) } else { (b, a) };
+            return FolioMode::Stack { upper: upper.0.clone(), lower: lower.0.clone() };
+        }
+        let known = |n: &&str| panels.iter().any(|p| p.0 == *n);
+        let pick = summoned.filter(known).or(active.filter(known)).unwrap_or(&panels[0].0);
+        return FolioMode::One(pick.to_owned());
+    }
+    FolioMode::One(panels.first().map(|p| p.0.clone()).unwrap_or_default())
+}
+
+/// The areas of Folio's one column over stacked panels ((panel, its bar's height), global,
+/// top first): each below its bar; the room kept free at a panel's bottom only on the last
+/// one (the device's bottom), the others reach the hinge, so the column runs on without a
+/// strip shown twice.
+pub fn stack_areas(panels: &[(Rect, f64)]) -> Vec<Rect> {
+    let last = panels.len().saturating_sub(1);
+    panels
+        .iter()
+        .enumerate()
+        .map(|(i, (p, inset))| {
+            let a = area(p.w, p.h, *inset).offset(p.x, p.y);
+            if i < last {
+                Rect::new(a.x, a.y, a.w, p.y + p.h - a.y)
+            } else {
+                a
+            }
+        })
+        .collect()
+}
+
+/// One column of cards over several stacked `areas` (global, top first), as if they were one
+/// long screen with the hinge cut out: scrolled `scroll` px, each card with the index of the
+/// area it shows on (a card across the hinge is on both, each part where it continues). With
+/// the column's whole length.
+pub fn chain_layout(areas: &[Rect], windows: &[(u64, f64, f64)], scroll: f64) -> (Vec<(usize, Card)>, f64) {
+    let Some(first) = areas.first() else {
+        return (Vec::new(), 0.0);
+    };
+    let low = areas.iter().map(|a| a.h).fold(f64::INFINITY, f64::min);
+    let nowhere = Rect::new(-1.0e6, -1.0e6, 0.0, 0.0);
+    let mut starts = Vec::with_capacity(areas.len());
+    let mut total = 0.0;
+    for a in areas {
+        starts.push(total);
+        total += a.h;
+    }
+    let mut cursor = GAP;
+    let mut out = Vec::new();
+    for (id, w, h) in windows {
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let scale = (first.w * COLUMN_SHARE / w).min((low * 0.8 - LABEL) / h).max(0.01);
+        let (tw, th) = (w * scale, h * scale);
+        // where the card is along the column, the scroll taken off
+        let top = cursor - scroll;
+        let bottom = top + LABEL + th;
+        for (i, area) in areas.iter().enumerate() {
+            let (s, e) = (starts[i], starts[i] + area.h);
+            if bottom <= s || top >= e {
+                continue;
+            }
+            let y = area.y + (top - s) + LABEL;
+            let thumb = Rect::new(area.x + (area.w - tw) / 2.0, y, tw, th);
+            let label = Rect::new(thumb.x, thumb.y - LABEL, thumb.w, LABEL);
+            out.push((i, Card { id: *id, thumb, label, scale, close: nowhere, move_to: None, force: None }));
+        }
+        cursor += LABEL + th + GAP;
+    }
+    (out, cursor)
+}
+
 /// The scroll kept within the column: `content` long, seen through `view`.
 pub fn clamp_scroll(scroll: f64, content: f64, view: f64) -> f64 {
     scroll.clamp(0.0, (content - view).max(0.0))
@@ -620,6 +712,82 @@ pub fn dismiss_alpha(dy: f64, thumb_h: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folio_s_overview_is_one_screen_side_by_side_and_the_whole_display_stacked() {
+        let book = [
+            ("DSI-1".to_owned(), Rect::new(0.0, 0.0, 538.0, 757.0)),
+            ("DSI-2".to_owned(), Rect::new(564.0, 0.0, 538.0, 757.0)),
+        ];
+        let stacked = [
+            ("DSI-1".to_owned(), Rect::new(0.0, 538.0, 757.0, 538.0)),
+            ("DSI-2".to_owned(), Rect::new(0.0, 0.0, 757.0, 538.0)),
+        ];
+        // Side by side: the screen it was summoned on (else the active one).
+        assert_eq!(folio_mode(&book, Some("DSI-2"), Some("DSI-1")), FolioMode::One("DSI-2".into()));
+        assert_eq!(folio_mode(&book, None, Some("DSI-1")), FolioMode::One("DSI-1".into()));
+        // Stacked: the whole display, the upper panel first.
+        assert_eq!(
+            folio_mode(&stacked, Some("DSI-1"), None),
+            FolioMode::Stack { upper: "DSI-2".into(), lower: "DSI-1".into() }
+        );
+        // One panel.
+        assert_eq!(folio_mode(&book[..1], None, None), FolioMode::One("DSI-1".into()));
+    }
+
+    #[test]
+    fn stacked_the_column_runs_to_the_hinge_with_no_room_kept_there() {
+        // upper panel 538 high with a 48 px bar, lower one below the hinge
+        let areas = stack_areas(&[
+            (Rect::new(0.0, 0.0, 757.0, 538.0), 48.0),
+            (Rect::new(0.0, 564.0, 757.0, 538.0), 0.0),
+        ]);
+        assert_eq!(areas[0], Rect::new(0.0, 48.0, 757.0, 490.0)); // to the hinge
+        assert_eq!(areas[1], Rect::new(0.0, 564.0, 757.0, 538.0 - DOCK_RESERVE));
+        // the device's bottom keeps it
+    }
+
+    #[test]
+    fn stacked_one_column_runs_from_the_upper_screen_onto_the_lower() {
+        let upper = Rect::new(0.0, 48.0, 757.0, 490.0);
+        let lower = Rect::new(0.0, 564.0, 757.0, 538.0);
+        let windows: Vec<(u64, f64, f64)> = (1..=4).map(|i| (i, 757.0, 490.0)).collect();
+        let (cards, length) = chain_layout(&[upper, lower], &windows, 0.0);
+        // the first card on the upper screen, inside it
+        let first: Vec<_> = cards.iter().filter(|(_, c)| c.id == 1).collect();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].0, 0);
+        assert!(
+            first[0].1.thumb.y >= upper.y
+                && first[0].1.thumb.y + first[0].1.thumb.h <= upper.y + upper.h + 1.0
+        );
+        // the last one further down, on the lower screen
+        assert!(cards.iter().any(|(i, c)| c.id == 4 && *i == 1) || length > upper.h + lower.h);
+        // every card as wide as the column
+        assert!(cards.iter().all(|(_, c)| c.thumb.w <= 757.0 * COLUMN_SHARE + 1.0));
+        // scrolled, the cards move up together
+        let (moved, _) = chain_layout(&[upper, lower], &windows, 100.0);
+        let y0 = cards.iter().find(|(i, c)| c.id == 1 && *i == 0).unwrap().1.thumb.y;
+        let y1 = moved.iter().find(|(i, c)| c.id == 1 && *i == 0).unwrap().1.thumb.y;
+        assert!((y0 - y1 - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_card_at_the_hinge_shows_on_both_screens() {
+        let upper = Rect::new(0.0, 0.0, 757.0, 300.0);
+        let lower = Rect::new(0.0, 326.0, 757.0, 300.0);
+        let windows = [(1, 757.0, 490.0), (2, 757.0, 490.0)];
+        // scrolled so the second card runs across the upper screen's bottom
+        let (cards, _) = chain_layout(&[upper, lower], &windows, 200.0);
+        let on: Vec<usize> = cards.iter().filter(|(_, c)| c.id == 2).map(|(i, _)| *i).collect();
+        assert!(on.contains(&0) && on.contains(&1), "{on:?}");
+        // on the lower screen it continues where the upper one ends
+        let a = cards.iter().find(|(i, c)| c.id == 2 && *i == 0).unwrap().1;
+        let b = cards.iter().find(|(i, c)| c.id == 2 && *i == 1).unwrap().1;
+        assert!(
+            ((a.thumb.y + a.thumb.h - upper.y - upper.h) - (b.thumb.y + b.thumb.h - lower.y)).abs() < 1e-6
+        );
+    }
 
     #[test]
     fn folio_columns_scroll_along_the_hinge() {

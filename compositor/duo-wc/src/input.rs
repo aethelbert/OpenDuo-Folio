@@ -1046,6 +1046,8 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
                 close_drawer(state, &touch.output, ns);
             }
             swipe_finished(state, &touch, SwipeKind::Hold);
+            // Folio side by side: on the screen it was summoned on (overview::folio_mode).
+            state.taskview.summoned = Some(touch.output.clone());
             state.overview_open("swipe and hold");
         }
         smithay::reexports::calloop::timer::TimeoutAction::Drop

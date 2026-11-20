@@ -215,6 +215,13 @@ impl DuoWc {
         self.keyboard_output().map(|o| o.name())
     }
 
+    /// The window with the keyboard focus (its id), whose text field the keyboard is for.
+    pub fn text_input_window(&self) -> Option<u64> {
+        let surface = self.seat.get_keyboard()?.current_focus()?;
+        let window = self.window_for_surface(&surface)?;
+        Some(crate::state::window_data(&window).id)
+    }
+
     /// The shell's keyboard put away for the app being typed in, until a tap
     /// in its text field (or its field anew) brings it back. Whether there
     /// was an app to put it away for.

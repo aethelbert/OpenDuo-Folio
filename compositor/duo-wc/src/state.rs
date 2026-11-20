@@ -3350,6 +3350,7 @@ impl DuoWc {
             keyboard_output: self.keyboard_output().map(|o| o.name()),
             osk_away: self.osk_put_away(),
             text_input: self.text_input_output(),
+            text_window: self.text_input_output().and(self.text_input_window()),
             osk_output: if self.taskview.open { None } else { self.osk_output().map(|o| o.name()) },
             overview: self.taskview.open,
             overview_cards: self.overview_labels(),
@@ -3437,6 +3438,11 @@ pub fn overlay_takes_input(output: &Output, local: Point<f64, Logical>) -> bool 
     let map = layer_map_for_output(output);
     let takes = map.layers_on(Layer::Overlay).rev().any(|layer| {
         if AMBIENT_NAMESPACES.contains(&layer.namespace()) {
+            return false;
+        }
+        // A closed drawer (Folio's app menu, its shade) is mapped but takes no touch: the
+        // overview's cards under it are the overview's (crate::drawer).
+        if !crate::drawer::takes_touch(&output.name(), layer.namespace()) {
             return false;
         }
         map.layer_geometry(layer)

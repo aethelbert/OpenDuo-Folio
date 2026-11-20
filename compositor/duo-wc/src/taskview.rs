@@ -28,7 +28,7 @@ use smithay::wayland::shell::wlr_layer::{Anchor, ExclusiveZone};
 use tracing::{debug, info};
 
 use crate::icons::Icon;
-use crate::overview::{self, Card, Dir, Drag, Hit, Rect, Release};
+use crate::overview::{self, Card, Dir, Drag, FolioMode, Hit, Rect, Release};
 use crate::render::Element;
 use crate::state::{window_data, DuoWc, Placement, OSK_NAMESPACES};
 use smithay::reexports::calloop::RegistrationToken;
@@ -124,6 +124,13 @@ pub struct CardLanding {
 /// at least the stitch window, while it may be picked up again).
 const LANDING_MS: u64 = 650;
 
+/// The scroll key of Folio's one column over stacked panels.
+const STACK_SCROLL: &str = "stack";
+
+/// Folio stacked: the cards of the one column (each with its panel and window), the
+/// column's length and the length seen.
+type StackCards = (Vec<(Output, Window, Card)>, f64, f64);
+
 /// The overview's state.
 #[derive(Default)]
 pub struct TaskView {
@@ -141,8 +148,11 @@ pub struct TaskView {
     lift_gen: u64,
     /// When it opened, for the cards' flight to their places.
     opened_at: Option<Instant>,
-    /// Folio: how far each panel's column of cards is scrolled (px), by panel.
+    /// Folio: how far each panel's column of cards is scrolled (px), by panel
+    /// ([`STACK_SCROLL`]: the one column over stacked panels).
     pub scroll: HashMap<String, f64>,
+    /// Folio: the panel it was summoned on (a swipe there), where it shows side by side.
+    pub summoned: Option<String>,
     /// What it draws with.
     pub gfx: Gfx,
 }
@@ -435,12 +445,111 @@ impl DuoWc {
     /// The panels the overview is shown on: the lit ones the pose uses, left
     /// to right.
     pub fn overview_panels(&self) -> Vec<Output> {
+        let lit = self.overview_lit();
+        match self.folio_mode_of(&lit) {
+            // Folio side by side: the screen it was summoned on (overview::folio_mode).
+            Some(FolioMode::One(name)) => lit.into_iter().filter(|o| o.name() == name).collect(),
+            _ => lit,
+        }
+    }
+
+    /// The panels an overview could be on: lit and in use, not laptop mode's keyboard.
+    fn overview_lit(&self) -> Vec<Output> {
         self.layout_order()
             .into_iter()
             .filter(|o| self.pose.in_use(&o.name()) && self.is_lit(&o.name()))
             // Laptop mode's keyboard panel shows its keys, nothing else.
             .filter(|o| !self.is_laptop_keys(&o.name()))
             .collect()
+    }
+
+    /// How Folio's overview takes `lit` panels; None: not Folio (the classic overview).
+    fn folio_mode_of(&self, lit: &[Output]) -> Option<FolioMode> {
+        if !lit.iter().any(|o| self.overview_folio(o)) {
+            return None;
+        }
+        let panels: Vec<(String, Rect)> = lit
+            .iter()
+            .filter_map(|o| {
+                let g = self.space.output_geometry(o)?;
+                Some((o.name(), Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64)))
+            })
+            .collect();
+        let active = self.active_output().map(|o| o.name());
+        Some(overview::folio_mode(&panels, self.taskview.summoned.as_deref(), active.as_deref()))
+    }
+
+    /// Folio's overview mode now (None: the classic overview).
+    fn folio_mode(&self) -> Option<FolioMode> {
+        self.folio_mode_of(&self.overview_lit())
+    }
+
+    /// Where the hinge is from `output` for Folio's swipes on its cards: side by side
+    /// towards the other lit panel (outwards closes, a flick inwards moves the app over),
+    /// stacked none (one column over both: sideways closes).
+    fn folio_toward(&self, output: &Output) -> Option<Dir> {
+        match self.folio_mode() {
+            Some(FolioMode::Stack { .. }) => None,
+            Some(FolioMode::One(_)) => {
+                let other = self.overview_lit().into_iter().find(|o| o != output)?;
+                let a = self.space.output_geometry(output)?;
+                let b = self.space.output_geometry(&other)?;
+                let rect = |g: Rectangle<i32, Logical>| {
+                    Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64)
+                };
+                Some(overview::direction(rect(a), rect(b)))
+            }
+            None => self.overview_toward(output),
+        }
+    }
+
+    /// The panel a card flicked towards the hinge goes to (Folio: the other lit panel).
+    fn move_target(&self, output: &Output) -> Option<Output> {
+        match self.folio_mode() {
+            Some(FolioMode::One(_)) => self.overview_lit().into_iter().find(|o| o != output),
+            Some(FolioMode::Stack { .. }) => None,
+            None => self.overview_other(output),
+        }
+    }
+
+    /// The key of `output`'s column scroll (Folio stacked: the one column's).
+    fn scroll_key(&self, output: &Output) -> String {
+        match self.folio_mode() {
+            Some(FolioMode::Stack { .. }) => STACK_SCROLL.to_owned(),
+            _ => output.name(),
+        }
+    }
+
+    /// Folio stacked: every card of the one column over both panels, by panel (global
+    /// coordinates), its windows, and the column's length and view.
+    fn stack_cards(&self) -> Option<StackCards> {
+        let Some(FolioMode::Stack { upper, lower }) = self.folio_mode() else {
+            return None;
+        };
+        let panels: Vec<Output> = [upper, lower].iter().filter_map(|n| self.output_by_name(n)).collect();
+        let mut rects = Vec::new();
+        for p in &panels {
+            let g = self.space.output_geometry(p)?;
+            let r = Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64);
+            rects.push((r, self.top_inset(p)));
+        }
+        let areas = overview::stack_areas(&rects);
+        let g = self.space.output_geometry(panels.first()?)?;
+        let fallback = (g.size.w as f64, g.size.h as f64);
+        let windows: Vec<Window> =
+            self.space.elements().rev().filter(|w| !self.is_accessory(w)).cloned().collect();
+        let sizes: Vec<(u64, f64, f64)> = windows.iter().map(|w| self.card_size(w, fallback)).collect();
+        let scroll = self.taskview.scroll.get(STACK_SCROLL).copied().unwrap_or(0.0);
+        let (cards, length) = overview::chain_layout(&areas, &sizes, scroll);
+        let view: f64 = areas.iter().map(|a| a.h).sum();
+        let out = cards
+            .into_iter()
+            .filter_map(|(i, card)| {
+                let window = windows.iter().find(|w| window_data(w).id == card.id)?.clone();
+                Some((panels.get(i)?.clone(), window, card))
+            })
+            .collect();
+        Some((out, length, view))
     }
 
     /// Whether the cards are still flying to their places (every frame is
@@ -501,8 +610,8 @@ impl DuoWc {
 
     /// The panel's own windows' cards in Folio's column (its scroll) and the column's length.
     fn folio_column(&self, output: &Output, area: Rect, sizes: &[(u64, f64, f64)]) -> (Vec<Card>, f64) {
-        let axis = overview::axis_for(self.overview_toward(output));
-        let scroll = self.taskview.scroll.get(&output.name()).copied().unwrap_or(0.0);
+        let axis = overview::axis_for(self.folio_toward(output));
+        let scroll = self.taskview.scroll.get(&self.scroll_key(output)).copied().unwrap_or(0.0);
         overview::column_layout(area, sizes, axis, scroll)
     }
 
@@ -542,7 +651,8 @@ impl DuoWc {
     /// The windows that span both panels, front first, when the overview
     /// is on two panels (their cards go in a row across both).
     fn overview_span_windows(&self) -> Vec<Window> {
-        if self.overview_panels().len() < 2 {
+        // Folio has no row of its own for them: stacked they are in the one column.
+        if self.overview_panels().len() < 2 || self.folio_mode().is_some() {
             return Vec::new();
         }
         self.space
@@ -565,6 +675,24 @@ impl DuoWc {
         let Some(geometry) = self.space.output_geometry(output) else {
             return (Rect::new(0.0, 0.0, 0.0, 0.0), Vec::new());
         };
+        if let Some((all, _, _)) = self.stack_cards() {
+            // Folio stacked: this panel's part of the one column, in its own coordinates.
+            let (ox, oy) = (geometry.loc.x as f64, geometry.loc.y as f64);
+            let area = overview::area(geometry.size.w as f64, geometry.size.h as f64, self.top_inset(output));
+            let mine = all
+                .into_iter()
+                .filter(|(o, _, _)| o == output)
+                .map(|(_, w, mut c)| {
+                    c.thumb = c.thumb.offset(-ox, -oy);
+                    c.label = c.label.offset(-ox, -oy);
+                    if self.close_stuck(window_data(&w).id) {
+                        c.force = Some(c.force_button());
+                    }
+                    (w, c)
+                })
+                .collect();
+            return (area, mine);
+        }
         let mut area = overview::area(geometry.size.w as f64, geometry.size.h as f64, self.top_inset(output));
         let panel_size = (geometry.size.w as f64, geometry.size.h as f64);
         let origin = (geometry.loc.x as f64, geometry.loc.y as f64);
@@ -980,7 +1108,10 @@ impl DuoWc {
         if self.taskview.open || self.lock.locked || self.overview_panels().is_empty() {
             return;
         }
-        info!(reason, "overview open");
+        if self.taskview.summoned.is_none() {
+            self.taskview.summoned = self.active_output().map(|o| o.name());
+        }
+        info!(reason, summoned = ?self.taskview.summoned, "overview open");
         self.taskview.open = true;
         self.taskview.opened_at = Some(Instant::now());
         self.taskview.touches.clear();
@@ -1019,6 +1150,7 @@ impl DuoWc {
             }
         }
         self.taskview.open = false;
+        self.taskview.summoned = None;
         self.taskview.touches.clear();
         self.overview_landing_forget();
         self.taskview.gfx.solids.clear();
@@ -1084,7 +1216,7 @@ impl DuoWc {
                 lifted: None,
                 arrived: None,
                 ghost: None,
-                scroll0: self.taskview.scroll.get(&output.name()).copied().unwrap_or(0.0),
+                scroll0: self.taskview.scroll.get(&self.scroll_key(output)).copied().unwrap_or(0.0),
                 t0: Instant::now(),
             },
         );
@@ -1126,7 +1258,7 @@ impl DuoWc {
         {
             let (dx, dy) = touch.delta();
             touch.drag = if folio {
-                let toward = self.output_by_name(&touch.output).and_then(|o| self.overview_toward(&o));
+                let toward = self.output_by_name(&touch.output).and_then(|o| self.folio_toward(&o));
                 match overview::classify_folio(dx, dy, overview::axis_for(toward)) {
                     // The background only scrolls.
                     Drag::Dismiss if touch.hit == Hit::Empty => Drag::Pending,
@@ -1140,9 +1272,18 @@ impl DuoWc {
             }
         }
         if folio && touch.drag == Drag::Scroll {
+            if let Some((_, length, view)) = self.stack_cards() {
+                // Stacked: the one column over both panels follows the finger.
+                let (_, dy) = touch.delta();
+                let scroll = overview::clamp_scroll(touch.scroll0 - dy, length, view);
+                self.taskview.scroll.insert(STACK_SCROLL.to_owned(), scroll);
+                self.taskview.touches.insert(slot, touch);
+                self.queue_redraw_all();
+                return true;
+            }
             // The panel's column follows the finger along the hinge, within its length.
             if let Some(output) = self.output_by_name(&touch.output) {
-                let toward = self.overview_toward(&output);
+                let toward = self.folio_toward(&output);
                 let (dx, dy) = touch.delta();
                 let axis = overview::axis_for(toward);
                 let along = match axis {
@@ -1471,7 +1612,7 @@ impl DuoWc {
                 };
                 let card_global = card.thumb.offset(geometry.loc.x as f64, geometry.loc.y as f64);
                 let verdict = if self.overview_folio(&output) {
-                    let toward = self.overview_toward(&output);
+                    let toward = self.folio_toward(&output);
                     let seconds = touch.t0.elapsed().as_secs_f64();
                     overview::release_folio(touch.drag, dx, dy, seconds, toward, card.thumb.w)
                 } else {
@@ -1561,9 +1702,11 @@ impl DuoWc {
         let placement = window_data(window).placement.borrow().clone();
         info!(id, output = output.name(), "overview: switch to the window");
         self.overview_close("switched to a window");
-        // A window shown here because its own panel is dark comes here.
+        // A window shown here because its own panel is dark comes here; with Folio side by
+        // side the app opens on the screen whose overview it was tapped in.
+        let here = matches!(self.folio_mode(), Some(FolioMode::One(_)));
         if let Placement::Output(name) = &placement {
-            if *name != output.name() && !self.is_lit(name) {
+            if *name != output.name() && (here || !self.is_lit(name)) {
                 self.set_placement(window, Placement::Output(output.name()));
             }
         }
@@ -1591,7 +1734,7 @@ impl DuoWc {
 
     /// Move a window from `output` to the other panel the overview is on.
     fn overview_move_across(&mut self, window: &Window, output: &Output) {
-        let Some(other) = self.overview_other(output) else {
+        let Some(other) = self.move_target(output) else {
             return;
         };
         info!(id = window_data(window).id, from = output.name(), to = other.name(), "overview: window moved");

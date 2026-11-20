@@ -162,6 +162,8 @@ pub struct Snapshot {
     /// put away by a tap beside it, nor locked): Folio's keyboard
     /// (crate::fkeys).
     pub text_input: Option<String>,
+    /// The id of that window (whose text field wants the keyboard).
+    pub text_window: Option<u64>,
     /// The on-screen keyboard is up for the app but put away by a tap beside
     /// its text field (crate::oskleave): the bar's button brings it back.
     pub osk_away: bool,
@@ -237,7 +239,7 @@ pub fn changes(old: &Snapshot, new: &Snapshot) -> Vec<&'static str> {
     if old.osk_output != new.osk_output {
         changed.push("osk");
     }
-    if old.text_input != new.text_input {
+    if old.text_input != new.text_input || old.text_window != new.text_window {
         changed.push("text_input");
     }
     if old.overview != new.overview || old.overview_cards != new.overview_cards {
@@ -306,6 +308,7 @@ mod tests {
             keyboard_output: Some("DSI-1".into()),
             osk_output: None,
             text_input: None,
+            text_window: None,
             osk_away: false,
             overview: false,
             overview_cards: Vec::new(),
@@ -452,6 +455,10 @@ mod tests {
         let mut new = base();
         new.text_input = Some("DSI-2".into());
         assert_eq!(changes(&base(), &new), vec!["text_input"]);
+        // another window's field on the same panel: told too (the shell moves THAT window)
+        let mut other = new.clone();
+        other.text_window = Some(7);
+        assert_eq!(changes(&new, &other), vec!["text_input"]);
     }
 
     #[test]
