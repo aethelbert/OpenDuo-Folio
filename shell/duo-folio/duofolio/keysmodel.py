@@ -8,8 +8,6 @@ dragging the bar makes it taller or lower (kept too). The keys go into the seat 
 (duo-wc's `type_key`): a character key shows what the seat's layout types there.
 """
 
-import json
-import pathlib
 from dataclasses import dataclass
 
 # evdev codes (linux/input-event-codes.h)
@@ -22,15 +20,9 @@ DOT = 52
 
 LETTERS = "letters"
 SYMBOLS = "symbols"
-SPLIT = "split"
-WHOLE = "whole"
 
 # The bar over the keys (logical px): the put-away and split buttons, the handle to drag.
 BAR_H = 40
-# How much of a panel the keyboard takes (side by side, one panel), at least and at most.
-MIN_SHARE = 0.28
-MAX_SHARE = 0.6
-DEFAULT_SHARE = 0.4
 # A row is this many key units wide.
 ROW_UNITS = 10
 
@@ -108,49 +100,6 @@ class Panel:
 
 
 @dataclass(frozen=True)
-class Piece:
-    """The keyboard, or a half of it, on one panel."""
-
-    output: str
-    height: int  # logical px, from the panel's bottom
-    half: str  # all, left, right
-    whole_panel: bool  # stacked: the whole lower panel
-    can_split: bool  # side by side: it may be split or joined
-    hide: bool  # its bar has the put-away button
-    arrange: bool  # its bar has the split / join button
-
-
-def _clamp(share: float) -> float:
-    return min(MAX_SHARE, max(MIN_SHARE, share))
-
-
-def pieces(panels: list, focus: str | None, arrange: str, share: float) -> list[Piece]:
-    """Where the keyboard goes over the lit `panels`, typing on the panel `focus`."""
-    if not panels:
-        return []
-    share = _clamp(share)
-    if len(panels) >= 2:
-        a, b = sorted(panels[:2], key=lambda p: (p.x, p.y))
-        if abs(b.y - a.y) > abs(b.x - a.x):
-            lower = max(panels[:2], key=lambda p: p.y)
-            return [Piece(lower.name, lower.h, "all", True, False, True, False)]
-        if arrange == SPLIT:
-            return [
-                Piece(a.name, round(a.h * share), "left", False, True, True, False),
-                Piece(b.name, round(b.h * share), "right", False, True, False, True),
-            ]
-        panel = next((p for p in panels[:2] if p.name == focus), a)
-        return [Piece(panel.name, round(panel.h * share), "all", False, True, True, True)]
-    panel = panels[0]
-    return [Piece(panel.name, round(panel.h * share), "all", False, False, True, False)]
-
-
-def share_after_drag(height: float, dy: float, panel_h: float) -> float:
-    """The keyboard `height` high, its bar dragged by `dy` (down +): its new share of the panel."""
-    return _clamp((height - dy) / max(1.0, panel_h))
-
-
-@dataclass(frozen=True)
 class Laid:
     key: Key
     x: float
@@ -161,10 +110,13 @@ class Laid:
 
 def lay_out(page_rows: list, width: float, height: float, half: str) -> list[Laid]:
     """The keys in a keyboard (or half) `width` x `height`, below its bar. A whole row is
-    centred across the width; split, each row is cut at its middle and each half spreads over
-    its own panel (a key across the middle, the space bar, has a part on each)."""
+    centred across the width. Split, each key goes whole to the side its middle is on (the
+    space bar, across the middle, has a part on each), each half's keys start at its inner
+    edge, sized so its widest row fills it."""
     row_h = (height - BAR_H) / max(1, len(page_rows))
     out = []
+    halves = []
+    widest = 1.0
     for r, row in enumerate(page_rows):
         total = sum(k.units for k in row)
         y = BAR_H + r * row_h
@@ -177,18 +129,31 @@ def lay_out(page_rows: list, width: float, height: float, half: str) -> list[Lai
             x0 = (width - total * unit) / 2
             out.extend(Laid(k, x0 + s * unit, y, (e - s) * unit, row_h) for k, s, e in spans)
             continue
-        middle = total / 2
-        unit = width / (ROW_UNITS / 2)
-        for key, s, e in spans:
-            if half == "left":
-                s2, e2 = s, min(e, middle)
-                x = width - (middle - s2) * unit  # the row's middle at the panel's inner edge
-            else:
-                s2, e2 = max(s, middle), e
-                x = (s2 - middle) * unit
-            if e2 - s2 > 1e-9:
-                out.append(Laid(key, x, y, (e2 - s2) * unit, row_h))
+        sides = {side: _side(spans, total / 2, side) for side in ("left", "right")}
+        if sides[half]:
+            halves.append((y, sides[half]))
+        widest = max([widest, *(sum(e - s for _k, s, e in m) for m in sides.values())])
+    if half == "all":
+        return out
+    unit = width / max(widest, ROW_UNITS / 2)
+    for y, mine in halves:
+        inner = max(e for _k, _s, e in mine) if half == "left" else min(s for _k, s, _e in mine)
+        for key, s2, e2 in mine:
+            x = width - (inner - s2) * unit if half == "left" else (s2 - inner) * unit
+            out.append(Laid(key, x, y, (e2 - s2) * unit, row_h))
     return out
+
+
+def _side(spans: list, middle: float, side: str) -> list:
+    """A row's keys on one side of a split: each whole on the side its middle is on, the
+    space bar across the middle a part on each."""
+    mine = []
+    for key, s, e in spans:
+        if key.kind == "space" and s < middle < e:
+            mine.append((key, *((s, middle) if side == "left" else (middle, e))))
+        elif ((s + e) / 2 < middle) == (side == "left"):
+            mine.append((key, s, e))
+    return mine
 
 
 def key_at(laid: list[Laid], x: float, y: float) -> Laid | None:
@@ -285,33 +250,6 @@ def us_lookup(code: int, shifted: bool) -> str:
     if shifted:
         return _US_SHIFT.get(code) or _US.get(code, "").upper()
     return _US.get(code, "")
-
-
-SETTINGS = ".config/duo-folio/keyboard.json"
-
-
-def load_settings(home: pathlib.Path) -> dict:
-    try:
-        data = json.loads((home / SETTINGS).read_text())
-    except (OSError, ValueError):
-        data = {}
-    share = data.get("share")
-    arrange = data.get("arrange")
-    return {
-        "share": float(share) if isinstance(share, (int, float)) else DEFAULT_SHARE,
-        "arrange": arrange if arrange in (SPLIT, WHOLE) else SPLIT,
-    }
-
-
-def save_settings(home: pathlib.Path, settings: dict) -> None:
-    path = home / SETTINGS
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(settings))
-        tmp.replace(path)
-    except OSError:
-        pass
 
 
 # The phone's word statistics (Presage's English n-grams, libpresage-data; what the stock

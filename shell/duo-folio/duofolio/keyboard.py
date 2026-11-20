@@ -1,72 +1,166 @@
 """Folio's on-screen keyboard, put together: when it shows, where, and what its keys type.
 
 - duo-wc says when a text field wants a keyboard (its state's `text_input`: the panel of the
-  window typed in) and types the keys into the seat (`type_key`); Folio claims the keyboard
-  (`claim_keyboard`, renewed) so the stock one stays hidden, and gives it back by going away.
-- Where (keysmodel.pieces): stacked, the whole lower panel (its windows go up meanwhile, and
-  back after); side by side, split over both panels or whole on the panel typed on; one panel,
-  the full width. A window per panel (KeyboardView), on the overlay layer, never focused; side
-  by side and on one panel it reserves its room (an exclusive zone), so the app shrinks above.
-- The put-away button hides it until the text field goes; the split button and the bar's drag
-  change it and are kept (~/.config/duo-folio/keyboard.json).
+  window typed in, `text_window`: that window) and types the keys into the seat (`type_key`);
+  Folio claims the keyboard (`claim_keyboard`, renewed) so the stock one stays hidden.
+- Where and how (keysplace): Full, Split or Float, adjusted by its resize handles, kept for each
+  way the phone is held (~/.config/duo-folio/keyboard.json). A layer surface per part (the
+  keyboard, or each half; KeyboardView), on the overlay layer, never focused, placed by its
+  anchors and margins; the room it takes at a screen's bottom is reserved by a thin strip of
+  its own (an exclusive zone), so the app shrinks above it. Stacked, nothing is reserved: the
+  window typed in goes up meanwhile, and back after.
+- The put-away button hides it until the text field is tapped again (put_keyboard_away).
 """
 
 import os
 import pathlib
 
+import cairo
 from gi.repository import Gdk, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import keysmodel as km
-from .keysmodel import load_settings, save_settings, us_lookup
+from . import keysplace as kp
+from .keysmodel import us_lookup
 from .keysview import KeyboardView
 
 NAMESPACE = "duo-folio-keys"
+ROOM_NAMESPACE = "duo-folio-keys-room"
+HANDLE_ROOM = 30  # on the canvas, a part takes touches this far around it (its handles)
 CLAIM_EVERY_S = 20
 CLAIM_TTL_MS = 60000
+EDGES = (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT)
 
 
-class KeyboardWindow(Gtk.Window):
-    """One panel's part of the keyboard: a layer surface along the bottom, never focused."""
+def _layer_window(app, monitor, namespace) -> Gtk.Window:
+    window = Gtk.Window(application=app)
+    window.set_decorated(False)
+    LayerShell.init_for_window(window)
+    LayerShell.set_namespace(window, namespace)
+    LayerShell.set_layer(window, LayerShell.Layer.OVERLAY)
+    LayerShell.set_monitor(window, monitor)
+    LayerShell.set_keyboard_mode(window, LayerShell.KeyboardMode.NONE)
+    return window
+
+
+class KeyboardWindow:
+    """One part of the keyboard (the keyboard, or a half) on one screen."""
 
     def __init__(self, app, monitor):
-        super().__init__(application=app)
-        self.set_decorated(False)
-        LayerShell.init_for_window(self)
-        LayerShell.set_namespace(self, NAMESPACE)
-        LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
-        LayerShell.set_monitor(self, monitor)
-        for edge in (LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
-            LayerShell.set_anchor(self, edge, True)
-        LayerShell.set_anchor(self, LayerShell.Edge.TOP, False)
-        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+        self.window = _layer_window(app, monitor, NAMESPACE)
+        # Over everything at the screen's edges, the reserved room included (the strip's).
+        LayerShell.set_exclusive_zone(self.window, -1)
+        self.window.add_css_class("folio-keys-window")
         self.view = KeyboardView()
-        self.set_child(self.view)
-        self.height = 0
+        self.window.set_child(self.view)
+        self.placed = None
 
-    def place(self, height: int, reserve: bool) -> None:
-        if height != self.height:
-            self.height = height
-            self.set_default_size(-1, height)
-            self.view.set_size_request(-1, height)
-        LayerShell.set_exclusive_zone(self, height if reserve else 0)
+    def place(self, s: kp.Surface, panel: km.Panel, canvas: bool = False) -> None:
+        """At the surface's place: docked anchored to the bottom (a half to its own corner),
+        floating to the top left corner, by margins. On the canvas (resizing, moving) the
+        window is the whole screen, see-through, touched only at the part and its handles."""
+        key = (s.x, s.y, s.w, s.h, s.half, s.floating, canvas)
+        if key == self.placed:
+            return
+        self.placed = key
+        w = self.window
+        if canvas:
+            for edge in EDGES:
+                LayerShell.set_anchor(w, edge, True)
+                LayerShell.set_margin(w, edge, 0)
+            self.view.canvas_size = (panel.w, panel.h)
+            self.view.set_size_request(-1, -1)
+            w.set_default_size(panel.w, panel.h)
+            self._input(cairo.RectangleInt(s.x - HANDLE_ROOM, s.y - HANDLE_ROOM, s.w + 2 * HANDLE_ROOM, s.h + 2 * HANDLE_ROOM))
+            self.view.queue_draw()
+            return
+        self.view.canvas_size = None
+        self._input(None)
+        if s.floating:
+            anchors = {LayerShell.Edge.TOP: s.y, LayerShell.Edge.LEFT: s.x}
+        elif s.half == "left":
+            anchors = {LayerShell.Edge.BOTTOM: panel.h - s.y - s.h, LayerShell.Edge.LEFT: s.x}
+        elif s.half == "right":
+            anchors = {LayerShell.Edge.BOTTOM: panel.h - s.y - s.h, LayerShell.Edge.RIGHT: panel.w - s.x - s.w}
+        else:
+            anchors = {
+                LayerShell.Edge.BOTTOM: panel.h - s.y - s.h,
+                LayerShell.Edge.LEFT: s.x,
+                LayerShell.Edge.RIGHT: panel.w - s.x - s.w,
+            }
+        for edge in EDGES:
+            LayerShell.set_anchor(w, edge, edge in anchors)
+            LayerShell.set_margin(w, edge, int(anchors.get(edge, 0)))
+        stretched = s.half == "all" and not s.floating
+        w.set_default_size(-1 if stretched else s.w, s.h)
+        self.view.set_size_request(-1 if stretched else s.w, s.h)
+
+    def _input(self, rect) -> None:
+        """Where the window takes touches: `rect` only, or everywhere (None)."""
+        self._input_rect = rect
+        surface = self.window.get_surface()
+        if surface is not None:
+            # everywhere: a rectangle bigger than any screen (GTK takes no None here)
+            whole = cairo.RectangleInt(0, 0, 1 << 15, 1 << 15)
+            surface.set_input_region(cairo.Region(rect if rect is not None else whole))
+
+    def present(self) -> None:
+        self.window.present()
+        self._input(getattr(self, "_input_rect", None))
+
+    def destroy(self) -> None:
+        self.window.destroy()
+
+
+class RoomWindow:
+    """The keyboard's room at a screen's bottom: a strip that takes nothing but its exclusive
+    zone (no input, nothing drawn), so the app's window shrinks above the keyboard."""
+
+    def __init__(self, app, monitor):
+        self.window = _layer_window(app, monitor, ROOM_NAMESPACE)
+        for edge in (LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self.window, edge, True)
+        self.window.add_css_class("folio-keys-room")
+        self.window.set_default_size(-1, 1)
+        self.window.connect("map", lambda *_a: self._no_input())
+        self.room = None
+
+    def _no_input(self) -> None:
+        surface = self.window.get_surface()
+        if surface is not None:
+            surface.set_input_region(cairo.Region())
+
+    def set_room(self, px: int) -> None:
+        if px != self.room:
+            self.room = px
+            LayerShell.set_exclusive_zone(self.window, px)
+
+    def present(self) -> None:
+        self.window.present()
+
+    def destroy(self) -> None:
+        self.window.destroy()
 
 
 class FolioKeyboard:
     def __init__(self, shell, home: pathlib.Path | None = None):
         self.shell = shell
         self.home = home or pathlib.Path(os.path.expanduser("~"))
-        self.settings = load_settings(self.home)
+        self.settings = kp.load(self.home)
         self.typist = km.Typist()
         self.words = km.Words()
         self.tracker = km.WordTracker()
         self.suggestions: list = []
-        self.windows: dict = {}  # output -> KeyboardWindow
-        self.pieces: list = []
+        self.windows: dict = {}  # (output, half) -> KeyboardWindow
+        self.rooms: dict = {}  # output -> RoomWindow
+        self.surfaces: list = []
+        self.panels: list = []
+        self.ctx = kp.TALL
         self.text_input = None
         self.hidden = False
         self.moved: list = []  # (window id, back to) while stacked
         self._drag_base = None
+        self.canvas = False  # a part is being resized or moved (KeyboardWindow.place)
         self._claim()
         GLib.timeout_add_seconds(CLAIM_EVERY_S, self._claim)
 
@@ -115,36 +209,51 @@ class FolioKeyboard:
     def refresh(self) -> None:
         want = self.text_input is not None and not self.hidden
         panels = self._panels() if want else []
-        pieces = km.pieces(
-            panels, self.text_input, self.settings["arrange"], self.settings["share"]
-        )
-        for output in [o for o in self.windows if o not in {p.output for p in pieces}]:
-            self.windows.pop(output).destroy()
-        if not pieces:
+        self.panels = panels
+        self.ctx = kp.context(panels) if panels else self.ctx
+        mode = self.settings.mode(self.ctx)
+        surfaces, room = kp.surfaces(panels, self.text_input, mode, self.settings.tweak(self.ctx))
+        if self.ctx == kp.STACKED:
+            room = {}  # the window typed in goes up instead
+        keys = {(s.output, s.half) for s in surfaces}
+        for key in [k for k in self.windows if k not in keys]:
+            self.windows.pop(key).destroy()
+        for output in [o for o in self.rooms if o not in room]:
+            self.rooms.pop(output).destroy()
+        self.surfaces = surfaces
+        if not surfaces:
             self._type(self.typist.release_all())
             self._move_back()
-            self.pieces = []
+            self.canvas = False
             return
-        self.pieces = pieces
-        for piece in pieces:
-            window = self.windows.get(piece.output)
+        by_name = {p.name: p for p in panels}
+        for output, px in room.items():
+            monitor = self._monitor(output)
+            if monitor is None:
+                continue
+            strip = self.rooms.get(output) or self.rooms.setdefault(output, RoomWindow(self.shell.app, monitor))
+            strip.set_room(px)
+            strip.present()
+        for s in surfaces:
+            window = self.windows.get((s.output, s.half))
             if window is None:
-                monitor = self._monitor(piece.output)
+                monitor = self._monitor(s.output)
                 if monitor is None:
                     continue
-                window = self.windows[piece.output] = KeyboardWindow(self.shell.app, monitor)
+                window = self.windows[(s.output, s.half)] = KeyboardWindow(self.shell.app, monitor)
                 view = window.view
                 view.on_key = self._key
                 view.on_hide = self._hide
-                view.on_arrange = self._arrange
-                view.on_resize = lambda dy, done, p=piece.output: self._resize(p, dy, done)
-                view.on_reset = self._reset_size
+                view.on_mode = self._mode
+                view.on_handle = lambda name, dx, dy, done, o=s.output: self._handle(o, name, dx, dy, done)
+                view.on_reset = self._reset
                 view.on_suggest = self._pick
-            window.place(piece.height, reserve=not piece.whole_panel)
+                view.on_canvas = self._canvas
+            window.place(s, by_name[s.output], canvas=self.canvas)
             window.present()
         self._show_keys()
-        if pieces[0].whole_panel:
-            self._move_up(panels, pieces[0].output)
+        if self.ctx == kp.STACKED and mode != kp.FLOAT:
+            self._move_up(panels, surfaces[0].output)
         else:
             self._move_back()
 
@@ -154,17 +263,13 @@ class FolioKeyboard:
         shift = self.typist.shift and self.typist.page == km.LETTERS
         labels = {k.id: km.label(k, lookup, shift) for row in rows for k in row}
         self._lookup_now = lookup
-        for piece in self.pieces:
-            window = self.windows.get(piece.output)
+        mode = self.settings.mode(self.ctx)
+        for s in self.surfaces:
+            window = self.windows.get((s.output, s.half))
             if window is not None:
                 window.view.show_suggestions(self.suggestions)
                 window.view.show_keys(
-                    piece,
-                    rows,
-                    labels,
-                    self.typist.shift,
-                    self.typist.caps,
-                    self.settings["arrange"] == km.SPLIT,
+                    s, rows, labels, self.typist.shift, self.typist.caps, mode, kp.modes(self.ctx)
                 )
 
     def _lookup(self):
@@ -260,11 +365,6 @@ class FolioKeyboard:
         if haptics is not None:
             haptics.trigger("button-pressed")
 
-    def _reset_size(self) -> None:
-        self.settings["share"] = km.DEFAULT_SHARE
-        save_settings(self.home, self.settings)
-        self.refresh()
-
     def _hide(self) -> None:
         """Put away for the app typed in: duo-wc keeps it away until a tap in its text field
         (or the field anew) brings it back (put_keyboard_away). An older duo-wc: hidden here,
@@ -273,21 +373,39 @@ class FolioKeyboard:
             self.hidden = True
         self.refresh()
 
-    def _arrange(self) -> None:
-        self.settings["arrange"] = km.WHOLE if self.settings["arrange"] == km.SPLIT else km.SPLIT
-        save_settings(self.home, self.settings)
+    def _canvas(self, on: bool) -> None:
+        """Resizing or moving starts or ends: every part on the canvas meanwhile (and every
+        part in the resize mode when one is)."""
+        resizing = on and any(w.view.resizing for w in self.windows.values())
+        for window in self.windows.values():
+            window.view.resizing = resizing
+            window.view.queue_draw()
+        self.canvas = on
         self.refresh()
 
-    def _resize(self, output: str, dy: float, done: bool) -> None:
-        piece = next((p for p in self.pieces if p.output == output), None)
-        monitor = self._monitor(output)
-        if piece is None or monitor is None or piece.whole_panel:
+    def _mode(self, mode: str) -> None:
+        """Full, Split or Float, for the way the phone is held now (kept)."""
+        self.settings.set_mode(self.ctx, mode)
+        kp.save(self.home, self.settings)
+        self.refresh()
+
+    def _reset(self) -> None:
+        self.settings.reset(self.ctx)
+        kp.save(self.home, self.settings)
+        self.refresh()
+
+    def _handle(self, output: str, name: str, dx: float, dy: float, done: bool) -> None:
+        """A resize handle (or a floating keyboard's grab bar) dragged by (dx, dy) on the
+        screen since it was taken: from the adjustments as they were then (keysplace.drag)."""
+        panel = next((p for p in self.panels if p.name == output), None)
+        if panel is None:
             return
         if self._drag_base is None:
-            self._drag_base = piece.height
-        share = km.share_after_drag(self._drag_base, dy, monitor.get_geometry().height)
-        self.settings["share"] = share
+            self._drag_base = self.settings.tweak(self.ctx)
+        mode = self.settings.mode(self.ctx)
+        tweak = kp.drag(self._drag_base, mode, name, dx, dy, panel.w, panel.h)
+        self.settings.set_tweak(self.ctx, tweak)
         if done:
             self._drag_base = None
-            save_settings(self.home, self.settings)
+            kp.save(self.home, self.settings)
         self.refresh()

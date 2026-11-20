@@ -6,10 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import keysmodel as km
-from duofolio.keysmodel import Panel
 
-SIDE_BY_SIDE = [Panel("DSI-1", 0, 0, 538, 757), Panel("DSI-2", 564, 0, 538, 757)]
-STACKED = [Panel("DSI-1", 0, 538, 757, 538), Panel("DSI-2", 0, 0, 757, 538)]
 
 
 class Keys(unittest.TestCase):
@@ -43,43 +40,6 @@ class Keys(unittest.TestCase):
         self.assertEqual(km.label(km.rows(km.SYMBOLS)[3][0], lookup, False), "ABC")
 
 
-class Placement(unittest.TestCase):
-    def test_stacked_the_lower_panel_is_the_keyboard(self):
-        (piece,) = km.pieces(STACKED, focus="DSI-2", arrange=km.SPLIT, share=0.4)
-        self.assertEqual(
-            (piece.output, piece.height, piece.half, piece.whole_panel), ("DSI-1", 538, "all", True)
-        )
-        self.assertFalse(piece.can_split)
-
-    def test_side_by_side_split_puts_a_half_on_each_panel(self):
-        left, right = km.pieces(SIDE_BY_SIDE, focus="DSI-2", arrange=km.SPLIT, share=0.4)
-        self.assertEqual((left.output, left.half), ("DSI-1", "left"))
-        self.assertEqual((right.output, right.half), ("DSI-2", "right"))
-        self.assertEqual(left.height, round(757 * 0.4))
-        self.assertTrue(left.hide and not left.arrange)  # hide on the left, the choice on the right
-        self.assertTrue(right.arrange and not right.hide)
-
-    def test_side_by_side_whole_on_the_panel_being_typed_on(self):
-        (piece,) = km.pieces(SIDE_BY_SIDE, focus="DSI-2", arrange=km.WHOLE, share=0.4)
-        self.assertEqual((piece.output, piece.half), ("DSI-2", "all"))
-        self.assertTrue(piece.can_split and piece.hide and piece.arrange)
-
-    def test_one_panel_the_full_width(self):
-        (piece,) = km.pieces(SIDE_BY_SIDE[:1], focus="DSI-1", arrange=km.SPLIT, share=0.4)
-        self.assertEqual((piece.output, piece.half, piece.can_split), ("DSI-1", "all", False))
-
-    def test_the_size_stays_within_reason(self):
-        (low,) = km.pieces(SIDE_BY_SIDE[:1], focus="DSI-1", arrange=km.WHOLE, share=0.05)
-        (high,) = km.pieces(SIDE_BY_SIDE[:1], focus="DSI-1", arrange=km.WHOLE, share=0.95)
-        self.assertEqual(low.height, round(757 * km.MIN_SHARE))
-        self.assertEqual(high.height, round(757 * km.MAX_SHARE))
-
-    def test_dragging_the_bar_sets_the_size(self):
-        # the bar dragged 100 px up from a keyboard 300 high on a panel 757 high
-        self.assertAlmostEqual(km.share_after_drag(300, -100, 757), 400 / 757)
-        self.assertEqual(km.share_after_drag(300, 900, 757), km.MIN_SHARE)
-
-
 class Layout(unittest.TestCase):
     def test_the_whole_keyboard_fills_its_width_below_the_bar(self):
         laid = km.lay_out(km.rows(km.LETTERS), 538, 300, "all")
@@ -104,6 +64,12 @@ class Layout(unittest.TestCase):
         top_left = sorted((k for k in left if k.key.code in range(16, 26)), key=lambda k: k.x)
         self.assertEqual(len(top_left), 5)
         self.assertAlmostEqual(top_left[-1].x + top_left[-1].w, 538, delta=1)
+        # no key is cut in two but the space bar (g goes whole to one side)
+        units = {round(k.w / k.key.units, 3) for k in left + right if k.key.kind != "space"}
+        self.assertEqual(len(units), 1, units)  # the same key size on both sides
+        for laid in left + right:
+            self.assertTrue(0 <= laid.x and laid.x + laid.w <= 538 + 1e-6)  # within its half
+        self.assertEqual(sum(1 for k in left + right if k.key.code == 34), 1)  # g
         # the space bar is cut in two: a part on each side
         self.assertTrue(any(k.key.kind == "space" for k in left))
         self.assertTrue(any(k.key.kind == "space" for k in right))
@@ -196,20 +162,7 @@ class Typing(unittest.TestCase):
         self.assertEqual(sorted(t.release_all()), [(14, False), (16, False)])
 
 
-class Settings(unittest.TestCase):
-    def test_the_size_and_the_split_are_kept(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as d:
-            home = __import__("pathlib").Path(d)
-            self.assertEqual(
-                km.load_settings(home), {"share": km.DEFAULT_SHARE, "arrange": km.SPLIT}
-            )
-            km.save_settings(home, {"share": 0.5, "arrange": km.WHOLE})
-            self.assertEqual(km.load_settings(home), {"share": 0.5, "arrange": km.WHOLE})
-            (home / km.SETTINGS).write_text("{nonsense")
-            self.assertEqual(km.load_settings(home)["arrange"], km.SPLIT)
-
+class Labels(unittest.TestCase):
     def test_without_the_keymap_the_us_layout_s_labels(self):
         self.assertEqual(km.us_lookup(16, False), "q")
         self.assertEqual(km.us_lookup(16, True), "Q")

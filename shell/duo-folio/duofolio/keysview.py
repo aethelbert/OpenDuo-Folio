@@ -1,12 +1,17 @@
-"""Folio's on-screen keyboard on one panel (or its half of it): drawn here, touched here.
+"""Folio's on-screen keyboard on one screen (or its half of it): drawn here, touched here.
 
-One drawing area: the toolbar and the keys under it (keysmodel), as SwiftKey's on the Surface
-Duo: the toolbar's put-away button, and its menu (Resize; Split or Join side by side). Resize
-puts the keyboard in its resize mode: the keys dim inside an accent frame, a drag anywhere makes
-it taller or lower, Reset and OK under it. Every finger is followed on its own
-(EventControllerLegacy: touches by sequence), so fast typing with overlapping touches types
-every key. What a key does is the shell's (on_key); the window it is in never takes the
-keyboard focus, so the app's text field keeps it.
+One drawing area: the toolbar and the keys under it (keysmodel), after SwiftKey and Gboard on
+foldables. The toolbar has the put-away button, the suggestion strip and the menu button; the
+menu offers the modes (Full, Split, Float: keysplace) and Resize. Resize shows the keyboard's
+frame with a handle on each side: the top edge sets the height, the bottom edge lifts it, the
+left and right edges pull it in, a split half's inner edge sets the halves' width; a floating
+keyboard has a handle at its corner, and always a grab bar under its keys to move it. A handle's
+drag is measured on the screen (the surface's place, `surface.x/y`, added), so the keyboard
+following the finger does not change what the finger did.
+
+Every finger is followed on its own (EventControllerLegacy: touches by sequence), so fast typing
+with overlapping touches types every key. What a key does is the shell's (on_key); the window
+never takes the keyboard focus, so the app's text field keeps it.
 """
 
 from collections.abc import Callable
@@ -17,6 +22,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, Gtk, Pango, PangoCairo  # noqa: E402
 
 from . import keysmodel as km  # noqa: E402
+from . import keysplace as kp  # noqa: E402
 from . import tokens  # noqa: E402
 
 
@@ -35,8 +41,11 @@ DIM = _rgb(tokens.MIST)
 
 GAP = 4  # between key caps (logical px)
 RADIUS = 7
-BUTTON_W = 64  # the toolbar's buttons
-CHIP_W = 96  # the menu's chips, Reset and OK
+BUTTON_W = 56  # the toolbar's buttons
+CHIP_W = 96  # Reset and OK
+HANDLE = 44  # a resize handle's reach (px)
+NARROW = 320  # a part narrower than this opens its menu as a list over the keys
+MODE_NAMES = {kp.FULL: "Full", kp.SPLIT: "Split", kp.FLOAT: "Float"}
 
 
 class KeyboardView(Gtk.DrawingArea):
@@ -45,21 +54,27 @@ class KeyboardView(Gtk.DrawingArea):
         self.add_css_class("folio-keys")
         self.on_key: Callable[[km.Key, bool], None] = lambda _k, _p: None
         self.on_hide: Callable[[], None] = lambda: None
-        self.on_arrange: Callable[[], None] = lambda: None
-        self.on_resize: Callable[[float, bool], None] = lambda _dy, _done: None
+        self.on_mode: Callable[[str], None] = lambda _m: None
+        self.on_handle: Callable[[str, float, float, bool], None] = lambda _n, _x, _y, _d: None
         self.on_reset: Callable[[], None] = lambda: None
         self.on_suggest: Callable[[str], None] = lambda _word: None
+        # Resizing or moving, the part asks for the canvas: its window over the whole screen,
+        # see-through, the part drawn at its place in it (the finger's place is then the
+        # screen's, steady while the part moves). `canvas_size`: the screen's, while asked.
+        self.on_canvas: Callable[[bool], None] = lambda _on: None
+        self.canvas_size: tuple | None = None
         self.suggestions: list = []
         self.menu_open = False
         self.resizing = False
-        self.piece: km.Piece | None = None
+        self.surface: kp.Surface | None = None
+        self.mode = kp.FULL
+        self.offered: list = [kp.FULL, kp.FLOAT]
         self.rows: list = km.rows(km.LETTERS)
         self.labels: dict = {}
         self.shift = self.caps = False
-        self.split = False
         self.laid: list = []
         self._size = (0, 0)
-        self._touch: dict = {}  # sequence -> ("key", Laid) | ("hide",) | ("arrange",) | ("drag", y0)
+        self._touch: dict = {}  # sequence -> ("key", Laid) | (button,) | ("handle", name, gx, gy)
         self.set_draw_func(self._draw)
         legacy = Gtk.EventControllerLegacy()
         legacy.connect("event", self._event)
@@ -67,9 +82,10 @@ class KeyboardView(Gtk.DrawingArea):
 
     # -- what it shows ----------------------------------------------------------------------
 
-    def show_keys(self, piece, rows, labels, shift, caps, split) -> None:
-        self.piece, self.rows, self.labels = piece, rows, labels
-        self.shift, self.caps, self.split = shift, caps, split
+    def show_keys(self, surface, rows, labels, shift, caps, mode, offered) -> None:
+        self.surface, self.rows, self.labels = surface, rows, labels
+        self.shift, self.caps = shift, caps
+        self.mode, self.offered = mode, list(offered)
         self._size = (0, 0)  # laid out again on the next draw
         self.queue_draw()
 
@@ -80,55 +96,86 @@ class KeyboardView(Gtk.DrawingArea):
             self.suggestions = words
             self.queue_draw()
 
+    @property
+    def floating(self) -> bool:
+        return bool(self.surface and self.surface.floating)
+
     def _lay_out(self, w: int, h: int) -> None:
         if (w, h) != self._size:
-            half = self.piece.half if self.piece else "all"
-            self.laid = km.lay_out(self.rows, w, h, half)
+            half = self.surface.half if self.surface else "all"
+            keys_h = h - (kp.GRAB_H if self.floating else 0)
+            self.laid = km.lay_out(self.rows, w, keys_h, half)
             self._size = (w, h)
 
     def bar_buttons(self, w: int) -> dict:
-        """The toolbar's buttons (x, y, w, h), keyboard-local: the put-away button and the menu
-        button; with the menu open its chips (Resize, Split / Join, close); resizing, none."""
-        piece = self.piece
-        if piece is None or self.resizing:
+        """The toolbar's buttons (x, y, w, h), keyboard-local: the put-away button, the menu
+        button and the suggestions between them; with the menu open its chips (the modes,
+        Resize, close); resizing, none."""
+        s = self.surface
+        if s is None or self.resizing:
             return {}
         h = km.BAR_H - 8
-        # The menu where there is something to adjust (stacked, the keyboard is the panel).
-        has_menu = piece.half in ("all", "right") and (not piece.whole_panel or piece.can_split)
         if not self.menu_open:
             out = {}
             left, right = 6, w - 6
-            if piece.hide:
+            if s.hide:
                 out["hide"] = (6, 4, BUTTON_W, h)
                 left += BUTTON_W + 8
-            if has_menu:
+            if s.menu:
                 out["menu"] = (w - BUTTON_W - 6, 4, BUTTON_W, h)
                 right -= BUTTON_W + 8
-            # The suggestion strip between them (the half with the menu, or the whole keyboard).
-            if self.suggestions and (has_menu or piece.half == "all") and right > left:
+            if self.suggestions and (s.menu or s.half == "all") and right > left:
                 slot = (right - left) / len(self.suggestions)
                 for i, _word in enumerate(self.suggestions):
                     out["s%d" % i] = (left + i * slot, 4, slot - 6, h)
             return out
-        chips = []
-        if not piece.whole_panel:
-            chips.append("resize")
-        if piece.can_split:
-            chips.append("arrange")
-        out, x = {}, 6
+        chips = ["mode-" + m for m in self.offered] + ["resize"]
+        out = {"close": (w - BUTTON_W - 6, 4, BUTTON_W, h)}
+        if w < NARROW:
+            # A narrow part (a split half): the chips one per row, over the keys.
+            for i, name in enumerate(chips):
+                out[name] = (12, km.BAR_H + 6 + i * (h + 8), w - 24, h)
+            return out
+        room = w - BUTTON_W - 18
+        chip_w = min(84.0, (room - 6 * (len(chips) - 1)) / len(chips))
+        x = 6.0
         for name in chips:
-            out[name] = (x, 4, CHIP_W, h)
-            x += CHIP_W + 8
-        out["close"] = (w - BUTTON_W - 6, 4, BUTTON_W, h)
+            out[name] = (x, 4, chip_w, h)
+            x += chip_w + 6
+        return out
+
+    def handles(self, w: int, h: int) -> dict:
+        """The resize mode's handles (x, y, w, h), keyboard-local, by name (keysplace.drag)."""
+        s = self.surface
+        if s is None or not self.resizing:
+            return {}
+        if s.floating:
+            return {"corner": (w - HANDLE, h - HANDLE - kp.GRAB_H, HANDLE, HANDLE)}
+        out = {
+            "top": (w / 2 - 60, 0, 120, HANDLE / 2 + 6),
+            "bottom": (w / 2 - 60, h - HANDLE / 2 - 6, 120, HANDLE / 2 + 6),
+        }
+        mid = h / 2 - HANDLE
+        if s.half == "left":
+            out["left"] = (0, mid, HANDLE / 2 + 6, HANDLE * 2)
+            out["inner-left"] = (w - HANDLE / 2 - 6, mid, HANDLE / 2 + 6, HANDLE * 2)
+        elif s.half == "right":
+            out["inner-right"] = (0, mid, HANDLE / 2 + 6, HANDLE * 2)
+            out["right"] = (w - HANDLE / 2 - 6, mid, HANDLE / 2 + 6, HANDLE * 2)
+        else:
+            out["left"] = (0, mid, HANDLE / 2 + 6, HANDLE * 2)
+            out["right"] = (w - HANDLE / 2 - 6, mid, HANDLE / 2 + 6, HANDLE * 2)
         return out
 
     def resize_buttons(self, w: int, h: int) -> dict:
         """The resize mode's Reset and OK (x, y, w, h), in the middle of the keyboard."""
-        y = h / 2 + 12
-        return {
-            "reset": (w / 2 - CHIP_W - 8, y, CHIP_W, km.BAR_H),
-            "ok": (w / 2 + 8, y, CHIP_W, km.BAR_H),
-        }
+        y = h / 2 - km.BAR_H / 2
+        bw = min(CHIP_W, (w - 3 * 8) / 2)
+        return {"reset": (w / 2 - bw - 4, y, bw, km.BAR_H), "ok": (w / 2 + 4, y, bw, km.BAR_H)}
+
+    def grab_bar(self, w: int, h: int):
+        """A floating keyboard's grab bar under its keys (moves it); None docked."""
+        return (0, h - kp.GRAB_H, w, kp.GRAB_H) if self.floating else None
 
     # -- touches ----------------------------------------------------------------------------
 
@@ -146,27 +193,70 @@ class KeyboardView(Gtk.DrawingArea):
         elif kind in (Gdk.EventType.TOUCH_UPDATE, Gdk.EventType.MOTION_NOTIFY) and ok:
             self.touch_move(sequence, x, y)
         elif kind in (Gdk.EventType.TOUCH_END, Gdk.EventType.BUTTON_RELEASE):
-            self.touch_end(sequence, y if ok else None)
+            self.touch_end(sequence, x if ok else None, y if ok else None)
         elif kind == Gdk.EventType.TOUCH_CANCEL:
             self.touch_cancel()
         else:
             return False
         return True
 
-    def touch_begin(self, sequence, x: float, y: float) -> None:
-        w, h = self.get_width(), self.get_height()
+    def on_canvas_now(self) -> bool:
+        """Whether the window is the canvas now (it has the screen's size)."""
+        return self.canvas_size is not None and (self.get_width(), self.get_height()) == tuple(
+            self.canvas_size
+        )
+
+    def _offset(self) -> tuple:
+        s = self.surface
+        return (s.x, s.y) if s is not None and self.on_canvas_now() else (0, 0)
+
+    def _part_size(self) -> tuple:
+        s = self.surface
+        if s is not None and self.on_canvas_now():
+            return s.w, s.h
+        return self.get_width(), self.get_height()
+
+    def _on_screen(self, x: float, y: float) -> tuple:
+        if self.on_canvas_now():
+            return (x, y)  # the canvas is the screen
+        s = self.surface
+        return (x + (s.x if s else 0), y + (s.y if s else 0))
+
+    def touch_begin(self, sequence, sx: float, sy: float) -> None:
+        w, h = self._part_size()
         self._lay_out(w, h)
+        ox, oy = self._offset()
+        x, y = sx - ox, sy - oy  # the part's own coordinates
+        raw = (sx, sy)
+
+        def inside(r):
+            return r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
+
+        grab = self.grab_bar(w, h)
         if self.resizing:
-            for name, (bx, by, bw, bh) in self.resize_buttons(w, h).items():
-                if bx <= x < bx + bw and by <= y < by + bh:
+            for name, r in self.resize_buttons(w, h).items():
+                if inside(r):
                     self._touch[sequence] = (name,)
                     return
-            self._touch[sequence] = ("drag", y)
+            for name, r in self.handles(w, h).items():
+                if inside(r):
+                    self._touch[sequence] = ("handle", name, *self._on_screen(*raw))
+                    return
+            if grab and inside(grab):
+                self._touch[sequence] = ("handle", "move", *self._on_screen(*raw))
             return
-        if y < km.BAR_H:
-            for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
-                if bx <= x < bx + bw and by <= y < by + bh:
+        if grab and inside(grab):
+            self._touch[sequence] = ("handle", "move", *self._on_screen(*raw))
+            self.on_canvas(True)  # moved on the canvas
+            return
+        if y < km.BAR_H or self.menu_open:
+            for name, r in self.bar_buttons(w).items():
+                if inside(r):
                     self._touch[sequence] = (name,)
+                    return
+            if self.menu_open:
+                # beside the menu's chips: the menu closes, nothing is typed
+                self._touch[sequence] = ("close",)
             return
         hit = km.key_at(self.laid, x, y)
         if hit is not None:
@@ -174,40 +264,46 @@ class KeyboardView(Gtk.DrawingArea):
             self.on_key(hit.key, True)
             self.queue_draw()
 
-    def touch_move(self, sequence, _x: float, y: float) -> None:
+    def touch_move(self, sequence, x: float, y: float) -> None:
         what = self._touch.get(sequence)
-        if what and what[0] == "drag":
-            self.on_resize(y - what[1], False)
+        if what and what[0] == "handle":
+            gx, gy = self._on_screen(x, y)
+            self.on_handle(what[1], gx - what[2], gy - what[3], False)
 
-    def touch_end(self, sequence, y: float | None) -> None:
+    def touch_end(self, sequence, x: float | None = None, y: float | None = None) -> None:
         what = self._touch.pop(sequence, None)
         if not what:
             return
-        if what[0] == "key":
+        name = what[0]
+        if name == "key":
             self.on_key(what[1].key, False)
-            self.queue_draw()
-        elif what[0] == "hide":
+        elif name == "handle":
+            gx, gy = self._on_screen(x, y) if x is not None and y is not None else (what[2], what[3])
+            self.on_handle(what[1], gx - what[2], gy - what[3], True)
+            if what[1] == "move" and not self.resizing:
+                self.on_canvas(False)
+        elif name == "hide":
             self.menu_open = False
             self.on_hide()
-        elif what[0].startswith("s") and what[0][1:].isdigit():
-            i = int(what[0][1:])
+        elif name.startswith("s") and name[1:].isdigit():
+            i = int(name[1:])
             if i < len(self.suggestions):
                 self.on_suggest(self.suggestions[i])
-        elif what[0] == "menu":
+        elif name == "menu":
             self.menu_open = True
-        elif what[0] == "close":
+        elif name == "close":
             self.menu_open = False
-        elif what[0] == "resize":
+        elif name.startswith("mode-"):
+            self.menu_open = False
+            self.on_mode(name[5:])
+        elif name == "resize":
             self.menu_open, self.resizing = False, True
-        elif what[0] == "arrange":
-            self.menu_open = False
-            self.on_arrange()
-        elif what[0] == "ok":
+            self.on_canvas(True)
+        elif name == "ok":
             self.resizing = False
-        elif what[0] == "reset":
+            self.on_canvas(False)
+        elif name == "reset":
             self.on_reset()
-        elif what[0] == "drag":
-            self.on_resize((y if y is not None else what[1]) - what[1], True)
         self.queue_draw()
 
     def touch_cancel(self) -> None:
@@ -223,40 +319,67 @@ class KeyboardView(Gtk.DrawingArea):
     # -- drawing ----------------------------------------------------------------------------
 
     def _draw(self, _area, ctx, w: int, h: int) -> None:
+        if self.on_canvas_now():
+            import cairo
+
+            # the canvas: see-through but for the part, drawn at its place
+            ctx.save()
+            ctx.set_operator(cairo.OPERATOR_CLEAR)
+            ctx.paint()
+            ctx.restore()
+            ox, oy = self._offset()
+            pw, ph = self._part_size()
+            ctx.translate(ox, oy)
+            ctx.rectangle(0, 0, pw, ph)
+            ctx.clip()
+            self._draw_part(ctx, pw, ph)
+            return
+        self._draw_part(ctx, w, h)
+
+    def _draw_part(self, ctx, w: int, h: int) -> None:
         self._lay_out(w, h)
         ctx.set_source_rgb(*BACKGROUND)
-        ctx.paint()
-        # the toolbar: its buttons, or the menu's chips
-        for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
-            ctx.set_source_rgb(*SPECIAL)
-            _rounded(ctx, bx, by, bw, bh, bh / 2)
+        if self.floating:
+            _rounded(ctx, 0, 0, w, h, 14)
             ctx.fill()
+        else:
+            ctx.paint()
+        self._draw_bar(ctx, w, h, over_keys=False)
+        pressed = set(self.pressed())
+        self._draw_keys(ctx, pressed)
+        if self.menu_open and w < NARROW:
+            ctx.set_source_rgba(*BACKGROUND, 0.85)
+            ctx.rectangle(0, km.BAR_H, w, h - km.BAR_H)
+            ctx.fill()
+            self._draw_bar(ctx, w, h, over_keys=True)
+        grab = self.grab_bar(w, h)
+        if grab:
+            ctx.set_source_rgb(*DIM)
+            _rounded(ctx, w / 2 - 30, grab[1] + grab[3] / 2 - 2.5, 60, 5, 2.5)
+            ctx.fill()
+        if self.resizing:
+            self._draw_resizing(ctx, w, h)
+
+    def _draw_bar(self, ctx, w: int, h: int, over_keys: bool) -> None:
+        for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
+            if (by >= km.BAR_H) != over_keys:
+                continue
             if name.startswith("s") and name[1:].isdigit():
                 # a suggestion: plain text on the bar, the first one brighter
                 word = self.suggestions[int(name[1:])]
-                ctx.set_source_rgb(*BACKGROUND)
-                _rounded(ctx, bx, by, bw, bh, bh / 2)
-                ctx.fill()
                 _text(ctx, word, bx, by, bw, bh, 15, TEXT if name == "s0" else DIM)
                 continue
-            text = {
-                "hide": "⌄",
-                "menu": "⋯",
-                "close": "✕",
-                "resize": "Resize",
-                "arrange": "Join" if self.split else "Split",
-            }[name]
-            _text(
-                ctx,
-                text,
-                bx,
-                by,
-                bw,
-                bh,
-                15 if len(text) == 1 else 12,
-                TEXT if len(text) > 1 else DIM,
-            )
-        pressed = set(self.pressed())
+            current = name == "mode-" + self.mode
+            ctx.set_source_rgb(*(PRESSED if current else SPECIAL))
+            _rounded(ctx, bx, by, bw, bh, bh / 2)
+            ctx.fill()
+            text = {"hide": "⌄", "menu": "⋯", "close": "✕", "resize": "Resize"}.get(name)
+            if text is None:
+                text = MODE_NAMES.get(name[5:], name)
+            size = 15 if len(text) == 1 else 12
+            _text(ctx, text, bx, by, bw, bh, size, TEXT if len(text) > 1 or current else DIM)
+
+    def _draw_keys(self, ctx, pressed: set) -> None:
         for laid in self.laid:
             key = laid.key
             x, y, kw, kh = laid.x + GAP / 2, laid.y + GAP / 2, laid.w - GAP, laid.h - GAP
@@ -277,21 +400,28 @@ class KeyboardView(Gtk.DrawingArea):
             if label:
                 size = 20 if key.kind == "char" and len(label) == 1 else 15
                 _text(ctx, label, x, y, kw, kh, size, TEXT)
-        if self.resizing:
-            self._draw_resizing(ctx, w, h)
 
     def _draw_resizing(self, ctx, w: int, h: int) -> None:
-        """The resize mode over the keys: dimmed, an accent frame, the handle and its hint at
-        the top, Reset and OK."""
+        """The resize mode over the keys: dimmed, an accent frame, its handles, Reset and OK."""
         ctx.set_source_rgba(*BACKGROUND, 0.72)
         ctx.paint()
         ctx.set_source_rgb(*ON)
         ctx.set_line_width(2)
         _rounded(ctx, 2, 2, w - 4, h - 4, RADIUS)
         ctx.stroke()
-        _rounded(ctx, w / 2 - 40, 10, 80, 6, 3)
-        ctx.fill()
-        _text(ctx, "Drag to resize", 0, 20, w, 28, 13, TEXT)
+        for name, (hx, hy, hw, hh) in self.handles(w, h).items():
+            ctx.set_source_rgb(*ON)
+            if name in ("top", "bottom"):
+                y = 6 if name == "top" else h - 12
+                _rounded(ctx, w / 2 - 40, y, 80, 6, 3)
+            elif name == "corner":
+                _rounded(ctx, w - 26, h - kp.GRAB_H - 26, 18, 18, 4)
+            else:
+                x = 6 if hx < w / 2 else w - 12
+                _rounded(ctx, x, h / 2 - 30, 6, 60, 3)
+            ctx.fill()
+        hint = "Drag the corner to resize" if self.floating else "Drag the edges"
+        _text(ctx, hint, 0, h / 2 - km.BAR_H - 34, w, 28, 13, TEXT)
         for name, (bx, by, bw, bh) in self.resize_buttons(w, h).items():
             ctx.set_source_rgb(*(PRESSED if name == "ok" else SPECIAL))
             _rounded(ctx, bx, by, bw, bh, bh / 2)

@@ -136,6 +136,8 @@ DRAWERS = """
 .folio-search { background: %(SLAB)s; color: %(TEXT)s; border-radius: 14px; min-height: 44px;
   border: none; box-shadow: none; padding: 0 12px; }
 .folio-handle-window { background: transparent; }
+/* Folio's keyboard: its parts draw themselves (a floating one rounded), its room nothing. */
+.folio-keys-window, .folio-keys-room { background: transparent; }
 .folio-app-handle { background: alpha(%(MIST)s, 0.75); border-radius: 3px;
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.35); }
 """
