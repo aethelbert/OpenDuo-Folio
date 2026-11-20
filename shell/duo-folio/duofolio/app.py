@@ -432,9 +432,10 @@ def _build_class():
                 self._watch_notebook()
                 self._sync_handles()
                 # Folio's keyboard (duofolio/keyboard.py): made once the panels are known.
-                if getattr(self, "keyboard", None) is None:
-                    self.keyboard = FolioKeyboard(self)
-                self.keyboard.state_changed(self.wc_state)
+                # (Not `keyboard`: the classic shell's keyboard helper is that.)
+                if getattr(self, "folio_keys", None) is None:
+                    self.folio_keys = FolioKeyboard(self)
+                self.folio_keys.state_changed(self.wc_state)
             if message.get("event") == "power_menu":
                 self.show_power_menu(message.get("output"))
                 return
