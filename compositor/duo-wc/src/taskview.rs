@@ -241,18 +241,27 @@ pub struct Look {
     pub accent: [f32; 4],
     /// The cards' corner radius (logical px).
     pub radius: f64,
+    /// The span pad and the landing preview of a carried window.
+    pub zone: crate::fx::ZoneStyle,
 }
 
 /// The classic shell's overview.
-pub const CLASSIC: Look =
-    Look { background: BACKGROUND, placeholder: PLACEHOLDER, accent: ACCENT, radius: CARD_RADIUS };
+pub const CLASSIC: Look = Look {
+    background: BACKGROUND,
+    placeholder: PLACEHOLDER,
+    accent: ACCENT,
+    radius: CARD_RADIUS,
+    zone: crate::fx::ZONE_CLASSIC,
+};
 
-/// Folio's (shell/duo-folio tokens): Night behind, Slab placeholders, the Tide accent, rounder.
+/// Folio's (shell/duo-folio tokens): Night behind, Slab placeholders, the Tide accent; square
+/// cards and zones, as Folio's windows are square on the panels.
 pub const FOLIO: Look = Look {
     background: [0.059, 0.082, 0.149, 1.0],
     placeholder: [0.106, 0.141, 0.251, 1.0],
     accent: [0.180, 0.490, 0.455, 1.0],
-    radius: 20.0,
+    radius: 0.0,
+    zone: crate::fx::ZONE_FOLIO,
 };
 
 /// Folio's look when Folio's surfaces are on the panel (pure).
@@ -323,7 +332,8 @@ pub fn elements(
                 &format!("{name}/frame/{id}"),
                 crate::fx::RoundedBox {
                     rect: ring,
-                    radius: look.radius + f + 1.0,
+                    // Square cards (Folio): a square ring.
+                    radius: if look.radius > 0.0 { look.radius + f + 1.0 } else { 0.0 },
                     fill: [0.0; 4],
                     edge: look.accent,
                     border: f,
@@ -336,7 +346,7 @@ pub fn elements(
         // Rounded corners: the overview's background over the picture's
         // corners (cheaper than a clipping shader; not for a carried card,
         // which may be over other cards).
-        if !planned.dragged {
+        if !planned.dragged && look.radius > 0.0 {
             out.push(gfx.fx.rounded(
                 renderer,
                 &format!("{name}/corners/{id}"),
@@ -384,10 +394,10 @@ pub fn elements(
             renderer,
             &mut gfx.fx,
             &format!("{name}/ov"),
-            pad,
-            hot,
+            (pad, hot),
             plan.panel,
             scale,
+            (look.zone, look.accent),
         );
         for (i, e) in pad_elements.into_iter().enumerate() {
             out.insert(at + i, e);
@@ -1738,5 +1748,17 @@ mod tests {
         assert_eq!(super::look_of(["duo-dock", "duo-ambient"].into_iter()), super::CLASSIC);
         assert_eq!(super::look_of(["duo-dock", "duo-folio-home"].into_iter()), super::FOLIO);
         assert_eq!(super::look_of(std::iter::empty()), super::CLASSIC);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)] // the looks are constants: this pins their values
+    fn folio_cards_and_drop_zones_are_square_with_hairline_edges() {
+        let folio = super::FOLIO;
+        assert_eq!(folio.radius, 0.0);
+        assert_eq!(folio.zone.radius, 0.0);
+        assert!(folio.zone.border <= 1.0);
+        assert!(folio.zone.fill < 0.2 && folio.zone.fill_hot <= 0.2);
+        // the classic shell keeps its rounded cards and zones
+        assert!(super::CLASSIC.radius > 0.0 && super::CLASSIC.zone.radius > 0.0);
     }
 }

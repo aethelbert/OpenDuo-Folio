@@ -302,8 +302,55 @@ pub fn back_arrow_rect(arrow: &BackArrow, panel_w: f64) -> Rect {
     Rect::new(x, arrow.y - size / 2.0, size, size)
 }
 
-/// The span pad's look (the accent, faint; brighter while it is the
-/// target) on one panel: the pad (`pad`, this panel's frame; it reaches
+/// How the places a carried window can go are drawn: the span pad (faint,
+/// brighter while it is the target) and the preview of where the window
+/// would land. Alphas are the accent's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoneStyle {
+    /// The span pad's corner radius and edge width (logical px).
+    pub radius: f64,
+    pub border: f64,
+    /// The span pad's fill and edge, waiting and targeted.
+    pub fill: f32,
+    pub fill_hot: f32,
+    pub edge: f32,
+    pub edge_hot: f32,
+    /// The landing preview's corner radius, edge width, fill and edge.
+    pub preview_radius: f64,
+    pub preview_border: f64,
+    pub preview_fill: f32,
+    pub preview_edge: f32,
+}
+
+/// The classic shell's zones: rounded, a firm edge.
+pub const ZONE_CLASSIC: ZoneStyle = ZoneStyle {
+    radius: 14.0,
+    border: 2.0,
+    fill: 0.12,
+    fill_hot: 0.30,
+    edge: 0.55,
+    edge_hot: 0.95,
+    preview_radius: 18.0,
+    preview_border: 2.5,
+    preview_fill: 0.22,
+    preview_edge: 0.85,
+};
+
+/// Folio's: square like its windows, a hairline edge, a quiet wash.
+pub const ZONE_FOLIO: ZoneStyle = ZoneStyle {
+    radius: 0.0,
+    border: 1.0,
+    fill: 0.06,
+    fill_hot: 0.16,
+    edge: 0.35,
+    edge_hot: 0.80,
+    preview_radius: 0.0,
+    preview_border: 1.0,
+    preview_fill: 0.10,
+    preview_edge: 0.70,
+};
+
+/// The span pad's look (`style`, in `accent`) on one panel: the pad (`pad`, this panel's frame; it reaches
 /// over the hinge, so only its part on the panel shows) with the two-panels
 /// icon in the middle of that part. Front to back. `key` names the elements
 /// (one set per panel and per user: the carry, the overview).
@@ -311,10 +358,10 @@ pub fn span_pad_elements(
     renderer: &mut GlesRenderer,
     gfx: &mut Gfx,
     key: &str,
-    pad: Rect,
-    hot: bool,
+    (pad, hot): (Rect, bool),
     panel: (f64, f64),
     scale: f64,
+    (style, accent): (ZoneStyle, [f32; 4]),
 ) -> Vec<Element> {
     let mut out = Vec::new();
     let Some(part) = pad.intersect(Rect::new(0.0, 0.0, panel.0, panel.1)) else {
@@ -333,10 +380,10 @@ pub fn span_pad_elements(
         &format!("{key}/pad"),
         RoundedBox {
             rect: pad.inset(2.0),
-            radius: 14.0,
-            fill: premul(ACCENT, if hot { 0.30 } else { 0.12 }),
-            edge: premul(ACCENT, if hot { 0.95 } else { 0.55 }),
-            border: 2.0,
+            radius: style.radius,
+            fill: premul(accent, if hot { style.fill_hot } else { style.fill }),
+            edge: premul(accent, if hot { style.edge_hot } else { style.edge }),
+            border: style.border,
             soft: 0.0,
             invert: false,
         },

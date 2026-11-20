@@ -259,10 +259,10 @@ pub fn elements(
             &format!("drag/{name}/preview"),
             crate::fx::RoundedBox {
                 rect: preview.inset(6.0),
-                radius: 18.0,
-                fill: crate::fx::premul(accent, 0.22),
-                edge: crate::fx::premul(accent, 0.85),
-                border: 2.5,
+                radius: look.zone.preview_radius,
+                fill: crate::fx::premul(accent, look.zone.preview_fill),
+                edge: crate::fx::premul(accent, look.zone.preview_edge),
+                border: look.zone.preview_border,
                 soft: 0.0,
                 invert: false,
             },
@@ -277,10 +277,10 @@ pub fn elements(
             renderer,
             gfx,
             &format!("drag/{name}"),
-            pad,
-            hot,
+            (pad, hot),
             panel,
             scale_f,
+            (look.zone, look.accent),
         ));
     }
 
