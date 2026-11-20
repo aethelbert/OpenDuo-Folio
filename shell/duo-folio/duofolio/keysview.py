@@ -82,7 +82,12 @@ class KeyboardView(Gtk.DrawingArea):
 
     # -- touches ----------------------------------------------------------------------------
 
-    def _event(self, _controller, event) -> bool:
+    def _event(self, controller, event) -> bool:
+        # PyGObject hands the "event" signal no event (GdkEvent is not a boxed type it can
+        # pass): the controller has it.
+        event = event or controller.get_current_event()
+        if event is None:
+            return False
         kind = event.get_event_type()
         ok, x, y = event.get_position()
         sequence = event.get_event_sequence()
