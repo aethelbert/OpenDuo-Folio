@@ -20,7 +20,7 @@ from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import style, tokens
 from .appinfo import desktop_app_info
-from .appmenu import menu_entries
+from .appmenu import menu_entries, part_of
 from .barmodel import (
     Roles,
     content_roles,
@@ -39,7 +39,7 @@ from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
-from .shademodel import Readings, quick_icons, setting_tiles
+from .shademodel import Readings, quick_icons, setting_tiles, shade_face
 from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
@@ -454,7 +454,7 @@ def _build_class():
             if name == "apps" and state == "opening":
                 # Being pulled: up to date (unchanged apps keep their grid), no search left over.
                 home.apps.clear_search()
-                home.apps.set_entries(self._app_entries())
+                self._fill_apps()
             elif name == "shade" and state == "opening":
                 shades[output] = True
                 self._fill_shade(home)
@@ -552,8 +552,35 @@ def _build_class():
         def apps_changed(self):
             super().apps_changed()
             self._apps = None
+            self._fill_apps()
+
+        def _fill_apps(self) -> None:
+            """Every panel's app menu. Over two stacked lit panels the menu is one list spread
+            over both (duo-wc brings it up over the lower panel, then the upper): the first half
+            above, with the title and the search, the rest below. Otherwise each panel's menu
+            has every app."""
+            entries = self._app_entries()
+            lit = list((self.wc_state or {}).get("lit") or [])
+            layout = self._roles_now or self._layout()
+            upper, lower = self.homes.get(layout.first), self.homes.get(layout.second)
+            spread = (
+                layout.stacked
+                and upper is not None
+                and lower is not None
+                and upper is not lower
+                and getattr(upper, "apps", None) is not None
+                and getattr(lower, "apps", None) is not None
+                and layout.first in lit
+                and layout.second in lit
+            )
             for home in self._drawer_homes():
-                home.apps.set_entries(self._app_entries())
+                if spread and home in (upper, lower):
+                    index = 0 if home is upper else 1
+                    home.apps.set_spread(upper.apps if index else None)
+                    home.apps.set_entries(part_of(entries, index, 2))
+                else:
+                    home.apps.set_spread(None)
+                    home.apps.set_entries(entries)
 
         def _app_entries(self):
             if getattr(self, "_apps", None) is None:
@@ -619,9 +646,10 @@ def _build_class():
             layout = self._roles_now or self._layout()
             panels = [p for p in (layout.first, layout.second) if p]
             two = len(panels) == 2 and len(set(panels)) == 2 and all(p in lit for p in panels)
-            # Both panels lit: the notes face on the first, every setting on the second, and
-            # the time on the second only (one clock). One panel: notes, a second pull for more.
-            face = "settings" if two and home.name == panels[-1] else "notes"
+            # Both panels lit: the notes on one, every setting on the other (stacked: the
+            # controls above), the time with the settings only (one clock). One panel: notes,
+            # a second pull for more (shademodel.shade_face).
+            face = shade_face(home.name, tuple(panels) if two else (home.name,), layout.stacked)
             now = GLib.DateTime.new_now_local()
             percent, _charge = self.state.get("battery") or (None, None)
             date_line = (now.format("%a %-d %b") or "") + (

@@ -108,3 +108,15 @@ def setting_tiles(r: Readings) -> list[SettingTile]:
             accent=True,
         ),
     ]
+
+
+def shade_face(panel: str, panels: tuple, stacked: bool) -> str:
+    """Which face the shade shows on `panel` when it comes down over the lit `panels` (the
+    layout's roles: side by side left then right, stacked upper then lower). Side by side: the
+    notes on the first panel, every setting on the second. Stacked: the controls on the upper
+    panel, where the shade starts, and the notifications below them (as the Surface Duo's
+    Android did). One panel: the notes; a second pull shows every setting."""
+    if len(panels) < 2:
+        return "notes"
+    settings_on = panels[0] if stacked else panels[-1]
+    return "settings" if panel == settings_on else "notes"

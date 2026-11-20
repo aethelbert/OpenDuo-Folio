@@ -5,8 +5,8 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from duofolio.appmenu import AppEntry, matches, menu_entries
-from duofolio.shademodel import Readings, SettingTile, quick_icons, setting_tiles
+from duofolio.appmenu import AppEntry, matches, menu_entries, part_of
+from duofolio.shademodel import Readings, SettingTile, quick_icons, setting_tiles, shade_face
 
 
 class Info:
@@ -116,3 +116,27 @@ class Shade(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShadeFaces(unittest.TestCase):
+    def test_side_by_side_notes_on_the_first_settings_on_the_second(self):
+        self.assertEqual(shade_face("DSI-1", ("DSI-1", "DSI-2"), stacked=False), "notes")
+        self.assertEqual(shade_face("DSI-2", ("DSI-1", "DSI-2"), stacked=False), "settings")
+
+    def test_stacked_the_controls_on_the_upper_panel_notifications_below(self):
+        # stacked roles: first = the upper panel, second = the lower one
+        self.assertEqual(shade_face("DSI-2", ("DSI-2", "DSI-1"), stacked=True), "settings")
+        self.assertEqual(shade_face("DSI-1", ("DSI-2", "DSI-1"), stacked=True), "notes")
+
+    def test_one_panel_starts_on_the_notes(self):
+        self.assertEqual(shade_face("DSI-1", ("DSI-1",), stacked=False), "notes")
+        self.assertEqual(shade_face("DSI-1", ("DSI-1",), stacked=True), "notes")
+
+
+class SpreadMenu(unittest.TestCase):
+    def test_stacked_the_list_runs_on_from_the_upper_panel_to_the_lower(self):
+        apps = list("abcde")
+        self.assertEqual(part_of(apps, 0, 2), ["a", "b", "c"])
+        self.assertEqual(part_of(apps, 1, 2), ["d", "e"])
+        self.assertEqual(part_of(apps, 0, 1), apps)  # one panel: every app
+        self.assertEqual(part_of([], 1, 2), [])

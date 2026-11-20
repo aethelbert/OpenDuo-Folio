@@ -90,6 +90,31 @@ check(shown_apps() == [], "nothing matches: none shown")
 menu.clear_search()
 spin(400)
 check(len(shown_apps()) == 14, "cleared: every app again")
+
+# Stacked panels: the lower menu continues the upper one's list; one search, above, narrows both.
+lower = AppMenuView()
+lower.set_entries(entries[7:])
+w_low = show(lower)
+lower.set_spread(menu)
+spin(200)
+check(
+    not lower.search.get_visible() and not lower.title.get_visible(),
+    "the lower half: no title, no search",
+)
+menu.search.set_text("App 1")
+spin(400)
+low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
+check(
+    len(low_shown) == 4, "the search above narrows the lower half (App 10-13): %d" % len(low_shown)
+)
+lower.set_spread(None)
+spin(400)
+check(lower.search.get_visible(), "one panel again: its own search")
+low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
+check(len(low_shown) == 7, "and its own (empty) search keeps every app: %d" % len(low_shown))
+menu.clear_search()
+spin(400)
+w_low.close()
 render(menu, os.path.join(OUT, "apps.png"), background=tokens.NIGHT)
 check(len(colours(os.path.join(OUT, "apps.png"))) > 3, "the app menu picture has colours")
 w1.close()

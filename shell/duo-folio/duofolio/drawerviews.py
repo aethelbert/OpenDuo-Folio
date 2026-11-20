@@ -55,10 +55,12 @@ class AppMenuView(Gtk.Box):
         self.buttons: dict[str, Gtk.Button] = {}
         self._key: tuple = ()
         self.append(_handle())
-        title = Gtk.Label(label="Apps", xalign=0)
+        self.title = title = Gtk.Label(label="Apps", xalign=0)
         title.add_css_class("folio-drawer-title")
         title.set_margin_start(PAD)
         self.append(title)
+        # Over stacked panels the lower menu continues the upper one's list (set_spread).
+        self._above: AppMenuView | None = None
         # Search: the grid narrows as a name is typed (appmenu.matches).
         self.search = Gtk.SearchEntry(placeholder_text="Search apps")
         self.search.add_css_class("folio-search")
@@ -92,7 +94,24 @@ class AppMenuView(Gtk.Box):
 
     def _keep(self, child) -> bool:
         entry = getattr(child.get_child(), "_entry", None)
-        return entry is None or matches(entry, self.search.get_text())
+        search = (self._above or self).search
+        return entry is None or matches(entry, search.get_text())
+
+    def set_spread(self, above: "AppMenuView | None") -> None:
+        """Stacked panels: this menu continues `above`'s list (its title and search are that
+        one's, and that search narrows this list too). None: a whole menu of its own."""
+        if above is self._above:
+            return
+        if self._above is not None:
+            self._above.search.disconnect(self._follow)
+        self._above = above
+        self.title.set_visible(above is None)
+        self.search.set_visible(above is None)
+        if above is not None:
+            self._follow = above.search.connect(
+                "search-changed", lambda _e: self.grid.invalidate_filter()
+            )
+        self.grid.invalidate_filter()
 
     def clear_search(self) -> None:
         self.search.set_text("")
