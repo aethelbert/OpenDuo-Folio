@@ -6,9 +6,12 @@ iPhone Duo's in landscape):
 - **Full**: along the bottom of the screen typed on (stacked: the whole lower screen, at first).
 - **Split**: where two thumbs have room (a wide screen: one screen on its side, or the lower of
   stacked screens) one keyboard across the width, its halves' keys at the far left and far
-  right under the thumbs, iOS's split layout (keysmodel.split_rows), the keyboard's background
+  right under the thumbs (keysmodel.split_rows), the keyboard's background
   joining them through the middle; side by side, a half at the bottom of each screen. Not on a
   tall single screen.
+- The keys as Samsung's keyboard on the Galaxy Z Fold (keysmodel), the number row over them
+  unless turned off (`Settings.numbers`); docked at the bottom, a strip under the keys keeps the
+  handle (the swipe-up cue) in view, as on the Fold.
 - **Float**: a compact keyboard over the app, moved by its grab bar, sized from its corner.
 - **Resize** (Full and Split): the top edge sets the height, the bottom edge lifts it off the
   bottom, the left and right edges pull it in; Split's inner edges set the halves' width.
@@ -41,6 +44,9 @@ FLOAT_ASPECT = 0.55  # a floating keyboard's keys: this high for its width
 BAR_H = 40  # the toolbar (keysmodel.BAR_H)
 GRAB_H = 22  # a floating keyboard's grab bar, under its keys
 FLOAT_GAP = 24  # a new floating keyboard's distance from the bottom
+# Docked at the bottom, the keyboard keeps a strip under its keys for the handle (the swipe-up
+# cue), as on the Fold: the shell's handle window's height (app.HandleWindow, tokens.px(16)).
+NAV_H = 20
 
 
 @dataclass
@@ -71,6 +77,7 @@ class Surface:
     hide: bool  # its toolbar has the put-away button
     menu: bool  # ... and the menu (modes, resize)
     split_w: int = 0  # split: each half's keys, this wide at either end
+    nav: int = 0  # the handle's strip under the keys (docked at the bottom)
 
 
 def context(panels: list) -> str:
@@ -126,6 +133,7 @@ def surfaces(panels: list, focus: str | None, mode: str, t: Tweak) -> tuple:
         x, y = int(_clamp(x, 0, here.w - w)), int(_clamp(y, 0, max(0, here.h - h)))
         return [Surface(here.name, x, y, w, h, "all", True, True, True)], {}
     bottom = round(_clamp(t.bottom, 0, 10_000))
+    nav = NAV_H if bottom == 0 else 0
     if mode == SPLIT and ctx == BOOK:
         a, b = sorted(panels[:2], key=lambda p: p.x)
         out, room = [], {}
@@ -136,7 +144,17 @@ def surfaces(panels: list, focus: str | None, mode: str, t: Tweak) -> tuple:
             h = _height(t, p.h)
             out.append(
                 Surface(
-                    p.name, x, p.h - bottom - h, w, h, half, False, half == "left", half == "right"
+                    p.name,
+                    x,
+                    p.h - bottom - h,
+                    w,
+                    h,
+                    half,
+                    False,
+                    half == "left",
+                    half == "right",
+                    0,
+                    nav,
                 )
             )
             room[p.name] = h + bottom
@@ -146,9 +164,9 @@ def surfaces(panels: list, focus: str | None, mode: str, t: Tweak) -> tuple:
     w = here.w - round(t.left) - round(t.right)
     if mode == SPLIT:
         hw = min(round(here.w * _clamp(t.half, MIN_HALF, MAX_HALF)), w // 2)
-        s = Surface(here.name, round(t.left), y, w, h, "split", False, True, True, hw)
+        s = Surface(here.name, round(t.left), y, w, h, "split", False, True, True, hw, nav)
         return [s], {here.name: h + bottom}
-    return [Surface(here.name, round(t.left), y, w, h, "all", False, True, True)], {
+    return [Surface(here.name, round(t.left), y, w, h, "all", False, True, True, 0, nav)], {
         here.name: h + bottom
     }
 
@@ -194,8 +212,9 @@ def drag(
 class Settings:
     """The mode and the adjustments for each way of holding the phone."""
 
-    def __init__(self, contexts: dict):
+    def __init__(self, contexts: dict, numbers: bool = True):
         self.contexts = contexts
+        self.numbers = numbers  # the number row over the letters (everywhere)
 
     @classmethod
     def load(cls, data: dict) -> "Settings":
@@ -210,14 +229,16 @@ class Settings:
                 if k in names and isinstance(v, (int, float)):
                     setattr(tweak, k, float(v))
             contexts[ctx] = {"mode": mode, "tweak": tweak}
-        return cls(contexts)
+        numbers = (data or {}).get("numbers")
+        return cls(contexts, numbers if isinstance(numbers, bool) else True)
 
     def dump(self) -> dict:
         return {
             "contexts": {
                 ctx: {"mode": e["mode"], "tweak": asdict(e["tweak"])}
                 for ctx, e in self.contexts.items()
-            }
+            },
+            "numbers": self.numbers,
         }
 
     def _entry(self, ctx: str) -> dict:

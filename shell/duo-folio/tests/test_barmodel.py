@@ -180,6 +180,15 @@ class Bar(unittest.TestCase):
         # an external display's window: not a panel of the phone
         self.assertEqual(handle_panels([win(output="HDMI-A-1")], panels), set())
 
+    def test_stacked_the_handle_is_only_at_the_bottom_of_the_device(self):
+        panels = ("DSI-1", "DSI-2")
+        # an app on the upper panel, one spread over both: the handle at the very bottom only
+        for w in (win(output="DSI-2"), win(output=None, spanned=True), win(output="DSI-1")):
+            self.assertEqual(handle_panels([w], panels, lower="DSI-1"), {"DSI-1"})
+        self.assertEqual(
+            handle_panels([win(output="DSI-2", minimized=True)], panels, lower="DSI-1"), set()
+        )
+
     def test_content_stays_on_its_screen_whatever_the_rotation(self):
         # the Journal on DSI-1, Today on DSI-2: by the screen, not by where it is laid out
         self.assertEqual(content_roles(["DSI-2", "DSI-1"]), ("DSI-1", "DSI-2"))

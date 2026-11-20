@@ -2,9 +2,10 @@
 
 One drawing area: the toolbar and the keys under it (keysmodel), after SwiftKey and Gboard on
 foldables. The toolbar has the put-away button, the suggestion strip and the menu button; the
-menu offers the modes (Full, Split, Float: keysplace), Resize and Move. Split on a wide screen
-is one keyboard, iOS's halves at its two ends (keysmodel.split_rows), its background between
-them. Resize shows the keyboard's frame with a handle on each side: the top edge sets the
+menu offers the modes (Full, Split, Float: keysplace), Resize, Move and the number row. Split
+on a wide screen is one keyboard, the Fold's halves against its two ends (keysmodel.split_rows),
+its background between them. Docked at the bottom, a strip under the keys shows the handle (the
+swipe-up cue) as the shell's own does. Resize shows the keyboard's frame with a handle on each side: the top edge sets the
 height, the bottom edge lifts it, the left and right edges pull it in, the halves' inner edges
 set their width; a floating keyboard has a handle at its corner. Move: a drag anywhere on the
 keyboard moves it. A floating keyboard moves by its grab bar, under its keys, and by its
@@ -48,6 +49,7 @@ BUTTON_W = 56  # the toolbar's buttons
 CHIP_W = 96  # Reset and OK
 HANDLE = 44  # a resize handle's reach (px)
 NARROW = 320  # a part narrower than this opens its menu as a list over the keys
+HANDLE_PILL = (tokens.px(112), tokens.px(5))  # the shell's handle (app.HandleWindow)
 MODE_NAMES = {kp.FULL: "Full", kp.SPLIT: "Split", kp.FLOAT: "Float"}
 
 
@@ -61,6 +63,8 @@ class KeyboardView(Gtk.DrawingArea):
         self.on_handle: Callable[[str, float, float, bool], None] = lambda _n, _x, _y, _d: None
         self.on_reset: Callable[[], None] = lambda: None
         self.on_suggest: Callable[[str], None] = lambda _word: None
+        self.on_numbers: Callable[[], None] = lambda: None
+        self.numbers = False  # the number row is on (its menu chip shows so)
         # Resizing or moving, the part asks for the canvas: its window over the whole screen,
         # see-through, the part drawn at its place in it (the finger's place is then the
         # screen's, steady while the part moves). `canvas_size`: the screen's, while asked.
@@ -111,9 +115,11 @@ class KeyboardView(Gtk.DrawingArea):
     def _lay_out(self, w: int, h: int) -> None:
         if (w, h) != self._size:
             half = self.surface.half if self.surface else "all"
-            keys_h = h - (kp.GRAB_H if self.floating else 0)
+            keys_h = (
+                h - (kp.GRAB_H if self.floating else 0) - (self.surface.nav if self.surface else 0)
+            )
             if half == "all":
-                self.laid = km.lay_out(self.rows, w, keys_h, half)
+                self.laid = km.lay_out(self.rows, w, keys_h)
             else:
                 left, right = self.split or km.split_rows(km.LETTERS)
                 if half == "split":
@@ -147,7 +153,7 @@ class KeyboardView(Gtk.DrawingArea):
                 for i, _word in enumerate(self.suggestions):
                     out["s%d" % i] = (left + i * slot, 4, slot - 6, h)
             return out
-        chips = ["mode-" + m for m in self.offered] + ["resize", "move"]
+        chips = ["mode-" + m for m in self.offered] + ["resize", "move", "numbers"]
         out = {"close": (w - BUTTON_W - 6, 4, BUTTON_W, h)}
         if w < NARROW:
             # A narrow keyboard: the chips in two columns, over the keys.
@@ -339,6 +345,9 @@ class KeyboardView(Gtk.DrawingArea):
         elif name == "resize":
             self.menu_open, self.resizing = False, True
             self.on_canvas(True)
+        elif name == "numbers":
+            self.menu_open = False
+            self.on_numbers()
         elif name == "move":
             self.menu_open, self.moving = False, True
             self.on_canvas(True)
@@ -395,6 +404,14 @@ class KeyboardView(Gtk.DrawingArea):
             ctx.rectangle(0, km.BAR_H, w, h - km.BAR_H)
             ctx.fill()
             self._draw_bar(ctx, w, h, over_keys=True)
+        nav = self.surface.nav if self.surface else 0
+        if nav:
+            # the handle, where the shell's own is (app.HandleWindow: centred in its strip)
+            ctx.set_source_rgba(*DIM, 0.75)
+            _rounded(
+                ctx, w / 2 - HANDLE_PILL[0] / 2, h - nav / 2 - HANDLE_PILL[1] / 2, *HANDLE_PILL, 3
+            )
+            ctx.fill()
         grab = self.grab_bar(w, h)
         if grab:
             ctx.set_source_rgb(*DIM)
@@ -414,13 +431,18 @@ class KeyboardView(Gtk.DrawingArea):
                 word = self.suggestions[int(name[1:])]
                 _text(ctx, word, bx, by, bw, bh, 15, TEXT if name == "s0" else DIM)
                 continue
-            current = name == "mode-" + self.mode
+            current = name == "mode-" + self.mode or (name == "numbers" and self.numbers)
             ctx.set_source_rgb(*(PRESSED if current else SPECIAL))
             _rounded(ctx, bx, by, bw, bh, bh / 2)
             ctx.fill()
-            text = {"hide": "⌄", "menu": "⋯", "close": "✕", "resize": "Resize", "move": "Move"}.get(
-                name
-            )
+            text = {
+                "hide": "⌄",
+                "menu": "⋯",
+                "close": "✕",
+                "resize": "Resize",
+                "move": "Move",
+                "numbers": "123",
+            }.get(name)
             if text is None:
                 text = MODE_NAMES.get(name[5:], name)
             size = 15 if len(text) == 1 else 12

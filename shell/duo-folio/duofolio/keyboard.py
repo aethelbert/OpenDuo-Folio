@@ -3,7 +3,7 @@
 - duo-wc says when a text field wants a keyboard (its state's `text_input`: the panel of the
   window typed in, `text_window`: that window) and types the keys into the seat (`type_key`);
   Folio claims the keyboard (`claim_keyboard`, renewed) so the stock one stays hidden.
-- Where and how (keysplace): Full, Split (iOS's split layout) or Float, adjusted by its resize
+- Where and how (keysplace): Full, Split (the Fold's split layout) or Float, adjusted by its resize
   handles and moved (Move; a floating one by its grab bar or toolbar too), kept for each
   way the phone is held (~/.config/duo-folio/keyboard.json). A layer surface per part (the
   keyboard, or each half; KeyboardView), on the overlay layer, never focused, placed by its
@@ -264,6 +264,7 @@ class FolioKeyboard:
                 view.on_reset = self._reset
                 view.on_suggest = self._pick
                 view.on_canvas = self._canvas
+                view.on_numbers = self._numbers
             window.place(s, by_name[s.output], canvas=self.canvas)
             window.present()
         self._show_keys()
@@ -273,8 +274,9 @@ class FolioKeyboard:
             self._move_back()
 
     def _show_keys(self) -> None:
-        rows = km.rows(self.typist.page)
-        split = km.split_rows(self.typist.page)
+        numbers = self.settings.numbers
+        rows = km.rows(self.typist.page, numbers)
+        split = km.split_rows(self.typist.page, numbers)
         lookup = self._lookup()
         shift = self.typist.shift and self.typist.page == km.LETTERS
         every = [k for row in (*rows, *split[0], *split[1]) for k in row]
@@ -285,6 +287,7 @@ class FolioKeyboard:
             window = self.windows.get((s.output, s.half))
             if window is not None:
                 window.view.show_suggestions(self.suggestions)
+                window.view.numbers = numbers
                 window.view.show_keys(
                     s,
                     rows,
@@ -413,6 +416,12 @@ class FolioKeyboard:
         self.settings.set_mode(self.ctx, mode)
         kp.save(self.home, self.settings)
         self.refresh()
+
+    def _numbers(self) -> None:
+        """The number row on or off (everywhere, kept)."""
+        self.settings.numbers = not self.settings.numbers
+        kp.save(self.home, self.settings)
+        self._show_keys()
 
     def _reset(self) -> None:
         self.settings.reset(self.ctx)

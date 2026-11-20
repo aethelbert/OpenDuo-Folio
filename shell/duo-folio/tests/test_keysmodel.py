@@ -41,7 +41,7 @@ class Keys(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     def test_the_whole_keyboard_fills_its_width_below_the_bar(self):
-        laid = km.lay_out(km.rows(km.LETTERS), 538, 300, "all")
+        laid = km.lay_out(km.rows(km.LETTERS), 538, 300)
         first = [k for k in laid if k.key.code == 16][0]  # q
         last = [k for k in laid if k.key.code == 25][0]  # p
         self.assertAlmostEqual(first.x, 0, delta=1)
@@ -50,72 +50,75 @@ class Layout(unittest.TestCase):
         self.assertAlmostEqual(max(k.y + k.h for k in laid), 300, delta=1)
         self.assertEqual(len(laid), sum(len(r) for r in km.rows(km.LETTERS)))
 
-    def test_split_each_half_spreads_over_its_own_panel(self):
-        rows = km.rows(km.LETTERS)
-        left = km.lay_out(rows, 538, 300, "left")
-        right = km.lay_out(rows, 538, 300, "right")
-        left_codes = {k.key.code for k in left}
-        right_codes = {k.key.code for k in right}
-        self.assertIn(16, left_codes)  # q left
-        self.assertIn(25, right_codes)  # p right
-        self.assertNotIn(25, left_codes)
-        # the top row: five keys on each panel, each across the panel
-        top_left = sorted((k for k in left if k.key.code in range(16, 26)), key=lambda k: k.x)
-        self.assertEqual(len(top_left), 5)
-        self.assertAlmostEqual(top_left[-1].x + top_left[-1].w, 538, delta=1)
-        # no key is cut in two but the space bar (g goes whole to one side)
-        units = {round(k.w / k.key.units, 3) for k in left + right if k.key.kind != "space"}
-        self.assertEqual(len(units), 1, units)  # the same key size on both sides
-        for laid in left + right:
-            self.assertTrue(0 <= laid.x and laid.x + laid.w <= 538 + 1e-6)  # within its half
-        self.assertEqual(sum(1 for k in left + right if k.key.code == 34), 1)  # g
-        # the space bar is cut in two: a part on each side
-        self.assertTrue(any(k.key.kind == "space" for k in left))
-        self.assertTrue(any(k.key.kind == "space" for k in right))
+    def test_the_number_row_when_asked(self):
+        rows = km.rows(km.LETTERS, numbers=True)
+        self.assertEqual([k.code for k in rows[0]], list(range(2, 12)))  # 1 .. 0
+        self.assertEqual([k.code for k in rows[1]], list(range(16, 26)))  # q .. p
+        self.assertEqual(len(km.rows(km.LETTERS)), 4)  # without: as before
+        # the symbols page has its digits already
+        self.assertEqual(km.rows(km.SYMBOLS, numbers=True), km.rows(km.SYMBOLS))
 
     def test_a_finger_finds_its_key(self):
-        laid = km.lay_out(km.rows(km.LETTERS), 538, 300, "all")
+        laid = km.lay_out(km.rows(km.LETTERS), 538, 300)
         q = [k for k in laid if k.key.code == 16][0]
         self.assertIs(km.key_at(laid, q.x + 3, q.y + 3), q)
         self.assertIsNone(km.key_at(laid, 5, 5))  # the bar
 
 
 class SplitLayout(unittest.TestCase):
-    """iOS's split keyboard (the iPad's; the iPhone Duo's in landscape): a whole keyboard for
-    each thumb, shift, space and the page key on both sides."""
+    """The split keyboard as Samsung's on the Galaxy Z Fold (the owner's picture): a keyboard
+    for each thumb, the left one against the left edge, the right one against the right edge;
+    A-G and H-L in by half a key; Backspace after M, Return after the right space bar."""
 
-    def ids(self, rows):
-        return [[k.id for k in row] for row in rows]
+    def visible(self, row):
+        return [k for k in row if k.kind != "gap"]
 
-    def test_the_letters_as_ios_splits_them(self):
+    def test_the_letters_as_the_fold_splits_them(self):
         left, right = km.split_rows(km.LETTERS)
         self.assertEqual([k.code for k in left[0]], [16, 17, 18, 19, 20])  # q w e r t
-        self.assertEqual([k.code for k in right[0]][:5], [21, 22, 23, 24, 25])  # y u i o p
-        self.assertEqual(right[0][-1].kind, "backspace")
-        self.assertEqual([k.code for k in left[1]], [30, 31, 32, 33, 34])  # a s d f g
-        self.assertEqual([k.code for k in right[1]][:4], [35, 36, 37, 38])  # h j k l
-        self.assertEqual(right[1][-1].kind, "enter")
-        self.assertEqual(left[2][0].kind, "shift")
-        self.assertEqual(right[2][-1].kind, "shift")
-        self.assertIn("space", [k.kind for k in left[3]])
-        self.assertIn("space", [k.kind for k in right[3]])
-        self.assertIn("page", [k.kind for k in left[3]])
+        self.assertEqual([k.code for k in right[0]], [21, 22, 23, 24, 25])  # y u i o p
+        self.assertEqual(left[1][0].kind, "gap")  # a .. g in by half a key
+        self.assertEqual([k.code for k in self.visible(left[1])], [30, 31, 32, 33, 34])
+        self.assertEqual(right[1][0].kind, "gap")
+        self.assertEqual([k.code for k in self.visible(right[1])], [35, 36, 37, 38])  # h j k l
+        self.assertEqual([k.kind for k in left[2]], ["shift", "char", "char", "char", "char"])
+        self.assertEqual([k.code for k in left[2][1:]], [44, 45, 46, 47])  # z x c v
+        b_to_m = self.visible(right[2])
+        self.assertEqual([k.code for k in b_to_m[:3]], [48, 49, 50])
+        self.assertEqual(b_to_m[3].kind, "backspace")
+        self.assertEqual([k.kind for k in left[3]], ["page", "char", "space"])  # !#1 , space
+        self.assertEqual(left[3][1].code, km.COMMA)
+        self.assertEqual([k.kind for k in right[3]], ["space", "char", "enter"])  # space . enter
+        self.assertEqual(right[3][1].code, km.DOT)
         every = [k.id for rows in (left, right) for row in rows for k in row]
         self.assertEqual(len(every), len(set(every)))  # a key's id is its own (pressed keys)
+
+    def test_the_number_row_split(self):
+        left, right = km.split_rows(km.LETTERS, numbers=True)
+        self.assertEqual([k.code for k in left[0]], [2, 3, 4, 5, 6])  # 1 .. 5
+        self.assertEqual([k.code for k in right[0]], [7, 8, 9, 10, 11])  # 6 .. 0
+        self.assertEqual([k.code for k in left[1]], [16, 17, 18, 19, 20])
 
     def test_the_symbols_split_too(self):
         left, right = km.split_rows(km.SYMBOLS)
         self.assertEqual([k.code for k in left[0]], [2, 3, 4, 5, 6])  # 1 .. 5
-        self.assertEqual([k.code for k in right[0]][:5], [7, 8, 9, 10, 11])  # 6 .. 0
+        self.assertEqual([k.code for k in right[0]], [7, 8, 9, 10, 11])  # 6 .. 0
+        self.assertIn("backspace", [k.kind for row in right for k in row])
+        self.assertEqual(km.split_rows(km.SYMBOLS, numbers=True), (left, right))
 
-    def test_both_halves_on_one_keyboard_joined_through_the_middle(self):
+    def test_both_halves_against_the_edges_joined_through_the_middle(self):
         left, right = km.split_rows(km.LETTERS)
         laid = km.lay_out_split(left, right, 757, 300, 230)
+        self.assertNotIn("gap", [k.key.kind for k in laid])  # a gap is room, not a key
         on_left = [k for k in laid if k.x + k.w <= 230 + 1e-6]
         on_right = [k for k in laid if k.x >= 757 - 230 - 1e-6]
         self.assertEqual(len(on_left) + len(on_right), len(laid))  # nothing in the middle
-        self.assertTrue(any(k.key.code == 16 for k in on_left))
-        self.assertTrue(any(k.key.code == 25 for k in on_right))
+        q = next(k for k in laid if k.key.code == 16)
+        p = next(k for k in laid if k.key.code == 25)
+        self.assertAlmostEqual(q.x, 0, delta=1e-6)  # against the left edge
+        self.assertAlmostEqual(p.x + p.w, 757, delta=1e-6)  # against the right edge
+        a = next(k for k in laid if k.key.code == 30)
+        self.assertAlmostEqual(a.x - q.x, q.w / 2, delta=1e-6)  # in by half a key
         units = {round(k.w / k.key.units, 3) for k in laid}
         self.assertEqual(len(units), 1)  # the same key size on both sides
         self.assertGreaterEqual(min(k.y for k in laid), km.BAR_H)

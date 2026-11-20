@@ -50,6 +50,18 @@ class Full(unittest.TestCase):
         (s,) = surfaces
         self.assertEqual((s.output, s.x, s.y, s.w, s.h), ("DSI-1", 0, 0, 757, 538))
 
+    def test_docked_at_the_bottom_it_keeps_the_handle_s_strip(self):
+        # the handle (the swipe-up cue) shows below the keys, as on the Fold
+        (s,), _ = kp.surfaces(TALL, "DSI-1", kp.FULL, kp.Tweak(height=0.4))
+        self.assertEqual(s.nav, kp.NAV_H)
+        (s,), _ = kp.surfaces(STACKED, "DSI-2", kp.SPLIT, kp.default_tweak(kp.STACKED))
+        self.assertEqual(s.nav, kp.NAV_H)
+        # lifted off the bottom, the app's own handle shows under it; floating, none
+        (s,), _ = kp.surfaces(TALL, "DSI-1", kp.FULL, kp.Tweak(height=0.4, bottom=40))
+        self.assertEqual(s.nav, 0)
+        (s,), _ = kp.surfaces(TALL, "DSI-1", kp.FLOAT, kp.Tweak())
+        self.assertEqual(s.nav, 0)
+
     def test_side_by_side_full_on_the_screen_typed_on(self):
         surfaces, _ = kp.surfaces(BOOK, "DSI-2", kp.FULL, kp.default_tweak(kp.BOOK))
         self.assertEqual([s.output for s in surfaces], ["DSI-2"])
@@ -157,6 +169,15 @@ class Kept(unittest.TestCase):
         self.assertEqual(
             kp.Settings.load({"contexts": {"wide": {"mode": "nonsense"}}}).mode(kp.WIDE), kp.FULL
         )
+
+
+class Numbers(unittest.TestCase):
+    def test_the_number_row_is_on_until_turned_off_and_kept(self):
+        s = kp.Settings.load({})
+        self.assertTrue(s.numbers)
+        s.numbers = False
+        self.assertFalse(kp.Settings.load(s.dump()).numbers)
+        self.assertTrue(kp.Settings.load({"numbers": "nonsense"}).numbers)
 
 
 class File(unittest.TestCase):

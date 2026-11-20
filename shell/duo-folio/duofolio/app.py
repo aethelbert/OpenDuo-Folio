@@ -498,7 +498,12 @@ def _build_class():
 
         def _sync_handles(self) -> None:
             """The bottom handle on each phone panel with an app open (barmodel.handle_panels)."""
-            shown = handle_panels(windows_from_state(self.wc_state or {}), (self.left, self.right))
+            state = self.wc_state or {}
+            layout = self._roles_now or self._layout()
+            lit = set(state.get("lit") or [])
+            both = {layout.first, layout.second} <= lit if lit else True
+            lower = layout.second if layout.stacked and both else None
+            shown = handle_panels(windows_from_state(state), (self.left, self.right), lower)
             for name, home in self.homes.items():
                 handle = getattr(home, "handle", None)
                 if handle is not None and handle.get_visible() != (name in shown):

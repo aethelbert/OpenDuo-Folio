@@ -30,7 +30,7 @@ ROW_UNITS = 10
 @dataclass(frozen=True)
 class Key:
     id: str
-    kind: str  # char, shift, backspace, enter, space, page
+    kind: str  # char, shift, backspace, enter, space, page; gap (room in a row, no key)
     code: int = 0
     shifted: bool = False  # typed with Shift held (the symbols page's !, @, # ...)
     units: float = 1.0
@@ -48,8 +48,13 @@ def goes_to(key: Key) -> str:
     return LETTERS if key.id.startswith(LETTERS) else SYMBOLS
 
 
-def rows(page: str) -> list[list[Key]]:
-    """The keys of a page, row by row (top first)."""
+def _number_row(start: int = 0, count: int = 10) -> list[Key]:
+    return _chars("nr", range(2 + start, 2 + start + count), start=start)  # 1 .. 0
+
+
+def rows(page: str, numbers: bool = False) -> list[list[Key]]:
+    """The keys of a page, row by row (top first); the letters with the number row over them
+    when `numbers` (the symbols page has its digits already)."""
     to_symbols = Key("symbols", "page", 0, False, 1.5)
     to_letters = Key("letters", "page", 0, False, 1.5)
     bottom = [
@@ -68,6 +73,7 @@ def rows(page: str) -> list[list[Key]]:
             [to_letters, *bottom],
         ]
     return [
+        *([_number_row()] if numbers else []),
         _chars("ad", range(16, 26)),  # q .. p
         _chars("ac", range(30, 39)),  # a .. l
         [
@@ -79,50 +85,52 @@ def rows(page: str) -> list[list[Key]]:
     ]
 
 
-def split_rows(page: str) -> tuple:
-    """A page as iOS splits it (the iPad's split keyboard; the iPhone Duo's in landscape): a
-    keyboard for each thumb, Q-T / A-G / Z-V on the left, Y-P / H-L / B-M on the right, Shift,
-    the space bar and the page key on both sides, Backspace and Return on the right."""
-    space = Key("space", "space", SPACE, False, 3.5)
-    space2 = Key("space-r", "space", SPACE, False, 3.5)
+def split_rows(page: str, numbers: bool = False) -> tuple:
+    """A page split for two thumbs as Samsung's keyboard on the Galaxy Z Fold (the owner's
+    picture): on the left Q-T, A-G in by half a key, Shift Z-V, then the page key, comma and a
+    space bar; on the right Y-P, H-L in by half a key, B-M and Backspace, then a space bar, dot
+    and Return. The number row over them, 1-5 and 6-0, when `numbers`. (left, right) rows;
+    the left ones go against the left edge, the right ones against the right edge."""
+
+    def gap(name, units=0.5):
+        return Key("gap-" + name, "gap", 0, False, units)
+
+    space = Key("space", "space", SPACE, False, 3.0)
+    space2 = Key("space-r", "space", SPACE, False, 2.5)
     backspace = Key("backspace", "backspace", BACKSPACE, False, 1.5)
-    enter = Key("enter", "enter", ENTER, False, 2.0)
+    enter = Key("enter", "enter", ENTER, False, 1.5)
+    comma = Key("comma", "char", COMMA)
+    dot = Key("dot", "char", DOT)
     if page == SYMBOLS:
         signs = [12, 13, 26, 27, 39, 40, 53, 43, 41]  # - = [ ] ; ' / \ `
         left = [
             _chars("ae", range(2, 7)),
             _chars("ae", range(2, 7), shifted=True),
             _chars("sy", signs[:5]),
-            [Key("letters", "page", 0, False, 1.5), space],
+            [Key("letters", "page", 0, False, 1.5), comma, space],
         ]
         right = [
-            [*_chars("ae", range(7, 12), start=5), backspace],
-            [*_chars("ae", range(7, 12), shifted=True, start=5), enter],
-            [
-                *_chars("sy", signs[5:], start=5),
-                Key("comma", "char", COMMA),
-                Key("dot", "char", DOT),
-            ],
-            [space2, Key("letters-r", "page", 0, False, 1.5)],
+            _chars("ae", range(7, 12), start=5),
+            _chars("ae", range(7, 12), shifted=True, start=5),
+            [*_chars("sy", signs[5:], start=5), backspace],
+            [space2, dot, enter],
         ]
         return left, right
     left = [
         _chars("ad", range(16, 21)),  # q .. t
-        _chars("ac", range(30, 35)),  # a .. g
+        [gap("l1"), *_chars("ac", range(30, 35))],  # a .. g
         [Key("shift", "shift", LEFTSHIFT, False, 1.5), *_chars("ab", range(44, 48))],  # z .. v
-        [Key("symbols", "page", 0, False, 1.5), space],
+        [Key("symbols", "page", 0, False, 1.5), comma, space],
     ]
     right = [
-        [*_chars("ad", range(21, 26), start=5), backspace],  # y .. p
-        [*_chars("ac", range(35, 39), start=5), enter],  # h .. l
-        [
-            *_chars("ab", range(48, 51), start=4),  # b n m
-            Key("comma", "char", COMMA),
-            Key("dot", "char", DOT),
-            Key("shift-r", "shift", LEFTSHIFT, False, 1.5),
-        ],
-        [space2, Key("symbols-r", "page", 0, False, 1.5)],
+        _chars("ad", range(21, 26), start=5),  # y .. p
+        [gap("r1"), *_chars("ac", range(35, 39), start=5), gap("r1e")],  # h .. l
+        [gap("r2"), *_chars("ab", range(48, 51), start=4), backspace],  # b n m
+        [space2, dot, enter],
     ]
+    if numbers:
+        left.insert(0, _number_row(0, 5))
+        right.insert(0, _number_row(5, 5))
     return left, right
 
 
@@ -160,73 +168,44 @@ class Laid:
     h: float
 
 
-def lay_out(page_rows: list, width: float, height: float, half: str) -> list[Laid]:
-    """The keys in a keyboard (or half) `width` x `height`, below its bar. A whole row is
-    centred across the width. Split, each key goes whole to the side its middle is on (the
-    space bar, across the middle, has a part on each), each half's keys start at its inner
-    edge, sized so its widest row fills it."""
+def lay_out(page_rows: list, width: float, height: float) -> list[Laid]:
+    """The keys in a keyboard `width` x `height`, below its bar, each row centred across the
+    width."""
     row_h = (height - BAR_H) / max(1, len(page_rows))
+    unit = width / ROW_UNITS
     out = []
-    halves = []
-    widest = 1.0
     for r, row in enumerate(page_rows):
-        total = sum(k.units for k in row)
-        y = BAR_H + r * row_h
-        spans, a = [], 0.0
+        x = (width - sum(k.units for k in row) * unit) / 2
         for key in row:
-            spans.append((key, a, a + key.units))
-            a += key.units
-        if half == "all":
-            unit = width / ROW_UNITS
-            x0 = (width - total * unit) / 2
-            out.extend(Laid(k, x0 + s * unit, y, (e - s) * unit, row_h) for k, s, e in spans)
-            continue
-        sides = {side: _side(spans, total / 2, side) for side in ("left", "right")}
-        if sides[half]:
-            halves.append((y, sides[half]))
-        widest = max([widest, *(sum(e - s for _k, s, e in m) for m in sides.values())])
-    if half == "all":
-        return out
-    unit = width / max(widest, ROW_UNITS / 2)
-    for y, mine in halves:
-        inner = max(e for _k, _s, e in mine) if half == "left" else min(s for _k, s, _e in mine)
-        for key, s2, e2 in mine:
-            x = width - (inner - s2) * unit if half == "left" else (s2 - inner) * unit
-            out.append(Laid(key, x, y, (e2 - s2) * unit, row_h))
+            out.append(Laid(key, x, BAR_H + r * row_h, key.units * unit, row_h))
+            x += key.units * unit
     return out
 
 
 def lay_out_split(
     left_rows: list, right_rows: list, width: float, height: float, half_w: float
 ) -> list[Laid]:
-    """A split keyboard `width` x `height` (split_rows): the left keys within `half_w` of its
-    left edge, the right within `half_w` of its right edge, the background between them. One
-    key size on both sides, so the widest row of either fills its half; each row centred in its
-    half."""
+    """A split keyboard `width` x `height` (split_rows): the left rows from its left edge, the
+    right rows up to its right edge, each within `half_w`, the background between them. One key
+    size on both sides, so the widest row of either fills its half. A gap is room, not a key."""
     count = max(len(left_rows), len(right_rows), 1)
     row_h = (height - BAR_H) / count
     widest = max([1.0, *(sum(k.units for k in row) for row in (*left_rows, *right_rows))])
     unit = half_w / widest
     out = []
-    for rows_, x_half in ((left_rows, 0.0), (right_rows, width - half_w)):
-        for r, row in enumerate(rows_):
-            x = x_half + (half_w - sum(k.units for k in row) * unit) / 2
-            for key in row:
+    for r, row in enumerate(left_rows):
+        x = 0.0
+        for key in row:
+            if key.kind != "gap":
                 out.append(Laid(key, x, BAR_H + r * row_h, key.units * unit, row_h))
-                x += key.units * unit
+            x += key.units * unit
+    for r, row in enumerate(right_rows):
+        x = width - sum(k.units for k in row) * unit
+        for key in row:
+            if key.kind != "gap":
+                out.append(Laid(key, x, BAR_H + r * row_h, key.units * unit, row_h))
+            x += key.units * unit
     return out
-
-
-def _side(spans: list, middle: float, side: str) -> list:
-    """A row's keys on one side of a split: each whole on the side its middle is on, the
-    space bar across the middle a part on each."""
-    mine = []
-    for key, s, e in spans:
-        if key.kind == "space" and s < middle < e:
-            mine.append((key, *((s, middle) if side == "left" else (middle, e))))
-        elif ((s + e) / 2 < middle) == (side == "left"):
-            mine.append((key, s, e))
-    return mine
 
 
 def key_at(laid: list[Laid], x: float, y: float) -> Laid | None:

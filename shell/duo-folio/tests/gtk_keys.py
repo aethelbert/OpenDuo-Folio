@@ -1,6 +1,6 @@
 """Folio's keyboard view under GTK 4 (tests/run-gtk.sh): its keys under the fingers, the
 toolbar and its menu (the modes, Resize, Move), the resize handles, moving, the split keyboard
-(iOS's layout, joined through the middle), a floating keyboard's grab bar and toolbar, the
+(the Fold's layout, joined through the middle), the number row, the handle's strip, a floating keyboard's grab bar and toolbar, the
 suggestions, pictures. Exit code 0 when everything holds."""
 
 import os
@@ -36,6 +36,7 @@ US = dict(zip(range(16, 26), "qwertyuiop"))
 US.update(zip(range(30, 39), "asdfghjkl"))
 US.update(zip(range(44, 51), "zxcvbnm"))
 US.update({51: ",", 52: "."})
+US.update(zip(range(2, 12), "1234567890"))
 
 
 def lookup(code, shifted):
@@ -44,7 +45,7 @@ def lookup(code, shifted):
 
 
 rows = km.rows(km.LETTERS)
-labels = {k.id: km.label(k, lookup, False) for row in rows for k in row}
+labels = {k.id: km.label(k, lookup, False) for row in km.rows(km.LETTERS, True) for k in row}
 view = KeyboardView()
 window = Gtk.Window()
 window.set_default_size(538, 300)
@@ -78,6 +79,19 @@ view.touch_end("two", w.x + 5, w.y + 5)
 check(typed == [(16, True), (17, True), (16, False), (17, False)], "q and w typed: %r" % typed)
 
 
+# Docked at the bottom: the handle's strip under the keys, nothing there to type.
+docked = kp.Surface("DSI-1", 0, 457, 538, 300, "all", False, True, True, 0, kp.NAV_H)
+view.show_keys(
+    docked, km.rows(km.LETTERS, numbers=True), labels, False, False, kp.FULL, [kp.FULL, kp.FLOAT]
+)
+view._lay_out(538, 300)
+check(
+    max(k.y + k.h for k in view.laid) <= 300 - kp.NAV_H + 1e-6, "the keys above the handle's strip"
+)
+check(view.laid[0].key.code == 2, "the number row on top")
+view.show_keys(full, rows, labels, False, False, kp.FULL, [kp.FULL, kp.FLOAT])
+
+
 def tap(rect):
     x, y, bw, bh = rect
     view.touch_begin("t", x + bw / 2, y + bh / 2)
@@ -94,11 +108,16 @@ check(hidden == [1], "the put-away button")
 tap(view.bar_buttons(538)["menu"])
 menu = view.bar_buttons(538)
 check(
-    {"mode-full", "mode-float", "resize", "move", "close"} == set(menu),
+    {"mode-full", "mode-float", "resize", "move", "numbers", "close"} == set(menu),
     "a tall screen's menu: %r" % sorted(menu),
 )
 check(all(r[0] + r[2] <= 538 for r in menu.values()), "the chips fit")
-tap(menu["mode-float"])
+numbers_asked = []
+view.on_numbers = lambda: numbers_asked.append(1)
+tap(menu["numbers"])
+check(numbers_asked == [1] and not view.menu_open, "the number row turned on or off")
+tap(view.bar_buttons(538)["menu"])
+tap(view.bar_buttons(538)["mode-float"])
 check(modes == [kp.FLOAT] and not view.menu_open, "a mode picked")
 
 # Resize: a handle on each side, measured on the screen; Reset and OK.
@@ -202,7 +221,10 @@ check(
     all(k.x + k.w <= 227 + 1e-6 or k.x >= 757 - 227 - 1e-6 for k in view.laid),
     "nothing in the middle",
 )
-check(sum(1 for k in view.laid if k.key.kind == "shift") == 2, "Shift on both sides")
+check([k.key.kind for k in view.laid].count("backspace") == 1, "Backspace on the right")
+q_ = next(k for k in view.laid if k.key.code == 16)
+p_ = next(k for k in view.laid if k.key.code == 25)
+check(q_.x < 1 and p_.x + p_.w > 756, "the halves against the edges")
 view.resizing = True
 check(
     set(view.handles(757, 238)) == {"top", "bottom", "left", "right", "inner-left", "inner-right"},
@@ -292,16 +314,13 @@ check(typed[-1] == (16, False) and view.pressed() == [], "a cancelled touch lets
 
 
 # Pictures: drawn straight into images (a widget snapshot under broadway can come out empty).
-def picture(surface, mode, w, h, name, resizing=False, menu=False, moving=False):
+def picture(surface, mode, w, h, name, resizing=False, menu=False, moving=False, numbers=True):
+    page = km.rows(km.LETTERS, numbers)
+    split_page = km.split_rows(km.LETTERS, numbers)
+    every = [k for row in (*page, *split_page[0], *split_page[1]) for k in row]
+    labels.update({k.id: km.label(k, lookup, False) for k in every})
     view.show_keys(
-        surface,
-        rows,
-        labels,
-        False,
-        False,
-        mode,
-        [kp.FULL, kp.SPLIT, kp.FLOAT],
-        split=(left_rows, right_rows),
+        surface, page, labels, False, False, mode, [kp.FULL, kp.SPLIT, kp.FLOAT], split=split_page
     )
     view.resizing, view.menu_open, view.moving = resizing, menu, moving
     image = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
@@ -314,6 +333,7 @@ def picture(surface, mode, w, h, name, resizing=False, menu=False, moving=False)
 
 
 paths = [
+    picture(docked, kp.FULL, 538, 300, "keys-docked.png"),
     picture(full, kp.FULL, 538, 300, "keys.png"),
     picture(full, kp.FULL, 538, 300, "keys-menu.png", menu=True),
     picture(full, kp.FULL, 538, 300, "keys-resize.png", resizing=True),

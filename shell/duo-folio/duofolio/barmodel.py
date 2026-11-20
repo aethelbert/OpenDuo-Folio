@@ -258,10 +258,12 @@ def battery_icon_name(percent: int | None, charging: bool) -> str:
     return "battery-level-%d-symbolic" % level
 
 
-def handle_panels(windows: list[WindowInfo], panels: tuple) -> set[str]:
+def handle_panels(windows: list[WindowInfo], panels: tuple, lower: str | None = None) -> set[str]:
     """The phone's panels that show the bottom handle (the swipe-up cue): each with an app open
     on it (not set aside), both for an app spread over both (one handle each: split at the
-    hinge)."""
+    hinge). Stacked (`lower`: the lower panel, both lit) only the bottom of the device has
+    one, whichever panel the app is on: the upper panel's bottom edge is the middle of the
+    device (the owner)."""
     shown = set()
     for w in windows:
         if w.minimized:
@@ -270,4 +272,6 @@ def handle_panels(windows: list[WindowInfo], panels: tuple) -> set[str]:
             shown.update(p for p in panels if p)
         elif w.output in panels:
             shown.add(w.output)
+    if lower is not None and shown:
+        return {lower}
     return shown
