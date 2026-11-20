@@ -204,6 +204,35 @@ fn staged(raw: f64, (index, of): (usize, usize)) -> f64 {
     (raw * of as f64 - index as f64).clamp(0.0, top)
 }
 
+/// A pull carried over the hinge onto the next panel of a chain goes on as a
+/// drag there whose start is this y (global logical px), so the drawer's
+/// leading edge stays under the finger (the shade's bottom edge, the app
+/// menu's top edge); `top`, `panel_h`: that panel's.
+pub fn stitch_anchor(namespace: &str, top: f64, panel_h: f64) -> f64 {
+    if namespace == SHADE {
+        top + panel_h
+    } else {
+        top
+    }
+}
+
+/// A finger that let go of a chained drawer: where and when, so a finger
+/// coming down at the hinge on the next panel a moment later picks it up
+/// again (crate::stitch).
+#[derive(Debug, Clone)]
+pub struct Handoff {
+    /// The panel it lifted from.
+    pub output: String,
+    /// The drawer.
+    pub namespace: &'static str,
+    /// The chain's panels.
+    pub panels: Vec<String>,
+    /// Where it lifted (global logical px).
+    pub at: (f64, f64),
+    /// When (the input events' clock, ms).
+    pub time: u32,
+}
+
 /// What a touch that went down inside an open drawer is, so far.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Inside {
@@ -250,6 +279,8 @@ pub struct Drawers {
     pub inside: HashMap<u32, InsideTouch>,
     /// Panels in a chain ([`chain`]): (index, of). Not here: a chain of one.
     stages: HashMap<(String, &'static str), (usize, usize)>,
+    /// The last lift from a chained drawer ([`Handoff`]).
+    handoff: Option<Handoff>,
 }
 
 /// A touch inside an open drawer, held until it is decided ([`inside`]).
@@ -321,6 +352,21 @@ impl Drawers {
         self.map.retain(|(o, _), _| o != output);
         self.closable.retain(|(o, _), _| o != output);
         self.stages.retain(|(o, _), _| o != output);
+    }
+
+    /// A finger let go of a chained drawer.
+    pub fn note_handoff(&mut self, handoff: Handoff) {
+        self.handoff = Some(handoff);
+    }
+
+    /// The last lift from a chained drawer, if any.
+    pub fn handoff(&self) -> Option<&Handoff> {
+        self.handoff.as_ref()
+    }
+
+    /// The same, used up (picked up by the next panel).
+    pub fn take_handoff(&mut self) -> Option<Handoff> {
+        self.handoff.take()
     }
 
     /// These panels' drawer of `namespace` moves as one chain, in this order
@@ -664,6 +710,33 @@ mod tests {
         assert!((all.shown("TOP", SHADE, t1) - 1.0).abs() < 1e-9);
         assert!(!all.release_chain(&order, "BOTTOM", SHADE, open + Duration::from_millis(900)));
         assert!(!all.get("TOP", SHADE).unwrap().visible(open + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_pull_carried_over_the_hinge_keeps_the_leading_edge_under_the_finger() {
+        // The lower panel (top 538, 538 high): the shade's edge where the finger is.
+        let (top, h) = (538.0, 538.0);
+        let y = top + 0.25 * h;
+        let along = (y - stitch_anchor(SHADE, top, h)) * closing_sign(SHADE);
+        assert!((1.0 - along / h - 0.25).abs() < 1e-9);
+        // The upper panel (top 0), the app menu going on up: its top edge under the finger.
+        let y = 0.75 * h;
+        let along = (y - stitch_anchor(APPS, 0.0, h)) * closing_sign(APPS);
+        assert!((1.0 - along / h - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_lift_at_the_hinge_is_kept_for_the_next_panel_once() {
+        let mut all = Drawers::default();
+        all.note_handoff(Handoff {
+            output: "TOP".into(),
+            namespace: SHADE,
+            panels: vec!["TOP".into(), "BOTTOM".into()],
+            at: (300.0, 535.0),
+            time: 1000,
+        });
+        assert_eq!(all.take_handoff().map(|h| h.output), Some("TOP".to_owned()));
+        assert!(all.take_handoff().is_none());
     }
 
     #[test]

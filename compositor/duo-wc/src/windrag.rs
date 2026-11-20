@@ -498,7 +498,7 @@ impl DuoWc {
 
     /// The panels' rectangles and the hinge, for the stitching, with the
     /// index of each panel by name.
-    fn stitch_frame(&self) -> Option<(snap::Hinge, Vec<Rect>, Vec<String>)> {
+    pub(crate) fn stitch_frame(&self) -> Option<(snap::Hinge, Vec<Rect>, Vec<String>)> {
         let panels = self.snap_panels(u64::MAX);
         if panels.len() < 2 {
             return None;

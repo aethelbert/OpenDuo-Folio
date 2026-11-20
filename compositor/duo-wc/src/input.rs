@@ -475,6 +475,7 @@ pub(crate) fn touch_down(
     // A carried window crossing the hinge: this finger goes on with it.
     if state.drag_stitch(slot_id, &output, location, time)
         || state.overview_stitch(slot_id, &output, location, time)
+        || drawer_stitch(state, slot_id, &output, location, time)
     {
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
@@ -916,6 +917,18 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
             // Let go: the drawer settles open or closed on its spring.
             let panels: Vec<String> =
                 std::iter::once(touch.output.clone()).chain(touch.drawer_partners.iter().cloned()).collect();
+            if !drawer_order(state, &panels, ns).is_empty() {
+                // A chain: the next panel may pick it up at the hinge (drawer_stitch).
+                crate::drawer::with(|d| {
+                    d.note_handoff(crate::drawer::Handoff {
+                        output: touch.output.clone(),
+                        namespace: ns,
+                        panels: panels.clone(),
+                        at: touch.swipe.at,
+                        time,
+                    })
+                });
+            }
             release_drawers(state, &panels, ns);
         } else if !touch.done {
             swipe_finished(state, &touch, touch.swipe.lifted(touch.panel_h));
@@ -1120,6 +1133,100 @@ fn drawer_partners(state: &DuoWc, output: &str, namespace: &'static str, closing
         return Vec::new();
     }
     panels.split_off(1)
+}
+
+/// A finger pulling a chained drawer (stacked panels, crate::drawer::chain)
+/// crosses the hinge: the touch on the next panel goes on pulling it, the
+/// drawer's leading edge under the finger, and nothing of it reaches a client.
+/// Either the pulling finger is still down at its edge (it then counts no
+/// more), or it let go there a moment ago (crate::stitch, as a carried window
+/// crosses). True: this touch is the drawer's.
+fn drawer_stitch(state: &mut DuoWc, slot_id: u32, output: &str, at: Point<f64, Logical>, time: u32) -> bool {
+    use crate::stitch::Contact;
+    if state.lock.locked {
+        return false;
+    }
+    let Some((hinge, rects, names)) = state.stitch_frame() else {
+        return false;
+    };
+    let Some(down_panel) = names.iter().position(|n| n == output) else {
+        return false;
+    };
+    let down = Contact { panel: down_panel, at: (at.x, at.y), time };
+    let cfg = state.carry.stitch;
+    let live = state.swipes.iter().find_map(|(slot, t)| {
+        let ns = t.drawer?;
+        if t.done || !t.drawer_partners.iter().any(|p| p == output) {
+            return None;
+        }
+        let panel = names.iter().position(|n| *n == t.output)?;
+        let pulling = Contact { panel, at: t.swipe.at, time };
+        let panels: Vec<String> =
+            std::iter::once(t.output.clone()).chain(t.drawer_partners.iter().cloned()).collect();
+        crate::stitch::continues(&hinge, &rects, &pulling, false, &down, &cfg).then_some((*slot, ns, panels))
+    });
+    let (ns, panels, from) = if let Some((slot, ns, panels)) = live {
+        (ns, panels, Some(slot))
+    } else {
+        let Some(h) = crate::drawer::with(|d| d.handoff().cloned()) else {
+            return false;
+        };
+        let Some(panel) = names.iter().position(|n| *n == h.output) else {
+            return false;
+        };
+        let lift = Contact { panel, at: h.at, time: h.time };
+        if !h.panels.iter().any(|p| p == output)
+            || !crate::stitch::continues(&hinge, &rects, &lift, true, &down, &cfg)
+        {
+            return false;
+        }
+        (h.namespace, h.panels, None)
+    };
+    let Some(area) = output_area(state, output) else {
+        return false;
+    };
+    if drawer_order(state, &panels, ns).is_empty() {
+        return false;
+    }
+    match from {
+        // The finger on the first panel counts no more (its lift does nothing).
+        Some(slot) => {
+            if let Some(t) = state.swipes.get_mut(&slot) {
+                t.done = true;
+            }
+        }
+        None => {
+            crate::drawer::with(|d| d.take_handoff());
+        }
+    }
+    let now = std::time::Instant::now();
+    let partners: Vec<String> = panels.iter().filter(|p| *p != output).cloned().collect();
+    let start = (at.x, crate::drawer::stitch_anchor(ns, area.y, area.h));
+    crate::drawer::with(|d| {
+        for p in &panels {
+            if let Some(drawer) = d.get_mut(p, ns) {
+                drawer.grab(now);
+            }
+        }
+        d.inside.insert(
+            slot_id,
+            crate::drawer::InsideTouch {
+                output: output.to_owned(),
+                namespace: ns,
+                start,
+                start_time: time,
+                panel_h: area.h,
+                dragging: true,
+                partners: partners.clone(),
+            },
+        );
+    });
+    let along = (at.y - start.1) * crate::drawer::closing_sign(ns);
+    let order: Vec<String> = std::iter::once(output.to_owned()).chain(partners).collect();
+    drag_drawers(&order, ns, 1.0 - along.max(0.0) / area.h.max(1.0));
+    info!(to = output, drawer = ns, lifted = from.is_none(), "drawer pull crosses the hinge");
+    state.queue_redraw_all();
+    true
 }
 
 /// These panels' drawer of `namespace` in the order it covers them (stacked
