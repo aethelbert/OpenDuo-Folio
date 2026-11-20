@@ -76,10 +76,12 @@ class AppMenuView(Gtk.Box):
         self.grid.set_row_spacing(tokens.px(8))
         self.grid.set_margin_start(PAD - 8)
         self.grid.set_margin_end(PAD - 8)
-        scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.scroll = scroll = Gtk.ScrolledWindow(vexpand=True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_child(self.grid)
         self.append(scroll)
+        self._syncing = False
+        self._links: list = []
         # At the top of the list a drag down inside closes the menu (duo-wc); further down
         # it scrolls. Reported on each change of that answer.
         self.on_closable: Callable[[bool], None] = lambda _closable: None
@@ -87,7 +89,9 @@ class AppMenuView(Gtk.Box):
         scroll.get_vadjustment().connect("value-changed", self._scrolled)
 
     def _scrolled(self, adj) -> None:
-        at_top = adj.get_value() <= adj.get_lower() + 1
+        # Spread over two panels the list's top is the upper part's (set_spread).
+        lead = (self._above.scroll if self._above else self.scroll).get_vadjustment()
+        at_top = lead.get_value() <= lead.get_lower() + 1
         if at_top != self._at_top:
             self._at_top = at_top
             self.on_closable(at_top)
@@ -98,20 +102,58 @@ class AppMenuView(Gtk.Box):
         return entry is None or matches(entry, search.get_text())
 
     def set_spread(self, above: "AppMenuView | None") -> None:
-        """Stacked panels: this menu continues `above`'s list (its title and search are that
-        one's, and that search narrows this list too). None: a whole menu of its own."""
+        """Stacked panels: this menu is the lower part of one menu over both panels. It has the
+        same list as `above` and shows what comes after `above`'s view; the two scroll as one
+        (a scroll on either moves both), `above`'s title and search are the menu's, and that
+        search narrows this list too. None: a whole menu of its own."""
         if above is self._above:
             return
-        if self._above is not None:
-            self._above.search.disconnect(self._follow)
+        for widget, handler in self._links:
+            widget.disconnect(handler)
+        self._links = []
         self._above = above
         self.title.set_visible(above is None)
         self.search.set_visible(above is None)
         if above is not None:
-            self._follow = above.search.connect(
-                "search-changed", lambda _e: self.grid.invalidate_filter()
-            )
+            mine, theirs = self.scroll.get_vadjustment(), above.scroll.get_vadjustment()
+            self._links = [
+                (above.search, above.search.connect("search-changed", self._refilter)),
+                (theirs, theirs.connect("value-changed", lambda _a: self._follow_above())),
+                (theirs, theirs.connect("changed", lambda _a: self._follow_above())),
+                (mine, mine.connect("changed", lambda _a: self._follow_above())),
+                (mine, mine.connect("value-changed", lambda _a: self._lead_above())),
+            ]
+            self._follow_above()
         self.grid.invalidate_filter()
+
+    def _refilter(self, _entry=None) -> None:
+        self.grid.invalidate_filter()
+
+    def _follow_above(self) -> None:
+        """The upper part moved (or a size changed): this part starts where its view ends."""
+        if self._above is None or self._syncing:
+            return
+        theirs, mine = self._above.scroll.get_vadjustment(), self.scroll.get_vadjustment()
+        self._syncing = True
+        try:
+            mine.set_value(theirs.get_value() + theirs.get_page_size())
+            # At the end of the list this part stops: the upper one goes no further either.
+            if mine.get_value() < theirs.get_value() + theirs.get_page_size() - 1:
+                theirs.set_value(mine.get_value() - theirs.get_page_size())
+        finally:
+            self._syncing = False
+
+    def _lead_above(self) -> None:
+        """This part was scrolled: the upper part moves with it."""
+        if self._above is None or self._syncing:
+            return
+        theirs, mine = self._above.scroll.get_vadjustment(), self.scroll.get_vadjustment()
+        self._syncing = True
+        try:
+            theirs.set_value(mine.get_value() - theirs.get_page_size())
+            mine.set_value(theirs.get_value() + theirs.get_page_size())
+        finally:
+            self._syncing = False
 
     def clear_search(self) -> None:
         self.search.set_text("")
@@ -300,7 +342,12 @@ class ShadeView(Gtk.Box):
         self.settings = Gtk.Grid(column_homogeneous=True)
         self.settings.set_column_spacing(tokens.px(10))
         self.settings.set_row_spacing(tokens.px(10))
-        face.append(self.settings)
+        self._columns = 2
+        # A panel too low for every tile scrolls them rather than cutting the last row off.
+        tiles = Gtk.ScrolledWindow(propagate_natural_height=True, has_frame=False)
+        tiles.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        tiles.set_child(self.settings)
+        face.append(tiles)
         rest = Gtk.Box(vexpand=True)
         tap = Gtk.GestureClick()
         tap.connect("released", lambda *_a: self.on_close())
@@ -366,7 +413,19 @@ class ShadeView(Gtk.Box):
             button.set_sensitive(tile.available)
             button.connect("clicked", lambda _b, key=tile.key: self.on_tile(key))
             self.setting_buttons[tile.key] = button
-            self.settings.attach(button, i % 2, i // 2, 1, 1)
+            self.settings.attach(button, i % self._columns, i // self._columns, 1, 1)
+
+    def set_columns(self, columns: int) -> None:
+        """How many setting tiles go across (shademodel.tile_columns): laid out again now."""
+        columns = max(1, columns)
+        if columns == self._columns:
+            return
+        self._columns = columns
+        buttons = list(self.setting_buttons.values())
+        for button in buttons:
+            self.settings.remove(button)
+        for i, button in enumerate(buttons):
+            self.settings.attach(button, i % columns, i // columns, 1, 1)
 
     def set_brightness(self, percent: int | None, auto: bool | None) -> None:
         self._quiet = True

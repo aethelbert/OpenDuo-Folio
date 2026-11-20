@@ -40,12 +40,3 @@ def matches(entry: AppEntry, query: str) -> bool:
         return True
     parts = entry.id.casefold().removesuffix(".desktop").replace("-", "").split(".")
     return any(p.startswith(q) for p in parts)
-
-
-def part_of(entries: list, index: int, parts: int) -> list:
-    """The `index`th of `parts` runs of the menu, in order: over stacked panels the list is
-    spread over both, the first (larger) half above and the rest below; one panel: all of it."""
-    if parts <= 1:
-        return list(entries)
-    size = -(-len(entries) // parts)
-    return list(entries[index * size : (index + 1) * size])

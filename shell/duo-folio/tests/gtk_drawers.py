@@ -91,29 +91,62 @@ menu.clear_search()
 spin(400)
 check(len(shown_apps()) == 14, "cleared: every app again")
 
-# Stacked panels: the lower menu continues the upper one's list; one search, above, narrows both.
+# Stacked panels: one menu over both panels. The lower one shows what comes after the upper
+# one's view and they scroll as one list; the one search, above, narrows both.
+many = [
+    AppEntry("m%02d.desktop" % i, "Many %02d" % i, "application-x-executable") for i in range(60)
+]
+upper = AppMenuView()
+upper.set_entries(many)
+w_up = show(upper)
 lower = AppMenuView()
-lower.set_entries(entries[7:])
+lower.set_entries(many)
 w_low = show(lower)
-lower.set_spread(menu)
-spin(200)
+lower.set_spread(upper)
+spin(300)
 check(
     not lower.search.get_visible() and not lower.title.get_visible(),
-    "the lower half: no title, no search",
+    "the lower part: no title, no search",
 )
-menu.search.set_text("App 1")
+up_adj, low_adj = upper.scroll.get_vadjustment(), lower.scroll.get_vadjustment()
+
+
+def follows():
+    want = min(
+        up_adj.get_value() + up_adj.get_page_size(), low_adj.get_upper() - low_adj.get_page_size()
+    )
+    return abs(low_adj.get_value() - want) < 1.5
+
+
+check(
+    up_adj.get_page_size() > 0 and follows(), "at rest the lower part starts where the upper ends"
+)
+up_adj.set_value(120)
+spin(100)
+check(
+    follows(),
+    "scrolled above: the lower part moves with it (%.0f, %.0f)"
+    % (up_adj.get_value(), low_adj.get_value()),
+)
+low_adj.set_value(low_adj.get_value() + 80)
+spin(100)
+check(
+    follows() and abs(up_adj.get_value() - 200) < 1.5,
+    "scrolled below: the upper part moves with it",
+)
+low_adj.set_value(low_adj.get_upper())
+spin(100)
+check(follows(), "at the end neither part runs past the other")
+upper.search.set_text("Many 1")
 spin(400)
 low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
-check(
-    len(low_shown) == 4, "the search above narrows the lower half (App 10-13): %d" % len(low_shown)
-)
+check(len(low_shown) == 10, "the search above narrows the lower part too: %d" % len(low_shown))
 lower.set_spread(None)
 spin(400)
 check(lower.search.get_visible(), "one panel again: its own search")
 low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
-check(len(low_shown) == 7, "and its own (empty) search keeps every app: %d" % len(low_shown))
-menu.clear_search()
-spin(400)
+check(len(low_shown) == 60, "and its own (empty) search keeps every app: %d" % len(low_shown))
+w_up.close()
 w_low.close()
 render(menu, os.path.join(OUT, "apps.png"), background=tokens.NIGHT)
 check(len(colours(os.path.join(OUT, "apps.png"))) > 3, "the app menu picture has colours")
@@ -174,6 +207,22 @@ shade.setting_buttons["bluetooth"].emit("clicked")
 check(tapped[-1] == "bluetooth", "a setting tap is reported")
 shade.gear.emit("clicked")
 check(gear == [1], "the gear opens Settings")
+
+
+def tile_places():
+    return [tuple(shade.settings.query_child(b)[:2]) for b in shade.setting_buttons.values()]
+
+
+check(max(c for c, _r in tile_places()) == 1, "upright: the settings two across")
+shade.set_columns(4)
+spin(100)
+places = tile_places()
+check(
+    max(c for c, _r in places) == 3 and max(r for _c, r in places) == 1,
+    "a wide panel: four across, two rows: %r" % places,
+)
+check(len(set(places)) == len(places), "no two tiles in one place")
+shade.set_columns(2)
 shade.set_single(False)
 check(not shade.footer.get_visible(), "two screens: no 'pull again' footer")
 check(not shade.quick.get_visible(), "two screens: no icon row (the settings panel has them)")

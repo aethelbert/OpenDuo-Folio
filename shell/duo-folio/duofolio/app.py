@@ -20,7 +20,7 @@ from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import style, tokens
 from .appinfo import desktop_app_info
-from .appmenu import menu_entries, part_of
+from .appmenu import menu_entries
 from .barmodel import (
     Roles,
     content_roles,
@@ -39,7 +39,7 @@ from .journalstore import JournalStore
 from .journalview import JournalView
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
-from .shademodel import Readings, quick_icons, setting_tiles, shade_face
+from .shademodel import Readings, quick_icons, setting_tiles, shade_face, tile_columns
 from .signals import load_glibunix, signal_adder
 from .todaymodel import NextList, messages_slab, weather_line
 from .todayview import TodayView
@@ -555,10 +555,10 @@ def _build_class():
             self._fill_apps()
 
         def _fill_apps(self) -> None:
-            """Every panel's app menu. Over two stacked lit panels the menu is one list spread
-            over both (duo-wc brings it up over the lower panel, then the upper): the first half
-            above, with the title and the search, the rest below. Otherwise each panel's menu
-            has every app."""
+            """Every panel's app menu. Over two stacked lit panels it is one menu over both
+            (duo-wc brings it up over the lower panel, then the upper): the title, the search
+            and the start of the list above, the list going on below, the two scrolling as one
+            (AppMenuView.set_spread). Otherwise each panel's menu is a whole one."""
             entries = self._app_entries()
             lit = list((self.wc_state or {}).get("lit") or [])
             layout = self._roles_now or self._layout()
@@ -575,9 +575,8 @@ def _build_class():
             )
             for home in self._drawer_homes():
                 if spread and home in (upper, lower):
-                    index = 0 if home is upper else 1
-                    home.apps.set_spread(upper.apps if index else None)
-                    home.apps.set_entries(part_of(entries, index, 2))
+                    home.apps.set_spread(upper.apps if home is lower else None)
+                    home.apps.set_entries(entries)
                 else:
                     home.apps.set_spread(None)
                     home.apps.set_entries(entries)
@@ -666,6 +665,16 @@ def _build_class():
             home.shade.set_player(self.player)
             home.shade.set_single(not two)
             home.shade.set_face(face)
+            home.shade.set_columns(tile_columns(*self._panel_size(home.name)))
+
+        def _panel_size(self, connector: str) -> tuple[int, int]:
+            """A panel's size as it is turned now (logical px; 0, 0 if unknown)."""
+            for i in range(self.monitors.get_n_items()):
+                monitor = self.monitors.get_item(i)
+                if monitor.get_connector() == connector:
+                    geometry = monitor.get_geometry()
+                    return geometry.width, geometry.height
+            return 0, 0
 
         def _refill_shades(self) -> None:
             for home in self._drawer_homes():

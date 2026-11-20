@@ -120,3 +120,10 @@ def shade_face(panel: str, panels: tuple, stacked: bool) -> str:
         return "notes"
     settings_on = panels[0] if stacked else panels[-1]
     return "settings" if panel == settings_on else "notes"
+
+
+def tile_columns(width: int, height: int) -> int:
+    """How many setting tiles go across a panel `width` x `height` (logical px): four on a wide
+    one (a panel of stacked ones, or one on its side), where two across ran off its bottom; two
+    on an upright one."""
+    return 4 if width > height > 0 else 2

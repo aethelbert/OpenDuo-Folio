@@ -5,8 +5,15 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from duofolio.appmenu import AppEntry, matches, menu_entries, part_of
-from duofolio.shademodel import Readings, SettingTile, quick_icons, setting_tiles, shade_face
+from duofolio.appmenu import AppEntry, matches, menu_entries
+from duofolio.shademodel import (
+    Readings,
+    SettingTile,
+    quick_icons,
+    setting_tiles,
+    shade_face,
+    tile_columns,
+)
 
 
 class Info:
@@ -133,10 +140,8 @@ class ShadeFaces(unittest.TestCase):
         self.assertEqual(shade_face("DSI-1", ("DSI-1",), stacked=True), "notes")
 
 
-class SpreadMenu(unittest.TestCase):
-    def test_stacked_the_list_runs_on_from_the_upper_panel_to_the_lower(self):
-        apps = list("abcde")
-        self.assertEqual(part_of(apps, 0, 2), ["a", "b", "c"])
-        self.assertEqual(part_of(apps, 1, 2), ["d", "e"])
-        self.assertEqual(part_of(apps, 0, 1), apps)  # one panel: every app
-        self.assertEqual(part_of([], 1, 2), [])
+class TileColumns(unittest.TestCase):
+    def test_a_wide_panel_lays_the_settings_four_across(self):
+        self.assertEqual(tile_columns(757, 538), 4)  # a panel of stacked ones, or one on its side
+        self.assertEqual(tile_columns(538, 757), 2)  # upright
+        self.assertEqual(tile_columns(0, 0), 2)  # not known yet
