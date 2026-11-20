@@ -312,3 +312,105 @@ def save_settings(home: pathlib.Path, settings: dict) -> None:
         tmp.replace(path)
     except OSError:
         pass
+
+
+# The phone's word statistics (Presage's English n-grams, libpresage-data; what the stock
+# keyboard's suggestions come from), read-only.
+WORDS_DB = "/usr/share/presage/database_en.db"
+SUGGESTIONS = 3
+
+
+class Words:
+    """Suggestions as SwiftKey's strip: the word being typed completed, the most used first,
+    the usual followers of the word before it first of all; after a space, the usual next
+    words. Nothing when the statistics are not there."""
+
+    def __init__(self, path: str = WORDS_DB):
+        import sqlite3
+
+        try:
+            self.db = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+            self.db.execute("SELECT 1 FROM _1_gram LIMIT 1")
+        except sqlite3.Error:
+            self.db = None
+
+    def suggest(self, previous: str, prefix: str, n: int = SUGGESTIONS) -> list:
+        import sqlite3
+
+        if self.db is None or (not previous and not prefix):
+            return []
+        # A range on the word (its index), not LIKE (a scan of every word at every key).
+        low = prefix.lower()
+        high = low + "\U0010ffff"
+        out: list = []
+        try:
+            if previous:
+                rows = self.db.execute(
+                    "SELECT word FROM _2_gram WHERE word_1 = ? AND word >= ? AND word < ? "
+                    "ORDER BY count DESC LIMIT ?",
+                    (previous.lower(), low, high, n),
+                )
+                out.extend(r[0] for r in rows)
+            if prefix and len(out) < n:
+                rows = self.db.execute(
+                    "SELECT word FROM _1_gram WHERE word >= ? AND word < ? "
+                    "ORDER BY count DESC LIMIT ?",
+                    (low, high, n * 2),
+                )
+                out.extend(w for (w,) in rows if w not in out and w != prefix.lower())
+        except sqlite3.Error:
+            return []
+        return [w for w in out if w.isalpha()][:n]
+
+
+class WordTracker:
+    """The word being typed and the one before it, from what the keys typed."""
+
+    def __init__(self):
+        self.previous = ""
+        self.current = ""
+
+    def typed(self, char: str) -> None:
+        if char.isalpha() or (char == "'" and self.current):
+            self.current += char
+        else:
+            if self.current:
+                self.previous = self.current.lower()
+            self.current = ""
+
+    def backspace(self) -> None:
+        self.current = self.current[:-1]
+
+    def reset(self) -> None:
+        self.previous = self.current = ""
+
+
+def replace_word(current: str, word: str, lookup) -> list:
+    """The key events that put `word` (and a space) in place of `current`: as many Backspaces,
+    then its letters by the keys the layout types them with (`lookup`); a capital the owner
+    typed first is kept."""
+    if current[:1].isupper():
+        word = word[:1].upper() + word[1:]
+    where = {}
+    for code in sorted(typable_codes()):
+        for shifted in (False, True):
+            ch = lookup(code, shifted)
+            if ch and ch not in where:
+                where[ch] = (code, shifted)
+    events = []
+    for _ in current:
+        events += [(BACKSPACE, True), (BACKSPACE, False)]
+    for ch in word:
+        if ch not in where:
+            continue
+        code, shifted = where[ch]
+        if shifted:
+            events.append((LEFTSHIFT, True))
+        events += [(code, True), (code, False)]
+        if shifted:
+            events.append((LEFTSHIFT, False))
+    return events + [(SPACE, True), (SPACE, False)]
+
+
+def typable_codes() -> set:
+    return {c for c in range(1, 60) if typable(c)} - {LEFTSHIFT, BACKSPACE, ENTER, SPACE, 15, 1}

@@ -213,5 +213,80 @@ class Settings(unittest.TestCase):
         self.assertEqual(km.us_lookup(53, False), "/")
 
 
+def presage_db(path):
+    import sqlite3
+
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE _1_gram (word TEXT, count INTEGER, UNIQUE(word))")
+    c.execute("CREATE TABLE _2_gram (word_1 TEXT, word TEXT, count INTEGER, UNIQUE(word_1, word))")
+    c.executemany(
+        "INSERT INTO _1_gram VALUES (?, ?)",
+        [("help", 29), ("held", 9), ("hello", 5), ("helped", 4), ("the", 100), ("you", 50)],
+    )
+    c.executemany(
+        "INSERT INTO _2_gram VALUES (?, ?, ?)",
+        [("thank", "you", 4), ("thank", "god", 1), ("say", "hello", 3)],
+    )
+    c.commit()
+    c.close()
+
+
+class Suggestions(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "db")
+        presage_db(self.path)
+        self.words = km.Words(self.path)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_the_word_being_typed_is_completed_most_used_first(self):
+        self.assertEqual(self.words.suggest("", "hel"), ["help", "held", "hello"])
+
+    def test_after_a_word_its_usual_followers_come_first(self):
+        self.assertEqual(self.words.suggest("say", "hel")[0], "hello")
+        self.assertEqual(self.words.suggest("thank", ""), ["you", "god"])
+
+    def test_without_the_database_nothing(self):
+        self.assertEqual(km.Words("/nonexistent/db").suggest("", "hel"), [])
+
+
+class Words(unittest.TestCase):
+    def test_the_word_being_typed(self):
+        w = km.WordTracker()
+        for c in "Hel":
+            w.typed(c)
+        self.assertEqual((w.previous, w.current), ("", "Hel"))
+        w.backspace()
+        self.assertEqual(w.current, "He")
+        w.typed(" ")
+        w.typed("t")
+        self.assertEqual((w.previous, w.current), ("he", "t"))
+        w.reset()
+        self.assertEqual((w.previous, w.current), ("", ""))
+
+    def test_a_suggestion_replaces_the_word(self):
+        def lookup(code, shifted):
+            c = dict(zip(range(16, 26), "qwertyuiop"))
+            c.update(zip(range(30, 39), "asdfghjkl"))
+            c.update(zip(range(44, 51), "zxcvbnm"))
+            ch = c.get(code, "")
+            return ch.upper() if shifted else ch
+
+        events = km.replace_word("Hel", "hello", lookup)
+        backspaces = [e for e in events[:6]]
+        self.assertEqual(backspaces, [(km.BACKSPACE, True), (km.BACKSPACE, False)] * 3)
+        typed = events[6:]
+        # Hello: the capital kept (Shift around h), then e l l o and a space
+        self.assertEqual(
+            typed[:4], [(km.LEFTSHIFT, True), (35, True), (35, False), (km.LEFTSHIFT, False)]
+        )
+        self.assertEqual(typed[-2:], [(km.SPACE, True), (km.SPACE, False)])
+        self.assertEqual(len(typed), 4 + 4 * 2 + 2)
+
+
 if __name__ == "__main__":
     unittest.main()

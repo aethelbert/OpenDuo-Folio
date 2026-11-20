@@ -58,6 +58,9 @@ class FolioKeyboard:
         self.home = home or pathlib.Path(os.path.expanduser("~"))
         self.settings = load_settings(self.home)
         self.typist = km.Typist()
+        self.words = km.Words()
+        self.tracker = km.WordTracker()
+        self.suggestions: list = []
         self.windows: dict = {}  # output -> KeyboardWindow
         self.pieces: list = []
         self.text_input = None
@@ -83,6 +86,8 @@ class FolioKeyboard:
             if text_input is None:
                 self.hidden = False  # put away until the field went: it went
             self.text_input = text_input
+            self.tracker.reset()  # another field: no word being typed
+            self.suggestions = []
         self.refresh()
 
     # -- where -------------------------------------------------------------------------------
@@ -134,6 +139,7 @@ class FolioKeyboard:
                 view.on_arrange = self._arrange
                 view.on_resize = lambda dy, done, p=piece.output: self._resize(p, dy, done)
                 view.on_reset = self._reset_size
+                view.on_suggest = self._pick
             window.place(piece.height, reserve=not piece.whole_panel)
             window.present()
         self._show_keys()
@@ -147,9 +153,11 @@ class FolioKeyboard:
         lookup = self._lookup()
         shift = self.typist.shift and self.typist.page == km.LETTERS
         labels = {k.id: km.label(k, lookup, shift) for row in rows for k in row}
+        self._lookup_now = lookup
         for piece in self.pieces:
             window = self.windows.get(piece.output)
             if window is not None:
+                window.view.show_suggestions(self.suggestions)
                 window.view.show_keys(
                     piece,
                     rows,
@@ -201,12 +209,44 @@ class FolioKeyboard:
     def _key(self, key, pressed: bool) -> None:
         if pressed:
             self._feel()
+            self._track(key)
         before = (self.typist.page, self.typist.shift, self.typist.caps)
         now = GLib.get_monotonic_time() / 1e6
         events = self.typist.press(key, now) if pressed else self.typist.release(key, now)
         self._type(events)
         if (self.typist.page, self.typist.shift, self.typist.caps) != before:
             self._show_keys()
+
+    def _track(self, key) -> None:
+        """The word being typed (for the suggestions), from the key going down."""
+        lookup = getattr(self, "_lookup_now", None) or self._lookup()
+        if key.kind == "char":
+            shift = key.shifted or (self.typist.shift and self.typist.page == km.LETTERS)
+            self.tracker.typed(lookup(key.code, shift))
+        elif key.kind in ("space", "enter"):
+            self.tracker.typed(" ")
+        elif key.kind == "backspace":
+            self.tracker.backspace()
+        else:
+            return
+        self._suggest()
+
+    def _suggest(self) -> None:
+        self.suggestions = self.words.suggest(self.tracker.previous, self.tracker.current)
+        for window in self.windows.values():
+            window.view.show_suggestions(self.suggestions)
+
+    def _pick(self, word: str) -> None:
+        """A suggestion tapped: it takes the place of the word being typed, a space after it."""
+        self._feel()
+        lookup = getattr(self, "_lookup_now", None) or self._lookup()
+        self._type(km.replace_word(self.tracker.current, word, lookup))
+        self.tracker.current = ""
+        self.tracker.previous = word.lower()
+        if self.typist.shift and not self.typist.caps:
+            self.typist.shift = False
+            self._show_keys()
+        self._suggest()
 
     def _feel(self) -> None:
         """A key's tap felt, as SwiftKey's: feedbackd's button-pressed (the phone's sound
@@ -221,7 +261,11 @@ class FolioKeyboard:
         self.refresh()
 
     def _hide(self) -> None:
-        self.hidden = True
+        """Put away for the app typed in: duo-wc keeps it away until a tap in its text field
+        (or the field anew) brings it back (put_keyboard_away). An older duo-wc: hidden here,
+        until the text field goes."""
+        if self.shell.link.request("put_keyboard_away") is None:
+            self.hidden = True
         self.refresh()
 
     def _arrange(self) -> None:

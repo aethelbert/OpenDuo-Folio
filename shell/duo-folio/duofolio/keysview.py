@@ -48,6 +48,8 @@ class KeyboardView(Gtk.DrawingArea):
         self.on_arrange: Callable[[], None] = lambda: None
         self.on_resize: Callable[[float, bool], None] = lambda _dy, _done: None
         self.on_reset: Callable[[], None] = lambda: None
+        self.on_suggest: Callable[[str], None] = lambda _word: None
+        self.suggestions: list = []
         self.menu_open = False
         self.resizing = False
         self.piece: km.Piece | None = None
@@ -71,6 +73,13 @@ class KeyboardView(Gtk.DrawingArea):
         self._size = (0, 0)  # laid out again on the next draw
         self.queue_draw()
 
+    def show_suggestions(self, words: list) -> None:
+        """The words the toolbar suggests (keysmodel.Words), up to three."""
+        words = list(words)[:3]
+        if words != self.suggestions:
+            self.suggestions = words
+            self.queue_draw()
+
     def _lay_out(self, w: int, h: int) -> None:
         if (w, h) != self._size:
             half = self.piece.half if self.piece else "all"
@@ -88,10 +97,18 @@ class KeyboardView(Gtk.DrawingArea):
         has_menu = piece.half in ("all", "right") and (not piece.whole_panel or piece.can_split)
         if not self.menu_open:
             out = {}
+            left, right = 6, w - 6
             if piece.hide:
                 out["hide"] = (6, 4, BUTTON_W, h)
+                left += BUTTON_W + 8
             if has_menu:
                 out["menu"] = (w - BUTTON_W - 6, 4, BUTTON_W, h)
+                right -= BUTTON_W + 8
+            # The suggestion strip between them (the half with the menu, or the whole keyboard).
+            if self.suggestions and (has_menu or piece.half == "all") and right > left:
+                slot = (right - left) / len(self.suggestions)
+                for i, _word in enumerate(self.suggestions):
+                    out["s%d" % i] = (left + i * slot, 4, slot - 6, h)
             return out
         chips = []
         if not piece.whole_panel:
@@ -172,6 +189,10 @@ class KeyboardView(Gtk.DrawingArea):
         elif what[0] == "hide":
             self.menu_open = False
             self.on_hide()
+        elif what[0].startswith("s") and what[0][1:].isdigit():
+            i = int(what[0][1:])
+            if i < len(self.suggestions):
+                self.on_suggest(self.suggestions[i])
         elif what[0] == "menu":
             self.menu_open = True
         elif what[0] == "close":
@@ -210,6 +231,14 @@ class KeyboardView(Gtk.DrawingArea):
             ctx.set_source_rgb(*SPECIAL)
             _rounded(ctx, bx, by, bw, bh, bh / 2)
             ctx.fill()
+            if name.startswith("s") and name[1:].isdigit():
+                # a suggestion: plain text on the bar, the first one brighter
+                word = self.suggestions[int(name[1:])]
+                ctx.set_source_rgb(*BACKGROUND)
+                _rounded(ctx, bx, by, bw, bh, bh / 2)
+                ctx.fill()
+                _text(ctx, word, bx, by, bw, bh, 15, TEXT if name == "s0" else DIM)
+                continue
             text = {
                 "hide": "⌄",
                 "menu": "⋯",

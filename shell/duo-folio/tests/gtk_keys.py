@@ -108,6 +108,21 @@ view.touch_begin("o", ox + 5, oy + 5)
 view.touch_end("o", oy + 5)
 check(not view.resizing and set(view.bar_buttons(538)) == {"hide", "menu"}, "OK: typing again")
 
+# The suggestion strip between the toolbar's buttons, as SwiftKey's; a tap picks a word.
+picked = []
+view.on_suggest = picked.append
+view.show_suggestions(["help", "held", "hello"])
+names = set(view.bar_buttons(538))
+check({"s0", "s1", "s2"} <= names, "three suggestions in the toolbar: %r" % sorted(names))
+sx, sy, sw, sh = view.bar_buttons(538)["s1"]
+hx2 = view.bar_buttons(538)["hide"]
+check(sx >= hx2[0] + hx2[2], "the suggestions after the put-away button")
+view.touch_begin("s", sx + 5, sy + 5)
+view.touch_end("s", sy + 5)
+check(picked == ["held"], "a suggestion picked: %r" % picked)
+view.show_suggestions([])
+check(not {"s0", "s1", "s2"} & set(view.bar_buttons(538)), "no words: no chips")
+
 # A touch cancelled lets its key go.
 view.touch_begin("c", q.x + 5, q.y + 5)
 view.touch_cancel()
