@@ -36,11 +36,16 @@ class Key:
     units: float = 1.0
 
 
-def _chars(prefix, codes, shifted=False):
+def _chars(prefix, codes, shifted=False, start=0):
     return [
-        Key("%s%02d%s" % (prefix, i + 1, "s" if shifted else ""), "char", c, shifted)
+        Key("%s%02d%s" % (prefix, start + i + 1, "s" if shifted else ""), "char", c, shifted)
         for i, c in enumerate(codes)
     ]
+
+
+def goes_to(key: Key) -> str:
+    """The page a page key turns to (a split keyboard has one on each side)."""
+    return LETTERS if key.id.startswith(LETTERS) else SYMBOLS
 
 
 def rows(page: str) -> list[list[Key]]:
@@ -74,6 +79,53 @@ def rows(page: str) -> list[list[Key]]:
     ]
 
 
+def split_rows(page: str) -> tuple:
+    """A page as iOS splits it (the iPad's split keyboard; the iPhone Duo's in landscape): a
+    keyboard for each thumb, Q-T / A-G / Z-V on the left, Y-P / H-L / B-M on the right, Shift,
+    the space bar and the page key on both sides, Backspace and Return on the right."""
+    space = Key("space", "space", SPACE, False, 3.5)
+    space2 = Key("space-r", "space", SPACE, False, 3.5)
+    backspace = Key("backspace", "backspace", BACKSPACE, False, 1.5)
+    enter = Key("enter", "enter", ENTER, False, 2.0)
+    if page == SYMBOLS:
+        signs = [12, 13, 26, 27, 39, 40, 53, 43, 41]  # - = [ ] ; ' / \ `
+        left = [
+            _chars("ae", range(2, 7)),
+            _chars("ae", range(2, 7), shifted=True),
+            _chars("sy", signs[:5]),
+            [Key("letters", "page", 0, False, 1.5), space],
+        ]
+        right = [
+            [*_chars("ae", range(7, 12), start=5), backspace],
+            [*_chars("ae", range(7, 12), shifted=True, start=5), enter],
+            [
+                *_chars("sy", signs[5:], start=5),
+                Key("comma", "char", COMMA),
+                Key("dot", "char", DOT),
+            ],
+            [space2, Key("letters-r", "page", 0, False, 1.5)],
+        ]
+        return left, right
+    left = [
+        _chars("ad", range(16, 21)),  # q .. t
+        _chars("ac", range(30, 35)),  # a .. g
+        [Key("shift", "shift", LEFTSHIFT, False, 1.5), *_chars("ab", range(44, 48))],  # z .. v
+        [Key("symbols", "page", 0, False, 1.5), space],
+    ]
+    right = [
+        [*_chars("ad", range(21, 26), start=5), backspace],  # y .. p
+        [*_chars("ac", range(35, 39), start=5), enter],  # h .. l
+        [
+            *_chars("ab", range(48, 51), start=4),  # b n m
+            Key("comma", "char", COMMA),
+            Key("dot", "char", DOT),
+            Key("shift-r", "shift", LEFTSHIFT, False, 1.5),
+        ],
+        [space2, Key("symbols-r", "page", 0, False, 1.5)],
+    ]
+    return left, right
+
+
 def typable(code: int) -> bool:
     """The codes duo-wc's type_key takes (crate::fkeys::typable): what these pages send."""
     char = set(range(2, 14)) | set(range(16, 28)) | set(range(30, 42)) | set(range(43, 54))
@@ -86,7 +138,7 @@ def label(key: Key, lookup, shift: bool) -> str:
     if key.kind == "char":
         return lookup(key.code, key.shifted or shift) or lookup(key.code, False) or ""
     if key.kind == "page":
-        return "ABC" if key.id == LETTERS else "?123"
+        return "ABC" if goes_to(key) == LETTERS else "?123"
     return {"shift": "⇧", "backspace": "⌫", "enter": "⏎", "space": ""}.get(key.kind, "")
 
 
@@ -141,6 +193,27 @@ def lay_out(page_rows: list, width: float, height: float, half: str) -> list[Lai
         for key, s2, e2 in mine:
             x = width - (inner - s2) * unit if half == "left" else (s2 - inner) * unit
             out.append(Laid(key, x, y, (e2 - s2) * unit, row_h))
+    return out
+
+
+def lay_out_split(
+    left_rows: list, right_rows: list, width: float, height: float, half_w: float
+) -> list[Laid]:
+    """A split keyboard `width` x `height` (split_rows): the left keys within `half_w` of its
+    left edge, the right within `half_w` of its right edge, the background between them. One
+    key size on both sides, so the widest row of either fills its half; each row centred in its
+    half."""
+    count = max(len(left_rows), len(right_rows), 1)
+    row_h = (height - BAR_H) / count
+    widest = max([1.0, *(sum(k.units for k in row) for row in (*left_rows, *right_rows))])
+    unit = half_w / widest
+    out = []
+    for rows_, x_half in ((left_rows, 0.0), (right_rows, width - half_w)):
+        for r, row in enumerate(rows_):
+            x = x_half + (half_w - sum(k.units for k in row) * unit) / 2
+            for key in row:
+                out.append(Laid(key, x, BAR_H + r * row_h, key.units * unit, row_h))
+                x += key.units * unit
     return out
 
 
@@ -223,7 +296,7 @@ class Typist:
             self._last_shift = now
             return []
         if key.kind == "page":
-            self.page = LETTERS if key.id == LETTERS else SYMBOLS
+            self.page = goes_to(key)
             return []
         codes = self._down.pop(key.id, [])
         if key.kind == "char" and self.shift and not self.caps and self.page == LETTERS:

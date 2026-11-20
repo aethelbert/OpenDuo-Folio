@@ -3,7 +3,8 @@
 - duo-wc says when a text field wants a keyboard (its state's `text_input`: the panel of the
   window typed in, `text_window`: that window) and types the keys into the seat (`type_key`);
   Folio claims the keyboard (`claim_keyboard`, renewed) so the stock one stays hidden.
-- Where and how (keysplace): Full, Split or Float, adjusted by its resize handles, kept for each
+- Where and how (keysplace): Full, Split (iOS's split layout) or Float, adjusted by its resize
+  handles and moved (Move; a floating one by its grab bar or toolbar too), kept for each
   way the phone is held (~/.config/duo-folio/keyboard.json). A layer surface per part (the
   keyboard, or each half; KeyboardView), on the overlay layer, never focused, placed by its
   anchors and margins; the room it takes at a screen's bottom is reserved by a thin strip of
@@ -71,7 +72,14 @@ class KeyboardWindow:
             self.view.canvas_size = (panel.w, panel.h)
             self.view.set_size_request(-1, -1)
             w.set_default_size(panel.w, panel.h)
-            self._input(cairo.RectangleInt(s.x - HANDLE_ROOM, s.y - HANDLE_ROOM, s.w + 2 * HANDLE_ROOM, s.h + 2 * HANDLE_ROOM))
+            self._input(
+                cairo.RectangleInt(
+                    s.x - HANDLE_ROOM,
+                    s.y - HANDLE_ROOM,
+                    s.w + 2 * HANDLE_ROOM,
+                    s.h + 2 * HANDLE_ROOM,
+                )
+            )
             self.view.queue_draw()
             return
         self.view.canvas_size = None
@@ -81,7 +89,10 @@ class KeyboardWindow:
         elif s.half == "left":
             anchors = {LayerShell.Edge.BOTTOM: panel.h - s.y - s.h, LayerShell.Edge.LEFT: s.x}
         elif s.half == "right":
-            anchors = {LayerShell.Edge.BOTTOM: panel.h - s.y - s.h, LayerShell.Edge.RIGHT: panel.w - s.x - s.w}
+            anchors = {
+                LayerShell.Edge.BOTTOM: panel.h - s.y - s.h,
+                LayerShell.Edge.RIGHT: panel.w - s.x - s.w,
+            }
         else:
             anchors = {
                 LayerShell.Edge.BOTTOM: panel.h - s.y - s.h,
@@ -91,7 +102,7 @@ class KeyboardWindow:
         for edge in EDGES:
             LayerShell.set_anchor(w, edge, edge in anchors)
             LayerShell.set_margin(w, edge, int(anchors.get(edge, 0)))
-        stretched = s.half == "all" and not s.floating
+        stretched = s.half in ("all", "split") and not s.floating
         w.set_default_size(-1 if stretched else s.w, s.h)
         self.view.set_size_request(-1 if stretched else s.w, s.h)
 
@@ -231,7 +242,9 @@ class FolioKeyboard:
             monitor = self._monitor(output)
             if monitor is None:
                 continue
-            strip = self.rooms.get(output) or self.rooms.setdefault(output, RoomWindow(self.shell.app, monitor))
+            strip = self.rooms.get(output) or self.rooms.setdefault(
+                output, RoomWindow(self.shell.app, monitor)
+            )
             strip.set_room(px)
             strip.present()
         for s in surfaces:
@@ -245,7 +258,9 @@ class FolioKeyboard:
                 view.on_key = self._key
                 view.on_hide = self._hide
                 view.on_mode = self._mode
-                view.on_handle = lambda name, dx, dy, done, o=s.output: self._handle(o, name, dx, dy, done)
+                view.on_handle = lambda name, dx, dy, done, o=s.output: self._handle(
+                    o, name, dx, dy, done
+                )
                 view.on_reset = self._reset
                 view.on_suggest = self._pick
                 view.on_canvas = self._canvas
@@ -259,9 +274,11 @@ class FolioKeyboard:
 
     def _show_keys(self) -> None:
         rows = km.rows(self.typist.page)
+        split = km.split_rows(self.typist.page)
         lookup = self._lookup()
         shift = self.typist.shift and self.typist.page == km.LETTERS
-        labels = {k.id: km.label(k, lookup, shift) for row in rows for k in row}
+        every = [k for row in (*rows, *split[0], *split[1]) for k in row]
+        labels = {k.id: km.label(k, lookup, shift) for k in every}
         self._lookup_now = lookup
         mode = self.settings.mode(self.ctx)
         for s in self.surfaces:
@@ -269,7 +286,14 @@ class FolioKeyboard:
             if window is not None:
                 window.view.show_suggestions(self.suggestions)
                 window.view.show_keys(
-                    s, rows, labels, self.typist.shift, self.typist.caps, mode, kp.modes(self.ctx)
+                    s,
+                    rows,
+                    labels,
+                    self.typist.shift,
+                    self.typist.caps,
+                    mode,
+                    kp.modes(self.ctx),
+                    split,
                 )
 
     def _lookup(self):
@@ -377,8 +401,9 @@ class FolioKeyboard:
         """Resizing or moving starts or ends: every part on the canvas meanwhile (and every
         part in the resize mode when one is)."""
         resizing = on and any(w.view.resizing for w in self.windows.values())
+        moving = on and any(w.view.moving for w in self.windows.values())
         for window in self.windows.values():
-            window.view.resizing = resizing
+            window.view.resizing, window.view.moving = resizing, moving
             window.view.queue_draw()
         self.canvas = on
         self.refresh()

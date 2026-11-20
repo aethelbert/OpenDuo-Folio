@@ -41,7 +41,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   opens multitasking as a scrolling column of cards per screen (swipe away
   closes, flick towards the hinge moves); tried on the phone with synthetic
   touches, tuning still to do. `duo-folio-theme` gives every GTK and Qt app
-  Folio's look.
+  Folio's look. Folio's own on-screen keyboard (`keysmodel`, `keysplace`,
+  `keysview`): Full, Split (iOS's split layout, one keyboard joined through
+  the middle on a wide screen, a half per screen side by side) and Float,
+  word suggestions, haptics, a Resize frame for every edge and a Move mode
+  (a floating keyboard also moves by its grab bar or toolbar), kept per
+  posture. Tried on the phone with the panels stacked (synthetic touches:
+  typing from both halves, Move, Done); side by side and one wide screen
+  not tried on the phone yet.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

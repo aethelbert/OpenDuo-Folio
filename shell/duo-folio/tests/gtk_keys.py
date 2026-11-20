@@ -1,6 +1,7 @@
 """Folio's keyboard view under GTK 4 (tests/run-gtk.sh): its keys under the fingers, the
-toolbar and its menu (the modes, Resize), the resize handles, a floating keyboard's grab bar,
-the suggestions, pictures. Exit code 0 when everything holds."""
+toolbar and its menu (the modes, Resize, Move), the resize handles, moving, the split keyboard
+(iOS's layout, joined through the middle), a floating keyboard's grab bar and toolbar, the
+suggestions, pictures. Exit code 0 when everything holds."""
 
 import os
 import sys
@@ -84,12 +85,18 @@ def tap(rect):
 
 
 # The toolbar: put away, the menu; the menu: the modes offered, Resize.
-check(set(view.bar_buttons(538)) == {"hide", "menu"}, "the toolbar: %r" % sorted(view.bar_buttons(538)))
+check(
+    set(view.bar_buttons(538)) == {"hide", "menu"},
+    "the toolbar: %r" % sorted(view.bar_buttons(538)),
+)
 tap(view.bar_buttons(538)["hide"])
 check(hidden == [1], "the put-away button")
 tap(view.bar_buttons(538)["menu"])
 menu = view.bar_buttons(538)
-check({"mode-full", "mode-float", "resize", "close"} == set(menu), "a tall screen's menu: %r" % sorted(menu))
+check(
+    {"mode-full", "mode-float", "resize", "move", "close"} == set(menu),
+    "a tall screen's menu: %r" % sorted(menu),
+)
 check(all(r[0] + r[2] <= 538 for r in menu.values()), "the chips fit")
 tap(menu["mode-float"])
 check(modes == [kp.FLOAT] and not view.menu_open, "a mode picked")
@@ -108,7 +115,10 @@ view.touch_begin("h", tx + tw / 2, ty + th / 2)
 view.surface = kp.Surface("DSI-1", 0, 417, 538, 340, "all", False, True, True)
 view.touch_move("h", tx + tw / 2, ty + th / 2)
 view.touch_end("h", tx + tw / 2, ty + th / 2)
-check(handled[-2:] == [("top", 0, -40, False), ("top", 0, -40, True)], "the top edge on the screen: %r" % handled[-2:])
+check(
+    handled[-2:] == [("top", 0, -40, False), ("top", 0, -40, True)],
+    "the top edge on the screen: %r" % handled[-2:],
+)
 check(len(typed) == before, "resizing, nothing typed")
 view.surface = full
 lx, ly, lw, lh = view.handles(538, 300)["left"]
@@ -138,32 +148,115 @@ view.touch_begin("c1", tx + tw / 2, 100 + ty + th / 2)  # the screen's coordinat
 view.surface = kp.Surface("DSI-1", 0, 60, 538, 240, "all", False, True, True)  # it grew meanwhile
 view.touch_move("c1", tx + tw / 2, 100 + ty + th / 2 - 40)
 view.touch_end("c1", tx + tw / 2, 100 + ty + th / 2 - 40)
-check(handled[-1] == ("top", 0, -40, True), "on the canvas the drag is the finger's: %r" % (handled[-1],))
+check(
+    handled[-1] == ("top", 0, -40, True),
+    "on the canvas the drag is the finger's: %r" % (handled[-1],),
+)
 view.resizing = False
 view.canvas_size = None
 view.surface = full
 check(not view.on_canvas_now(), "the canvas off")
 
-# A split half: its outer and inner edges.
-left_half = kp.Surface("DSI-1", 0, 300, 230, 238, "left", False, True, False)
-view.show_keys(left_half, rows, labels, False, False, kp.SPLIT, [kp.FULL, kp.SPLIT, kp.FLOAT])
+# Move: from the menu, a drag anywhere on the keyboard moves it; Done ends it.
+view.show_keys(full, rows, labels, False, False, kp.FULL, [kp.FULL, kp.FLOAT])
+canvas_asked.clear()
+view.on_canvas = canvas_asked.append
+tap(view.bar_buttons(538)["menu"])
+tap(view.bar_buttons(538)["move"])
+check(view.moving and not view.resizing, "Move: the move mode")
+check(canvas_asked == [True], "Move asks for the canvas: %r" % canvas_asked)
+before = len(typed)
+view.touch_begin("m", q.x + 5, q.y + 5)  # on a key: moves, types nothing
+view.touch_end("m", q.x + 45, q.y - 25)
+check(handled[-1] == ("move", 40, -30, True), "a drag on the keys moves it: %r" % (handled[-1],))
+check(len(typed) == before, "moving, nothing typed")
+check(set(view.resize_buttons(538, 300)) == {"ok"}, "moving: Done only")
+tap(view.resize_buttons(538, 300)["ok"])
+check(not view.moving and canvas_asked == [True, False], "Done: typing again: %r" % canvas_asked)
+
+# Split on a wide screen: one keyboard, iOS's halves at its ends, its background between them.
+split = kp.Surface("DSI-1", 0, 300, 757, 238, "split", False, True, True, 227)
+left_rows, right_rows = km.split_rows(km.LETTERS)
+labels.update(
+    {
+        k.id: km.label(k, lookup, False)
+        for side in (left_rows, right_rows)
+        for row in side
+        for k in row
+    }
+)
+view.show_keys(
+    split,
+    rows,
+    labels,
+    False,
+    False,
+    kp.SPLIT,
+    [kp.FULL, kp.SPLIT, kp.FLOAT],
+    split=(left_rows, right_rows),
+)
+view._lay_out(757, 238)
+codes = {k.key.code for k in view.laid}
+check({16, 25, 30, 38, 44, 50} <= codes, "every letter there")
+check(
+    all(k.x + k.w <= 227 + 1e-6 or k.x >= 757 - 227 - 1e-6 for k in view.laid),
+    "nothing in the middle",
+)
+check(sum(1 for k in view.laid if k.key.kind == "shift") == 2, "Shift on both sides")
 view.resizing = True
-check(set(view.handles(230, 238)) == {"top", "bottom", "left", "inner-left"}, "a left half's handles")
-right_half = kp.Surface("DSI-1", 527, 300, 230, 238, "right", False, False, True)
-view.show_keys(right_half, rows, labels, False, False, kp.SPLIT, [kp.FULL, kp.SPLIT, kp.FLOAT])
-check(set(view.handles(230, 238)) == {"top", "bottom", "inner-right", "right"}, "a right half's handles")
+check(
+    set(view.handles(757, 238)) == {"top", "bottom", "left", "right", "inner-left", "inner-right"},
+    "a split keyboard's handles: %r" % sorted(view.handles(757, 238)),
+)
+il, ir = view.handles(757, 238)["inner-left"], view.handles(757, 238)["inner-right"]
+check(
+    il[0] >= 227 - 1 and ir[0] + ir[2] <= 757 - 227 + 1,
+    "the inner handles at the halves' inner edges",
+)
 view.resizing = False
 view.menu_open = True
-chips = view.bar_buttons(230)
-check({"mode-full", "mode-split", "mode-float"} <= set(chips), "Split offered on a wide screen")
-check(all(r[0] + r[2] <= 230 for r in chips.values()), "the chips fit a half")
-check(min(r[2] for n, r in chips.items() if n != "close") >= 120, "a half's menu: chips one per row, readable")
-check(len({r[1] for n, r in chips.items() if n != "close"}) == 4, "one per row")
-# while the menu is open the keys under it type nothing; a tap beside the chips closes it
+chips = view.bar_buttons(757)
+check(
+    {"mode-full", "mode-split", "mode-float", "resize", "move"} <= set(chips),
+    "Split offered on a wide screen",
+)
+view.menu_open = False
+
+# Side by side: each screen's half is iOS's half of its side.
+left_half = kp.Surface("DSI-1", 0, 457, 538, 300, "left", False, True, False)
+view.show_keys(
+    left_half,
+    rows,
+    labels,
+    False,
+    False,
+    kp.SPLIT,
+    [kp.FULL, kp.SPLIT, kp.FLOAT],
+    split=(left_rows, right_rows),
+)
+view._lay_out(538, 300)
+codes = {k.key.code for k in view.laid}
+check(16 in codes and 21 not in codes, "the left screen: Q to T, not Y")
+view.resizing = True
+check(
+    set(view.handles(538, 300)) == {"top", "bottom", "left", "inner-left"}, "a left half's handles"
+)
+view.resizing = False
+
+# A narrow keyboard's menu: its chips in two columns over the keys, readable; a tap beside them
+# closes it, typing nothing.
+narrow = kp.Surface("DSI-1", 0, 300, 280, 230, "all", True, True, True)
+view.show_keys(narrow, rows, labels, False, False, kp.FLOAT, [kp.FULL, kp.SPLIT, kp.FLOAT])
+view.menu_open = True
+chips = view.bar_buttons(280)
+check(
+    all(r[0] + r[2] <= 280 and r[1] + r[3] <= 230 - kp.GRAB_H for r in chips.values()),
+    "the chips fit: %r" % chips,
+)
+check(min(r[2] for n, r in chips.items() if n != "close") >= 110, "readable chips")
 before = len(typed)
-my = chips["mode-split"][1] + 5
-view.touch_begin("x", 225, 230)
-view.touch_end("x", 225, 230)
+view.touch_begin("x", 275, 200)
+view.touch_end("x", 275, 200)
 check(len(typed) == before and not view.menu_open, "a tap beside the menu closes it, types nothing")
 view.menu_open = False
 
@@ -174,6 +267,11 @@ gx, gy, gw, gh = view.grab_bar(360, 260)
 view.touch_begin("g", gx + 100, gy + 5)
 view.touch_end("g", gx + 130, gy - 15)
 check(handled[-1] == ("move", 30, -20, True), "the grab bar moves it: %r" % (handled[-1],))
+# so does its toolbar where it has no button (any time, no menu needed)
+hx, hy, hw, hh = view.bar_buttons(360)["hide"]
+view.touch_begin("tb", hx + hw + 40, 15)
+view.touch_end("tb", hx + hw + 20, 45)
+check(handled[-1] == ("move", -20, 30, True), "its toolbar moves it: %r" % (handled[-1],))
 view.resizing = True
 check(set(view.handles(360, 260)) == {"corner"}, "a floating keyboard's handle")
 view.resizing = False
@@ -194,15 +292,24 @@ check(typed[-1] == (16, False) and view.pressed() == [], "a cancelled touch lets
 
 
 # Pictures: drawn straight into images (a widget snapshot under broadway can come out empty).
-def picture(surface, mode, w, h, name, resizing=False, menu=False):
-    view.show_keys(surface, rows, labels, False, False, mode, [kp.FULL, kp.SPLIT, kp.FLOAT])
-    view.resizing, view.menu_open = resizing, menu
+def picture(surface, mode, w, h, name, resizing=False, menu=False, moving=False):
+    view.show_keys(
+        surface,
+        rows,
+        labels,
+        False,
+        False,
+        mode,
+        [kp.FULL, kp.SPLIT, kp.FLOAT],
+        split=(left_rows, right_rows),
+    )
+    view.resizing, view.menu_open, view.moving = resizing, menu, moving
     image = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     view._size = (0, 0)
     view._draw(view, cairo.Context(image), w, h)
     path = os.path.join(OUT, name)
     image.write_to_png(path)
-    view.resizing = view.menu_open = False
+    view.resizing = view.menu_open = view.moving = False
     return path
 
 
@@ -210,7 +317,10 @@ paths = [
     picture(full, kp.FULL, 538, 300, "keys.png"),
     picture(full, kp.FULL, 538, 300, "keys-menu.png", menu=True),
     picture(full, kp.FULL, 538, 300, "keys-resize.png", resizing=True),
-    picture(left_half, kp.SPLIT, 230, 238, "keys-split-left.png"),
+    picture(full, kp.FULL, 538, 300, "keys-move.png", moving=True),
+    picture(split, kp.SPLIT, 757, 238, "keys-split.png"),
+    picture(split, kp.SPLIT, 757, 238, "keys-split-resize.png", resizing=True),
+    picture(left_half, kp.SPLIT, 538, 300, "keys-split-left.png"),
     picture(floating, kp.FLOAT, 360, 260, "keys-float.png"),
 ]
 check(all(len(colours(p)) > 20 for p in paths), "the pictures have their keys and labels")

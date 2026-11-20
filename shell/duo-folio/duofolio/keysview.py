@@ -2,10 +2,13 @@
 
 One drawing area: the toolbar and the keys under it (keysmodel), after SwiftKey and Gboard on
 foldables. The toolbar has the put-away button, the suggestion strip and the menu button; the
-menu offers the modes (Full, Split, Float: keysplace) and Resize. Resize shows the keyboard's
-frame with a handle on each side: the top edge sets the height, the bottom edge lifts it, the
-left and right edges pull it in, a split half's inner edge sets the halves' width; a floating
-keyboard has a handle at its corner, and always a grab bar under its keys to move it. A handle's
+menu offers the modes (Full, Split, Float: keysplace), Resize and Move. Split on a wide screen
+is one keyboard, iOS's halves at its two ends (keysmodel.split_rows), its background between
+them. Resize shows the keyboard's frame with a handle on each side: the top edge sets the
+height, the bottom edge lifts it, the left and right edges pull it in, the halves' inner edges
+set their width; a floating keyboard has a handle at its corner. Move: a drag anywhere on the
+keyboard moves it. A floating keyboard moves by its grab bar, under its keys, and by its
+toolbar where it has no button, at any time. A handle's
 drag is measured on the screen (the surface's place, `surface.x/y`, added), so the keyboard
 following the finger does not change what the finger did.
 
@@ -66,6 +69,8 @@ class KeyboardView(Gtk.DrawingArea):
         self.suggestions: list = []
         self.menu_open = False
         self.resizing = False
+        self.moving = False
+        self.split: tuple | None = None  # (left rows, right rows): keysmodel.split_rows
         self.surface: kp.Surface | None = None
         self.mode = kp.FULL
         self.offered: list = [kp.FULL, kp.FLOAT]
@@ -82,8 +87,11 @@ class KeyboardView(Gtk.DrawingArea):
 
     # -- what it shows ----------------------------------------------------------------------
 
-    def show_keys(self, surface, rows, labels, shift, caps, mode, offered) -> None:
+    def show_keys(self, surface, rows, labels, shift, caps, mode, offered, split=None) -> None:
+        """`rows`: the page's keys (keysmodel.rows); `split`: the same page split (split_rows),
+        for a split keyboard or half."""
         self.surface, self.rows, self.labels = surface, rows, labels
+        self.split = split
         self.shift, self.caps = shift, caps
         self.mode, self.offered = mode, list(offered)
         self._size = (0, 0)  # laid out again on the next draw
@@ -104,7 +112,17 @@ class KeyboardView(Gtk.DrawingArea):
         if (w, h) != self._size:
             half = self.surface.half if self.surface else "all"
             keys_h = h - (kp.GRAB_H if self.floating else 0)
-            self.laid = km.lay_out(self.rows, w, keys_h, half)
+            if half == "all":
+                self.laid = km.lay_out(self.rows, w, keys_h, half)
+            else:
+                left, right = self.split or km.split_rows(km.LETTERS)
+                if half == "split":
+                    self.laid = km.lay_out_split(left, right, w, keys_h, self.surface.split_w)
+                else:
+                    # a half on each screen: its side of the split, the same key size on both
+                    mine = {k.id for row in (left if half == "left" else right) for k in row}
+                    laid = km.lay_out_split(left, right, w, keys_h, w)
+                    self.laid = [k for k in laid if k.key.id in mine]
             self._size = (w, h)
 
     def bar_buttons(self, w: int) -> dict:
@@ -112,7 +130,7 @@ class KeyboardView(Gtk.DrawingArea):
         button and the suggestions between them; with the menu open its chips (the modes,
         Resize, close); resizing, none."""
         s = self.surface
-        if s is None or self.resizing:
+        if s is None or self.resizing or self.moving:
             return {}
         h = km.BAR_H - 8
         if not self.menu_open:
@@ -129,12 +147,13 @@ class KeyboardView(Gtk.DrawingArea):
                 for i, _word in enumerate(self.suggestions):
                     out["s%d" % i] = (left + i * slot, 4, slot - 6, h)
             return out
-        chips = ["mode-" + m for m in self.offered] + ["resize"]
+        chips = ["mode-" + m for m in self.offered] + ["resize", "move"]
         out = {"close": (w - BUTTON_W - 6, 4, BUTTON_W, h)}
         if w < NARROW:
-            # A narrow part (a split half): the chips one per row, over the keys.
+            # A narrow keyboard: the chips in two columns, over the keys.
+            cw = (w - 24 - 8) / 2
             for i, name in enumerate(chips):
-                out[name] = (12, km.BAR_H + 6 + i * (h + 8), w - 24, h)
+                out[name] = (12 + (i % 2) * (cw + 8), km.BAR_H + 6 + (i // 2) * (h + 8), cw, h)
             return out
         room = w - BUTTON_W - 18
         chip_w = min(84.0, (room - 6 * (len(chips) - 1)) / len(chips))
@@ -156,7 +175,13 @@ class KeyboardView(Gtk.DrawingArea):
             "bottom": (w / 2 - 60, h - HANDLE / 2 - 6, 120, HANDLE / 2 + 6),
         }
         mid = h / 2 - HANDLE
-        if s.half == "left":
+        side = HANDLE / 2 + 6
+        if s.half == "split":
+            out["left"] = (0, mid, side, HANDLE * 2)
+            out["inner-left"] = (s.split_w, mid, side, HANDLE * 2)
+            out["inner-right"] = (w - s.split_w - side, mid, side, HANDLE * 2)
+            out["right"] = (w - side, mid, side, HANDLE * 2)
+        elif s.half == "left":
             out["left"] = (0, mid, HANDLE / 2 + 6, HANDLE * 2)
             out["inner-left"] = (w - HANDLE / 2 - 6, mid, HANDLE / 2 + 6, HANDLE * 2)
         elif s.half == "right":
@@ -168,9 +193,12 @@ class KeyboardView(Gtk.DrawingArea):
         return out
 
     def resize_buttons(self, w: int, h: int) -> dict:
-        """The resize mode's Reset and OK (x, y, w, h), in the middle of the keyboard."""
+        """The resize mode's Reset and OK (x, y, w, h), in the middle of the keyboard; moving,
+        OK (Done) alone."""
         y = h / 2 - km.BAR_H / 2
         bw = min(CHIP_W, (w - 3 * 8) / 2)
+        if self.moving:
+            return {"ok": (w / 2 - bw / 2, y, bw, km.BAR_H)}
         return {"reset": (w / 2 - bw - 4, y, bw, km.BAR_H), "ok": (w / 2 + 4, y, bw, km.BAR_H)}
 
     def grab_bar(self, w: int, h: int):
@@ -233,6 +261,12 @@ class KeyboardView(Gtk.DrawingArea):
             return r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
 
         grab = self.grab_bar(w, h)
+        if self.moving:
+            if inside(self.resize_buttons(w, h)["ok"]):
+                self._touch[sequence] = ("ok",)
+            else:
+                self._touch[sequence] = ("handle", "move", *self._on_screen(*raw))
+            return
         if self.resizing:
             for name, r in self.resize_buttons(w, h).items():
                 if inside(r):
@@ -257,6 +291,10 @@ class KeyboardView(Gtk.DrawingArea):
             if self.menu_open:
                 # beside the menu's chips: the menu closes, nothing is typed
                 self._touch[sequence] = ("close",)
+            elif self.floating:
+                # a floating keyboard's toolbar, where it has no button: moves it
+                self._touch[sequence] = ("handle", "move", *self._on_screen(*raw))
+                self.on_canvas(True)
             return
         hit = km.key_at(self.laid, x, y)
         if hit is not None:
@@ -278,9 +316,11 @@ class KeyboardView(Gtk.DrawingArea):
         if name == "key":
             self.on_key(what[1].key, False)
         elif name == "handle":
-            gx, gy = self._on_screen(x, y) if x is not None and y is not None else (what[2], what[3])
+            gx, gy = (
+                self._on_screen(x, y) if x is not None and y is not None else (what[2], what[3])
+            )
             self.on_handle(what[1], gx - what[2], gy - what[3], True)
-            if what[1] == "move" and not self.resizing:
+            if what[1] == "move" and not (self.resizing or self.moving):
                 self.on_canvas(False)
         elif name == "hide":
             self.menu_open = False
@@ -299,8 +339,11 @@ class KeyboardView(Gtk.DrawingArea):
         elif name == "resize":
             self.menu_open, self.resizing = False, True
             self.on_canvas(True)
+        elif name == "move":
+            self.menu_open, self.moving = False, True
+            self.on_canvas(True)
         elif name == "ok":
-            self.resizing = False
+            self.resizing = self.moving = False
             self.on_canvas(False)
         elif name == "reset":
             self.on_reset()
@@ -359,6 +402,8 @@ class KeyboardView(Gtk.DrawingArea):
             ctx.fill()
         if self.resizing:
             self._draw_resizing(ctx, w, h)
+        elif self.moving:
+            self._draw_moving(ctx, w, h)
 
     def _draw_bar(self, ctx, w: int, h: int, over_keys: bool) -> None:
         for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
@@ -373,7 +418,9 @@ class KeyboardView(Gtk.DrawingArea):
             ctx.set_source_rgb(*(PRESSED if current else SPECIAL))
             _rounded(ctx, bx, by, bw, bh, bh / 2)
             ctx.fill()
-            text = {"hide": "⌄", "menu": "⋯", "close": "✕", "resize": "Resize"}.get(name)
+            text = {"hide": "⌄", "menu": "⋯", "close": "✕", "resize": "Resize", "move": "Move"}.get(
+                name
+            )
             if text is None:
                 text = MODE_NAMES.get(name[5:], name)
             size = 15 if len(text) == 1 else 12
@@ -409,13 +456,15 @@ class KeyboardView(Gtk.DrawingArea):
         ctx.set_line_width(2)
         _rounded(ctx, 2, 2, w - 4, h - 4, RADIUS)
         ctx.stroke()
-        for name, (hx, hy, hw, hh) in self.handles(w, h).items():
+        for name, (hx, _hy, hw, _hh) in self.handles(w, h).items():
             ctx.set_source_rgb(*ON)
             if name in ("top", "bottom"):
                 y = 6 if name == "top" else h - 12
                 _rounded(ctx, w / 2 - 40, y, 80, 6, 3)
             elif name == "corner":
                 _rounded(ctx, w - 26, h - kp.GRAB_H - 26, 18, 18, 4)
+            elif name.startswith("inner"):
+                _rounded(ctx, hx + hw / 2 - 3, h / 2 - 30, 6, 60, 3)
             else:
                 x = 6 if hx < w / 2 else w - 12
                 _rounded(ctx, x, h / 2 - 30, 6, 60, 3)
@@ -427,6 +476,21 @@ class KeyboardView(Gtk.DrawingArea):
             _rounded(ctx, bx, by, bw, bh, bh / 2)
             ctx.fill()
             _text(ctx, "OK" if name == "ok" else "Reset", bx, by, bw, bh, 13, TEXT)
+
+    def _draw_moving(self, ctx, w: int, h: int) -> None:
+        """The move mode over the keys: dimmed, an accent frame, the hint, Done."""
+        ctx.set_source_rgba(*BACKGROUND, 0.72)
+        ctx.paint()
+        ctx.set_source_rgb(*ON)
+        ctx.set_line_width(2)
+        _rounded(ctx, 2, 2, w - 4, h - 4, RADIUS)
+        ctx.stroke()
+        _text(ctx, "✥  Drag to move the keyboard", 0, h / 2 - km.BAR_H - 34, w, 28, 13, TEXT)
+        bx, by, bw, bh = self.resize_buttons(w, h)["ok"]
+        ctx.set_source_rgb(*PRESSED)
+        _rounded(ctx, bx, by, bw, bh, bh / 2)
+        ctx.fill()
+        _text(ctx, "Done", bx, by, bw, bh, 13, TEXT)
 
 
 def _rounded(ctx, x, y, w, h, r) -> None:

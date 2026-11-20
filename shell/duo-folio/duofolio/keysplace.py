@@ -5,11 +5,15 @@ iPhone Duo's in landscape):
 
 - **Full**: along the bottom of the screen typed on (stacked: the whole lower screen, at first).
 - **Split**: where two thumbs have room (a wide screen: one screen on its side, or the lower of
-  stacked screens) the two halves sit at the far left and far right, under the thumbs, the app
-  between them; side by side, a half at the bottom of each screen. Not on a tall single screen.
+  stacked screens) one keyboard across the width, its halves' keys at the far left and far
+  right under the thumbs, iOS's split layout (keysmodel.split_rows), the keyboard's background
+  joining them through the middle; side by side, a half at the bottom of each screen. Not on a
+  tall single screen.
 - **Float**: a compact keyboard over the app, moved by its grab bar, sized from its corner.
 - **Resize** (Full and Split): the top edge sets the height, the bottom edge lifts it off the
   bottom, the left and right edges pull it in; Split's inner edges set the halves' width.
+- **Move** (any mode): a docked keyboard goes up off the bottom and sideways keeping its width;
+  a floating one goes anywhere on its screen (its grab bar and toolbar move it at any time).
 
 The mode and the adjustments are kept for each way the phone is held (`Settings`).
 """
@@ -62,10 +66,11 @@ class Surface:
     y: int
     w: int
     h: int
-    half: str  # all, left, right
+    half: str  # all; split (both halves, joined); left, right (a half on each screen)
     floating: bool
     hide: bool  # its toolbar has the put-away button
     menu: bool  # ... and the menu (modes, resize)
+    split_w: int = 0  # split: each half's keys, this wide at either end
 
 
 def context(panels: list) -> str:
@@ -124,23 +129,33 @@ def surfaces(panels: list, focus: str | None, mode: str, t: Tweak) -> tuple:
     if mode == SPLIT and ctx == BOOK:
         a, b = sorted(panels[:2], key=lambda p: p.x)
         out, room = [], {}
-        for p, half, x, w in ((a, "left", round(t.left), a.w - round(t.left)), (b, "right", 0, b.w - round(t.right))):
+        for p, half, x, w in (
+            (a, "left", round(t.left), a.w - round(t.left)),
+            (b, "right", 0, b.w - round(t.right)),
+        ):
             h = _height(t, p.h)
-            out.append(Surface(p.name, x, p.h - bottom - h, w, h, half, False, half == "left", half == "right"))
+            out.append(
+                Surface(
+                    p.name, x, p.h - bottom - h, w, h, half, False, half == "left", half == "right"
+                )
+            )
             room[p.name] = h + bottom
         return out, room
     h = _height(t, here.h)
     y = here.h - bottom - h
-    if mode == SPLIT:
-        hw = round(here.w * _clamp(t.half, MIN_HALF, MAX_HALF))
-        left = Surface(here.name, round(t.left), y, hw, h, "left", False, True, False)
-        right = Surface(here.name, here.w - round(t.right) - hw, y, hw, h, "right", False, False, True)
-        return [left, right], {here.name: h + bottom}
     w = here.w - round(t.left) - round(t.right)
-    return [Surface(here.name, round(t.left), y, w, h, "all", False, True, True)], {here.name: h + bottom}
+    if mode == SPLIT:
+        hw = min(round(here.w * _clamp(t.half, MIN_HALF, MAX_HALF)), w // 2)
+        s = Surface(here.name, round(t.left), y, w, h, "split", False, True, True, hw)
+        return [s], {here.name: h + bottom}
+    return [Surface(here.name, round(t.left), y, w, h, "all", False, True, True)], {
+        here.name: h + bottom
+    }
 
 
-def drag(t: Tweak, mode: str, handle: str, dx: float, dy: float, panel_w: int, panel_h: int) -> Tweak:
+def drag(
+    t: Tweak, mode: str, handle: str, dx: float, dy: float, panel_w: int, panel_h: int
+) -> Tweak:
     """`t` after the handle `handle` was dragged by (dx, dy) (px, down and right +), within limits."""
     if handle == "top":
         h = panel_h * t.height - dy
@@ -155,11 +170,21 @@ def drag(t: Tweak, mode: str, handle: str, dx: float, dy: float, panel_w: int, p
     if handle in ("inner-left", "inner-right"):
         sign = 1 if handle == "inner-left" else -1
         return replace(t, half=_clamp((panel_w * t.half + sign * dx) / panel_w, MIN_HALF, MAX_HALF))
+    if handle == "move" and mode != FLOAT:
+        shift = _clamp(dx, -t.left, t.right)
+        return replace(
+            t,
+            bottom=_clamp(t.bottom - dy, 0, panel_h * MAX_LIFT),
+            left=t.left + shift,
+            right=t.right - shift,
+        )
     if handle == "move":
         w, h = float_size(t, panel_w)
         x = t.fx if t.fx >= 0 else (panel_w - w) / 2
         y = t.fy if t.fy >= 0 else panel_h - h - FLOAT_GAP
-        return replace(t, fx=_clamp(x + dx, 0, panel_w - w), fy=_clamp(y + dy, 0, max(0, panel_h - h)))
+        return replace(
+            t, fx=_clamp(x + dx, 0, panel_w - w), fy=_clamp(y + dy, 0, max(0, panel_h - h))
+        )
     if handle == "corner":
         w, _h = float_size(t, panel_w)
         return replace(t, fw=_clamp(w + dx, min(FLOAT_MIN_W, panel_w), panel_w))
@@ -190,7 +215,8 @@ class Settings:
     def dump(self) -> dict:
         return {
             "contexts": {
-                ctx: {"mode": e["mode"], "tweak": asdict(e["tweak"])} for ctx, e in self.contexts.items()
+                ctx: {"mode": e["mode"], "tweak": asdict(e["tweak"])}
+                for ctx, e in self.contexts.items()
             }
         }
 

@@ -56,25 +56,24 @@ class Full(unittest.TestCase):
 
 
 class Split(unittest.TestCase):
-    def test_a_wide_screen_splits_under_the_thumbs_as_an_ipad(self):
+    def test_a_wide_screen_splits_under_the_thumbs_on_one_keyboard(self):
         t = kp.Tweak(height=0.45, bottom=0, left=8, right=12, half=0.3)
         surfaces, room = kp.surfaces(WIDE, "DSI-1", kp.SPLIT, t)
-        left, right = one(surfaces, "left")[0], one(surfaces, "right")[0]
-        hw = round(757 * 0.3)
-        self.assertEqual((left.x, left.w), (8, hw))
-        self.assertEqual((right.x, right.w), (757 - 12 - hw, hw))
-        self.assertEqual(left.y, right.y)
-        self.assertGreater(right.x - (left.x + left.w), 200)  # the app shows between them
-        self.assertEqual(room, {"DSI-1": left.h})
+        (s,) = surfaces  # one keyboard, joined through the middle
+        self.assertEqual((s.half, s.x, s.w), ("split", 8, 757 - 20))
+        self.assertEqual(s.split_w, round(757 * 0.3))  # each half's keys, at the edges
+        self.assertGreater(s.w - 2 * s.split_w, 200)  # the background between them
+        self.assertEqual(room, {"DSI-1": s.h})
 
     def test_stacked_split_on_the_lower_screen(self):
         surfaces, _ = kp.surfaces(STACKED, "DSI-2", kp.SPLIT, kp.default_tweak(kp.STACKED))
-        self.assertEqual({s.output for s in surfaces}, {"DSI-1"})
-        self.assertEqual({s.half for s in surfaces}, {"left", "right"})
+        self.assertEqual([(s.output, s.half) for s in surfaces], [("DSI-1", "split")])
 
     def test_side_by_side_a_half_on_each_screen(self):
         surfaces, room = kp.surfaces(BOOK, "DSI-1", kp.SPLIT, kp.default_tweak(kp.BOOK))
-        self.assertEqual({(s.output, s.half) for s in surfaces}, {("DSI-1", "left"), ("DSI-2", "right")})
+        self.assertEqual(
+            {(s.output, s.half) for s in surfaces}, {("DSI-1", "left"), ("DSI-2", "right")}
+        )
         self.assertEqual(set(room), {"DSI-1", "DSI-2"})
 
     def test_a_tall_screen_cannot_split(self):
@@ -124,6 +123,13 @@ class Handles(unittest.TestCase):
         t = kp.drag(kp.Tweak(half=0.3), kp.SPLIT, "inner-right", 75.7, 0, 757, 538)
         self.assertAlmostEqual(t.half, 0.2 if 0.2 >= kp.MIN_HALF else kp.MIN_HALF)
 
+    def test_a_docked_one_moves_up_and_sideways_keeping_its_width(self):
+        t = kp.drag(kp.Tweak(bottom=0, left=0, right=40), kp.FULL, "move", 25, -30, 538, 757)
+        self.assertEqual((t.bottom, t.left, t.right), (30, 25, 15))
+        # not past the screen's sides
+        t = kp.drag(t, kp.FULL, "move", 500, 0, 538, 757)
+        self.assertEqual((t.left, t.right), (40, 0))
+
     def test_a_floating_one_moves_and_grows(self):
         t = kp.drag(kp.Tweak(fx=40, fy=100, fw=300), kp.FLOAT, "move", 10, 20, 538, 757)
         self.assertEqual((t.fx, t.fy), (50, 120))
@@ -148,7 +154,9 @@ class Kept(unittest.TestCase):
         self.assertEqual(again.mode(kp.WIDE), kp.SPLIT)
         self.assertEqual(again.tweak(kp.WIDE).height, 0.5)
         self.assertEqual(again.mode(kp.TALL), kp.FULL)  # the others as they were
-        self.assertEqual(kp.Settings.load({"contexts": {"wide": {"mode": "nonsense"}}}).mode(kp.WIDE), kp.FULL)
+        self.assertEqual(
+            kp.Settings.load({"contexts": {"wide": {"mode": "nonsense"}}}).mode(kp.WIDE), kp.FULL
+        )
 
 
 class File(unittest.TestCase):

@@ -8,7 +8,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import keysmodel as km
 
 
-
 class Keys(unittest.TestCase):
     def test_the_letters_are_a_phone_s_four_rows(self):
         rows = km.rows(km.LETTERS)
@@ -81,6 +80,47 @@ class Layout(unittest.TestCase):
         self.assertIsNone(km.key_at(laid, 5, 5))  # the bar
 
 
+class SplitLayout(unittest.TestCase):
+    """iOS's split keyboard (the iPad's; the iPhone Duo's in landscape): a whole keyboard for
+    each thumb, shift, space and the page key on both sides."""
+
+    def ids(self, rows):
+        return [[k.id for k in row] for row in rows]
+
+    def test_the_letters_as_ios_splits_them(self):
+        left, right = km.split_rows(km.LETTERS)
+        self.assertEqual([k.code for k in left[0]], [16, 17, 18, 19, 20])  # q w e r t
+        self.assertEqual([k.code for k in right[0]][:5], [21, 22, 23, 24, 25])  # y u i o p
+        self.assertEqual(right[0][-1].kind, "backspace")
+        self.assertEqual([k.code for k in left[1]], [30, 31, 32, 33, 34])  # a s d f g
+        self.assertEqual([k.code for k in right[1]][:4], [35, 36, 37, 38])  # h j k l
+        self.assertEqual(right[1][-1].kind, "enter")
+        self.assertEqual(left[2][0].kind, "shift")
+        self.assertEqual(right[2][-1].kind, "shift")
+        self.assertIn("space", [k.kind for k in left[3]])
+        self.assertIn("space", [k.kind for k in right[3]])
+        self.assertIn("page", [k.kind for k in left[3]])
+        every = [k.id for rows in (left, right) for row in rows for k in row]
+        self.assertEqual(len(every), len(set(every)))  # a key's id is its own (pressed keys)
+
+    def test_the_symbols_split_too(self):
+        left, right = km.split_rows(km.SYMBOLS)
+        self.assertEqual([k.code for k in left[0]], [2, 3, 4, 5, 6])  # 1 .. 5
+        self.assertEqual([k.code for k in right[0]][:5], [7, 8, 9, 10, 11])  # 6 .. 0
+
+    def test_both_halves_on_one_keyboard_joined_through_the_middle(self):
+        left, right = km.split_rows(km.LETTERS)
+        laid = km.lay_out_split(left, right, 757, 300, 230)
+        on_left = [k for k in laid if k.x + k.w <= 230 + 1e-6]
+        on_right = [k for k in laid if k.x >= 757 - 230 - 1e-6]
+        self.assertEqual(len(on_left) + len(on_right), len(laid))  # nothing in the middle
+        self.assertTrue(any(k.key.code == 16 for k in on_left))
+        self.assertTrue(any(k.key.code == 25 for k in on_right))
+        units = {round(k.w / k.key.units, 3) for k in laid}
+        self.assertEqual(len(units), 1)  # the same key size on both sides
+        self.assertGreaterEqual(min(k.y for k in laid), km.BAR_H)
+
+
 class StackedWindows(unittest.TestCase):
     def test_the_lower_panel_s_windows_go_up_while_the_keyboard_is_there(self):
         windows = [
@@ -91,8 +131,12 @@ class StackedWindows(unittest.TestCase):
         ]
         # Only the window typed in goes up: moving the others would take the keyboard focus
         # from it (the keyboard went, came back, went: a loop seen on the phone).
-        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=1), [(1, "DSI-2", "DSI-1")])
-        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=2), [(2, "DSI-2", "span")])
+        self.assertEqual(
+            km.stacked_moves(windows, "DSI-1", "DSI-2", typing=1), [(1, "DSI-2", "DSI-1")]
+        )
+        self.assertEqual(
+            km.stacked_moves(windows, "DSI-1", "DSI-2", typing=2), [(2, "DSI-2", "span")]
+        )
         self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=3), [])  # up already
         self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=None), [])
 
