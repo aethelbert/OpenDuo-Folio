@@ -167,6 +167,9 @@ pub struct OskAway {
     watch: Option<(ClientId, u64)>,
     /// The keyboard is put away for this app's text input.
     pub away: Option<ClientId>,
+    /// The shell's keyboard put away: a tap on that app, when (its text
+    /// input answering soon after brings the keyboard back).
+    tapped: Option<(ClientId, Instant)>,
     gen: u64,
     /// The rule is on (duo-wc.conf `osk_leave`).
     pub enabled: bool,
@@ -314,6 +317,15 @@ impl DuoWc {
             self.osk_away.watch = None;
         }
         let away_here = self.osk_away.away.as_ref() == Some(client);
+        if let Some((tapped_client, at)) = self.osk_away.tapped.take() {
+            if away_here
+                && &tapped_client == client
+                && crate::oskleave::tap_brings_back(at, Instant::now(), enabled)
+            {
+                self.osk_back("a tap in the app's text field");
+                return;
+            }
+        }
         if enabled && !field && !terminal {
             if !away_here {
                 tracing::info!(
@@ -376,6 +388,9 @@ impl DuoWc {
         if self.osk_away.away.as_ref() == Some(&client) {
             if !off {
                 self.osk_back("a tap on the field");
+            } else if self.keyboard_claim.held(Instant::now()) {
+                // The shell's keyboard: a tap anywhere in the field counts (the app answers).
+                self.osk_away.tapped = Some((client.clone(), Instant::now()));
             }
             return;
         }

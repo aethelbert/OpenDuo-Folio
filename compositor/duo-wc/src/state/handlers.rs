@@ -502,12 +502,14 @@ impl WlrLayerShellHandler for DuoWc {
                 layers.unmap_layer(&layer);
             }
         }
-        // The keyboard went for real: nothing is put away any more.
+        // The keyboard went for real: nothing is put away any more. Not while the
+        // shell draws its own (crate::fkeys): the stock one is never there then, and
+        // the shell's own put-away stands until its text field is tapped.
         let osk_left = self
             .outputs
             .iter()
             .any(|o| layer_map_for_output(o).layers().any(|l| OSK_NAMESPACES.contains(&l.namespace())));
-        if !osk_left {
+        if !osk_left && !self.keyboard_claim.held(std::time::Instant::now()) {
             self.osk_away.away = None;
         }
         self.osk_start_gone(surface.wl_surface());

@@ -70,8 +70,26 @@ pub fn watch(keyboard_up: bool, enabled: bool, terminal: bool, off_cursor: bool)
     keyboard_up && enabled && !terminal && off_cursor
 }
 
+/// The shell's own keyboard put away for an app (crate::fkeys): a tap on the app at
+/// `tapped` that its text input answers at `answered` (a commit, `enabled`: the field still
+/// there) was a tap in its text field, which brings the keyboard back, as a phone's does.
+/// A tap on anything else (a button) gets no text-input answer.
+pub fn tap_brings_back(tapped: std::time::Instant, answered: std::time::Instant, enabled: bool) -> bool {
+    enabled && answered.saturating_duration_since(tapped) <= std::time::Duration::from_millis(ANSWER_MS)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tap_the_text_field_answers_brings_the_shell_s_keyboard_back() {
+        let t0 = std::time::Instant::now();
+        let soon = t0 + std::time::Duration::from_millis(120);
+        let late = t0 + std::time::Duration::from_millis(ANSWER_MS + 50);
+        assert!(tap_brings_back(t0, soon, true));
+        assert!(!tap_brings_back(t0, late, true)); // an answer much later is not the tap's
+        assert!(!tap_brings_back(t0, soon, false)); // its text input turned off: no field
+    }
+
     use super::*;
 
     #[test]
