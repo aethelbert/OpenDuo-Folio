@@ -37,6 +37,7 @@ from .compositor import WcLink, drawer_request, window_request
 from .drawerviews import AppMenuView, Note, PowerMenuView, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
+from .keyboard import FolioKeyboard
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
 from .shademodel import Readings, quick_icons, setting_tiles, shade_face, tile_columns
@@ -430,6 +431,10 @@ def _build_class():
             if message.get("event") == "state" or isinstance(message.get("ok"), dict):
                 self._watch_notebook()
                 self._sync_handles()
+                # Folio's keyboard (duofolio/keyboard.py): made once the panels are known.
+                if getattr(self, "keyboard", None) is None:
+                    self.keyboard = FolioKeyboard(self)
+                self.keyboard.state_changed(self.wc_state)
             if message.get("event") == "power_menu":
                 self.show_power_menu(message.get("output"))
                 return
