@@ -455,6 +455,10 @@ def _build_class():
                 # Being pulled: up to date (unchanged apps keep their grid), no search left over.
                 home.apps.clear_search()
                 self._fill_apps()
+                # From the start of the list (the upper part first: the lower one follows it).
+                homes = self._drawer_homes()
+                for h in sorted(homes, key=lambda h: h.apps.lower_part):
+                    h.apps.to_start()
             elif name == "shade" and state == "opening":
                 shades[output] = True
                 self._fill_shade(home)

@@ -137,6 +137,14 @@ check(
 low_adj.set_value(low_adj.get_upper())
 spin(100)
 check(follows(), "at the end neither part runs past the other")
+check(
+    not lower.handle.get_visible() and upper.handle.get_visible(), "one handle, on the upper part"
+)
+# Opened again: the menu starts at the top of the list, the lower part right after the upper.
+upper.to_start()
+lower.to_start()
+spin(100)
+check(up_adj.get_value() == 0 and follows(), "opened again: at the start, the parts in line")
 upper.search.set_text("Many 1")
 spin(400)
 low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]

@@ -6,7 +6,7 @@ plain widgets the shell fills and listens to (app.py), Night, Folio's type.
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from gi.repository import Gio, Gtk, Pango
+from gi.repository import Gio, GLib, Gtk, Pango
 
 from . import tokens
 from .appmenu import AppEntry, matches
@@ -54,7 +54,8 @@ class AppMenuView(Gtk.Box):
         self.on_launch: Callable[[str], None] = lambda _app_id: None
         self.buttons: dict[str, Gtk.Button] = {}
         self._key: tuple = ()
-        self.append(_handle())
+        self.handle = _handle()
+        self.append(self.handle)
         self.title = title = Gtk.Label(label="Apps", xalign=0)
         title.add_css_class("folio-drawer-title")
         title.set_margin_start(PAD)
@@ -112,6 +113,7 @@ class AppMenuView(Gtk.Box):
             widget.disconnect(handler)
         self._links = []
         self._above = above
+        self.handle.set_visible(above is None)
         self.title.set_visible(above is None)
         self.search.set_visible(above is None)
         if above is not None:
@@ -125,6 +127,20 @@ class AppMenuView(Gtk.Box):
             ]
             self._follow_above()
         self.grid.invalidate_filter()
+
+    @property
+    def lower_part(self) -> bool:
+        """Whether this menu is the lower part of one spread over stacked panels."""
+        return self._above is not None
+
+    def to_start(self) -> None:
+        """The menu opens at the top of its list (spread: the lower part right after the upper
+        part's view; again once GTK has laid the list out)."""
+        if self._above is None:
+            self.scroll.get_vadjustment().set_value(0)
+        else:
+            self._follow_above()
+            GLib.idle_add(lambda: self._follow_above() and False)
 
     def _refilter(self, _entry=None) -> None:
         self.grid.invalidate_filter()
