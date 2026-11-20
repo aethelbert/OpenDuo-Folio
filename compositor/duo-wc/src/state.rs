@@ -2997,7 +2997,10 @@ impl DuoWc {
         if let Some(output) = active.as_ref() {
             let layers = layer_map_for_output(output);
             for layer in layers.layers() {
-                if layer.can_receive_keyboard_focus() && reachable(layer.wl_surface()) {
+                if layer.can_receive_keyboard_focus()
+                    && reachable(layer.wl_surface())
+                    && crate::drawer::may_focus(&output.name(), layer.namespace())
+                {
                     target = Some(layer.wl_surface().clone());
                 }
             }

@@ -481,6 +481,13 @@ pub fn takes_touch(output: &str, namespace: &str) -> bool {
     with(|d| d.get(output, namespace).map(|drawer| drawer.interactive(now)).unwrap_or(false))
 }
 
+/// Whether a layer surface of `namespace` on `output` may hold the keyboard
+/// focus: a drawer only while open and settled (Folio's app menu has a search
+/// field; closed, it would keep the keyboard from every app on its panel).
+pub fn may_focus(output: &str, namespace: &str) -> bool {
+    takes_touch(output, namespace)
+}
+
 /// The event the shell hears: `{"event":"drawer","name":..,"output":..,"state":..}`.
 pub fn event(output: &str, namespace: &str, state: &str) -> serde_json::Value {
     serde_json::json!({
@@ -737,6 +744,23 @@ mod tests {
         });
         assert_eq!(all.take_handoff().map(|h| h.output), Some("TOP".to_owned()));
         assert!(all.take_handoff().is_none());
+    }
+
+    #[test]
+    fn a_closed_drawer_never_holds_the_keyboard() {
+        // Never moved: closed. The app menu's search must not keep the keyboard from the apps.
+        assert!(!may_focus("DSI-8", APPS));
+        assert!(may_focus("DSI-8", "duo-folio-bar")); // not a drawer: as before
+        let t0 = Instant::now();
+        with(|d| {
+            d.begin("DSI-8", APPS, t0);
+            d.get_mut("DSI-8", APPS).unwrap().drag(0.6, t0);
+            d.get_mut("DSI-8", APPS).unwrap().release(t0);
+        });
+        assert!(!may_focus("DSI-8", APPS)); // still settling open
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(may_focus("DSI-8", APPS)); // open and settled: its search may take the keyboard
+        with(|d| d.forget("DSI-8"));
     }
 
     #[test]
