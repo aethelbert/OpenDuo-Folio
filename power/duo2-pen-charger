@@ -5,7 +5,7 @@ The Surface Duo 2 has a wireless power transmitter for the Slim Pen, used
 with the Surface Duo 2 Pen Cover (the pen in the cover charges from the
 phone's battery). TLMM GPIO 39 switches it, low = on. The kernel gives it to
 userspace as a regulator-output connector, /sys/devices/platform/pen-charger
-(`state`: enabled / disabled; kernel/drafts/pen-charger); without it this
+(`state`: enabled / disabled; kernel patch 0150); without it this
 tool says "unsupported" and does nothing.
 
 When it may be on is the stock rule, Microsoft's vendor daemon batteryd

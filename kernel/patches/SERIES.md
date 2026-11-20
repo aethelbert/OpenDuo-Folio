@@ -6,7 +6,7 @@
 kernel-compatible SPDX identifier, that one applies. Patches by other
 authors (class 3 below) keep their authors' terms.
 
-OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 149 patches in this
+OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 150 patches in this
 directory, in order. They are exported from the `duo2` branch of the kernel
 tree:
 
@@ -26,7 +26,13 @@ built together in `7.3.4-duo2-g332f1f219`. `0148`-`0149` (2026-11-19) are the
 WLAN fixes: the WCN6855's PCIe link held at Gen2 as the stock kernel does (at
 Gen3 it reported completion timeouts and receiver errors, and the firmware
 crashed or stopped answering), and ath11k's crash recovery started also when
-the firmware stops answering WMI commands without crashing. `duo2-clean` is the
+the firmware stops answering WMI commands without crashing. `0150` (drafted
+2026-11-16, tried and made the phone's kernel 2026-11-20, packaged as
+`7.3.4-duo2-ga18b1aa0d`) is the Pen Cover's charger: the wireless power
+transmitter on TLMM GPIO 39 as a fixed regulator with a regulator-output
+connector, off at boot, switched by `power/duo2-pen-charger` (it needs
+`CONFIG_REGULATOR_USERSPACE_CONSUMER`, in `kernel/config/duo2.config`).
+`duo2-clean` is the
 bring-up series of the kernel promoted on 2026-11-15 (`7.3.4-duo2-g3ba7db140`)
 with the same code: its commit messages rewritten in upstream style and
 checkpatch's style findings fixed (whitespace, alignment, comments; the vendor
@@ -94,9 +100,9 @@ behind a role switch down while nothing is attached). The GPU recovery fixes `00
 | 0138 | Hungyu Lin, "media: iris: cancel sys error work on driver removal", in linux-next as 4524809316482b64ff092afb7e7b0525ce137c75 (Bryan O'Donoghue's tree), cherry-picked as it is |
 | 0086-0103 | The out-of-tree q6voice series as collected in sc7280-mainline/linux PR #35 (postmarketOS): Stephan Gerhold's msm8916-mainline commits (`0086`-`0093`, cherry-pick ids in the messages), Otto Pflüger's VoiceMMode1 (`0094`, msm8953-mainline), Richard Acayan's CVD 2.3 and API updates (`0095`-`0101`), Bhushan Shah's (`0102`) and Val Packett's (`0103`) |
 
-Unapplied work in progress lives in `kernel/drafts/` (GPU, video codec, pen
-charger). The video drafts `0006` and `0009` are applied now, as `0138` and
-`0139`.
+Unapplied work in progress lives in `kernel/drafts/` (GPU, video codec). The
+video drafts `0006` and `0009` are applied now, as `0138` and `0139`; the pen
+charger draft as `0150`.
 
 ## Before sending anything
 
@@ -308,3 +314,4 @@ What is left, and why:
 | 0147 | 1 | usb: dwc3: qcom | Power the controller down while the role switch reports no partner | first | after 0144; RFC to linux-usb (changes runtime PM for every dwc3-qcom behind a role switch) |
 | 0148 | 1 | wifi: ath11k | recover when the firmware stops answering WMI commands | first | three WMI timeouts in a row queue the reset work a crash does; seen once after ~19 h up (frames -ENOMEM, WMI credits never back, no RDDM) |
 | 0149 | 1 | arm64: dts: qcom: sm8350-microsoft-surface-duo2 | Limit the WLAN link to Gen2 | series | board DT series; cnss2 keeps this link at Gen2; at Gen3: CmpltTO / RxErr, then firmware crashes, once a failed recovery and a wedged system |
+| 0150 | 1 | arm64: dts: qcom: sm8350-microsoft-surface-duo2 | Add the pen charger | series | board DT series; the Pen Cover's wireless power transmitter (TLMM GPIO 39, low = on) as a regulator-output connector, off at boot; userspace's rule as stock's (power/duo2-pen-charger) |

@@ -16,7 +16,7 @@ means for the scripts. Each phase below is meant to be one pull request.
 | Kernel series | `kernel/patches/`, `kernel/config/`, `kernel/drafts/` | the board device tree, SM8350 drivers, the panel driver; the Duo 1 is another SoC (SM8150) with its own series |
 | Firmware recipe | `scripts/collect-firmware.sh` | the firmware names and paths (`qcom/sm8350/microsoft/`, ath11k `WCN6855/hw1.1`) and the stock images they come from |
 | Touch | `touch/`, `scripts/build-touch-runtime.sh`, `scripts/install-touch-runtime.sh`, `rootfs/overlay/etc/duo2/touch-*`, `.../duo2-touch-calibration` | the digitizer (HID `045E:0C1D`), Microsoft's heat-map library of this phone (`libsurfacetouch_c1.so`), the panel alignment in `sfpd` |
-| Pen | `rootfs/overlay/usr/local/sbin/duo2-pend`, `.../libinput/90-duo2-pen.quirks`, `.../etc/duo2/pen.conf`, the pen-charger draft | AutoBond and the digitizer's pen reports; the charger's GPIO |
+| Pen | `rootfs/overlay/usr/local/sbin/duo2-pend`, `.../libinput/90-duo2-pen.quirks`, `.../etc/duo2/pen.conf`, kernel patch `0150` (the charger) | AutoBond and the digitizer's pen reports; the charger's GPIO |
 | Sensors | `scripts/build-sensors-runtime.sh`, `scripts/install-sensors.sh`, `sensors/dist/hexagonrpcd-duo2.conf` | the sensor DSP's registry and configuration from this phone's images; the device facts the registry was made with |
 | Cameras | `camera/libcamera/patches/` (IMX481 / IMX563 helpers and tuning), `scripts/build-camera-tables.sh`, `scripts/camx-*.py`, `rootfs/overlay/etc/modules-load.d/duo2-camera.conf` | the sensor modules of this phone |
 | Audio | `rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8350/*SurfaceDuo2*`, `.../wireplumber.conf.d/50-duo2.conf` | the sound card and its routes |

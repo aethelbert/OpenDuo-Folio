@@ -85,8 +85,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
 ### Pen
 - Surface Slim Pen 2 (the pen tested): pressure, tilt, eraser, the Bluetooth top
-  button, scrolling, haptic feedback for apps, pen firmware update. Charging in
-  the pen cover is drafted, not enabled.
+  button, scrolling, haptic feedback for apps, pen firmware update.
+- Charging the pen in the Surface Duo 2 Pen Cover: kernel patch 0150 gives
+  userspace the cover's wireless power transmitter (TLMM GPIO 39), off at boot;
+  `power/duo2-pen-charger` switches it by the stock rule while Settings > Pen
+  "Charge pen from phone" is on. Tried on the phone (2026-11-20, kernel
+  `7.3.4-duo2-ga18b1aa0d`): off at boot, on when switched on; the pen's own
+  charge was not measured.
 - The pen's writing feel comes from timing rather than a fixed beat: an
   irregular grain that follows speed and pressure, a firmer tick at the touch
   and on sharp turns.

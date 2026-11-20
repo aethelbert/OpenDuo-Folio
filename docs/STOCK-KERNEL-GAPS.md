@@ -50,7 +50,7 @@ One platform device (`surface,surface_util`) with modules picked by `module-name
 
 | Module | What it does | Port? |
 |---|---|---|
-| `ms_pen_charger` | GPIO 39 as a sysfs switch for the Pen Cover's charger | done as a draft: `kernel/drafts/pen-charger` + `power/duo2-pen-charger` (docs/hardware/touch.md) |
+| `ms_pen_charger` | GPIO 39 as a sysfs switch for the Pen Cover's charger | done: kernel patch `0150` + `power/duo2-pen-charger` (docs/hardware/touch.md) |
 | `fuse_check` | secure-boot, debug-disable, anti-rollback, RPMB and SIM-lock fuse states (an SCM call; the SIM-lock fuse by `ioremap` of 0x078621c) | no (factory information; mainline reads fuses through `qfprom` nvmem if ever needed) |
 | `mcfg_check` | manufacturing / ACT / RAFLA modes from the boot loader's hand-off block | no (factory) |
 | `display_state` | drives GPIO 67 ("C3") and 47 ("R2") from sysfs; reads the panel's RDID / TDM version from the hand-off block | no (a factory hook; the RDID could tell panel revisions apart if that is ever needed) |

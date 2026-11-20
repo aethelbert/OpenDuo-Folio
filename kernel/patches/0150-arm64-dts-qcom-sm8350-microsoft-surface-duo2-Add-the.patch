@@ -1,7 +1,7 @@
-From 1d657fda0d64aa62a9691f4a5305eb05f6db6622 Mon Sep 17 00:00:00 2001
+From 28548e8e9c502a814c035ebd7ffefeb66cc4de3a Mon Sep 17 00:00:00 2001
 From: Andy1210 <andy1210@gmail.com>
 Date: Mon, 16 Nov 2026 10:09:20 +0100
-Subject: [PATCH] arm64: dts: qcom: sm8350-microsoft-surface-duo2: Add the pen
+Subject: [PATCH 150/150] arm64: dts: qcom: sm8350-microsoft-surface-duo2: Add the pen
  charger
 
 The Surface Duo 2 has a wireless power transmitter that charges a Surface
@@ -17,13 +17,13 @@ connector as its consumer, so that userspace can switch it through the
 connector's "state" attribute. The policy (when the pen may be charged)
 stays in userspace, as in the vendor software.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: Claude:claude-opus-5-5
 ---
  .../qcom/sm8350-microsoft-surface-duo2.dts    | 34 +++++++++++++++++++
  1 file changed, 34 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8350-microsoft-surface-duo2.dts b/arch/arm64/boot/dts/qcom/sm8350-microsoft-surface-duo2.dts
-index f1901e126217..59d656b81467 100644
+index 71898b0c8..5b0f0c79d 100644
 --- a/arch/arm64/boot/dts/qcom/sm8350-microsoft-surface-duo2.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8350-microsoft-surface-duo2.dts
 @@ -372,6 +372,29 @@ vph_pwr: vph-pwr-regulator {
@@ -56,7 +56,7 @@ index f1901e126217..59d656b81467 100644
  };
  
  &adsp {
-@@ -1609,6 +1632,17 @@ wake-pins {
+@@ -1616,6 +1639,17 @@ wake-pins {
  		};
  	};
  

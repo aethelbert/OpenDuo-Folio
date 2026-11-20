@@ -77,8 +77,12 @@ pen. Panel alignment comes from the phone's own `sfpd` partition
   or foreign-object detection in software. On the stock phone nothing drives
   the GPIO by default (it stays at the bootloader's level); on this system
   mainline does not touch it either (reads `out high` = off).
-  `power/duo2-pen-charger` and `kernel/drafts/pen-charger/` are written as a
-  draft and have not driven the GPIO on a real phone.
+  On OpenDuo: kernel patch `0150` describes the line as a regulator-output
+  connector (`/sys/devices/platform/pen-charger/state`, off at boot), and
+  `power/duo2-pen-charger` switches it by the stock rule while Duo Settings >
+  Pen "Charge pen from phone" is on. Tried on the phone 2026-11-20: the line
+  reads `out high` (off) at boot and `out low` once switched on; the pen in
+  the cover charging was not measured.
 - **Haptics.** The digitizer's descriptor has no haptic usage page; the
   stock Android never drove the pen's motor. The pen itself exposes a
   standard Simple Haptic Controller over Bluetooth (report 0x41: auto trigger
