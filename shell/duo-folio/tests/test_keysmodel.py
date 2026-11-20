@@ -46,7 +46,9 @@ class Keys(unittest.TestCase):
 class Placement(unittest.TestCase):
     def test_stacked_the_lower_panel_is_the_keyboard(self):
         (piece,) = km.pieces(STACKED, focus="DSI-2", arrange=km.SPLIT, share=0.4)
-        self.assertEqual((piece.output, piece.height, piece.half, piece.whole_panel), ("DSI-1", 538, "all", True))
+        self.assertEqual(
+            (piece.output, piece.height, piece.half, piece.whole_panel), ("DSI-1", 538, "all", True)
+        )
         self.assertFalse(piece.can_split)
 
     def test_side_by_side_split_puts_a_half_on_each_panel(self):
@@ -126,7 +128,12 @@ class StackedWindows(unittest.TestCase):
 
 
 def key(page, code=None, kind=None):
-    return next(k for row in km.rows(page) for k in row if (code is None or k.code == code) and (kind is None or k.kind == kind))
+    return next(
+        k
+        for row in km.rows(page)
+        for k in row
+        if (code is None or k.code == code) and (kind is None or k.kind == kind)
+    )
 
 
 class Typing(unittest.TestCase):
@@ -191,7 +198,9 @@ class Settings(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             home = __import__("pathlib").Path(d)
-            self.assertEqual(km.load_settings(home), {"share": km.DEFAULT_SHARE, "arrange": km.SPLIT})
+            self.assertEqual(
+                km.load_settings(home), {"share": km.DEFAULT_SHARE, "arrange": km.SPLIT}
+            )
             km.save_settings(home, {"share": 0.5, "arrange": km.WHOLE})
             self.assertEqual(km.load_settings(home), {"share": 0.5, "arrange": km.WHOLE})
             (home / km.SETTINGS).write_text("{nonsense")

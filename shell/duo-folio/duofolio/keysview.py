@@ -1,7 +1,9 @@
 """Folio's on-screen keyboard on one panel (or its half of it): drawn here, touched here.
 
-One drawing area: the bar (the put-away button, the split / join button, the handle to drag it
-taller or lower) and the keys under it (keysmodel). Every finger is followed on its own
+One drawing area: the toolbar and the keys under it (keysmodel), as SwiftKey's on the Surface
+Duo: the toolbar's put-away button, and its menu (Resize; Split or Join side by side). Resize
+puts the keyboard in its resize mode: the keys dim inside an accent frame, a drag anywhere makes
+it taller or lower, Reset and OK under it. Every finger is followed on its own
 (EventControllerLegacy: touches by sequence), so fast typing with overlapping touches types
 every key. What a key does is the shell's (on_key); the window it is in never takes the
 keyboard focus, so the app's text field keeps it.
@@ -33,7 +35,8 @@ DIM = _rgb(tokens.MIST)
 
 GAP = 4  # between key caps (logical px)
 RADIUS = 7
-BUTTON_W = 64  # the bar's buttons
+BUTTON_W = 64  # the toolbar's buttons
+CHIP_W = 96  # the menu's chips, Reset and OK
 
 
 class KeyboardView(Gtk.DrawingArea):
@@ -44,6 +47,9 @@ class KeyboardView(Gtk.DrawingArea):
         self.on_hide: Callable[[], None] = lambda: None
         self.on_arrange: Callable[[], None] = lambda: None
         self.on_resize: Callable[[float, bool], None] = lambda _dy, _done: None
+        self.on_reset: Callable[[], None] = lambda: None
+        self.menu_open = False
+        self.resizing = False
         self.piece: km.Piece | None = None
         self.rows: list = km.rows(km.LETTERS)
         self.labels: dict = {}
@@ -72,13 +78,40 @@ class KeyboardView(Gtk.DrawingArea):
             self._size = (w, h)
 
     def bar_buttons(self, w: int) -> dict:
-        """The bar's buttons (x, y, w, h), keyboard-local."""
-        out = {}
-        if self.piece is not None and self.piece.hide:
-            out["hide"] = (6, 4, BUTTON_W, km.BAR_H - 8)
-        if self.piece is not None and self.piece.arrange:
-            out["arrange"] = (w - BUTTON_W - 6, 4, BUTTON_W, km.BAR_H - 8)
+        """The toolbar's buttons (x, y, w, h), keyboard-local: the put-away button and the menu
+        button; with the menu open its chips (Resize, Split / Join, close); resizing, none."""
+        piece = self.piece
+        if piece is None or self.resizing:
+            return {}
+        h = km.BAR_H - 8
+        # The menu where there is something to adjust (stacked, the keyboard is the panel).
+        has_menu = piece.half in ("all", "right") and (not piece.whole_panel or piece.can_split)
+        if not self.menu_open:
+            out = {}
+            if piece.hide:
+                out["hide"] = (6, 4, BUTTON_W, h)
+            if has_menu:
+                out["menu"] = (w - BUTTON_W - 6, 4, BUTTON_W, h)
+            return out
+        chips = []
+        if not piece.whole_panel:
+            chips.append("resize")
+        if piece.can_split:
+            chips.append("arrange")
+        out, x = {}, 6
+        for name in chips:
+            out[name] = (x, 4, CHIP_W, h)
+            x += CHIP_W + 8
+        out["close"] = (w - BUTTON_W - 6, 4, BUTTON_W, h)
         return out
+
+    def resize_buttons(self, w: int, h: int) -> dict:
+        """The resize mode's Reset and OK (x, y, w, h), in the middle of the keyboard."""
+        y = h / 2 + 12
+        return {
+            "reset": (w / 2 - CHIP_W - 8, y, CHIP_W, km.BAR_H),
+            "ok": (w / 2 + 8, y, CHIP_W, km.BAR_H),
+        }
 
     # -- touches ----------------------------------------------------------------------------
 
@@ -106,12 +139,17 @@ class KeyboardView(Gtk.DrawingArea):
     def touch_begin(self, sequence, x: float, y: float) -> None:
         w, h = self.get_width(), self.get_height()
         self._lay_out(w, h)
-        if y < km.BAR_H:
-            for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
+        if self.resizing:
+            for name, (bx, by, bw, bh) in self.resize_buttons(w, h).items():
                 if bx <= x < bx + bw and by <= y < by + bh:
                     self._touch[sequence] = (name,)
                     return
             self._touch[sequence] = ("drag", y)
+            return
+        if y < km.BAR_H:
+            for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
+                if bx <= x < bx + bw and by <= y < by + bh:
+                    self._touch[sequence] = (name,)
             return
         hit = km.key_at(self.laid, x, y)
         if hit is not None:
@@ -132,11 +170,24 @@ class KeyboardView(Gtk.DrawingArea):
             self.on_key(what[1].key, False)
             self.queue_draw()
         elif what[0] == "hide":
+            self.menu_open = False
             self.on_hide()
+        elif what[0] == "menu":
+            self.menu_open = True
+        elif what[0] == "close":
+            self.menu_open = False
+        elif what[0] == "resize":
+            self.menu_open, self.resizing = False, True
         elif what[0] == "arrange":
+            self.menu_open = False
             self.on_arrange()
+        elif what[0] == "ok":
+            self.resizing = False
+        elif what[0] == "reset":
+            self.on_reset()
         elif what[0] == "drag":
             self.on_resize((y if y is not None else what[1]) - what[1], True)
+        self.queue_draw()
 
     def touch_cancel(self) -> None:
         for what in self._touch.values():
@@ -154,16 +205,28 @@ class KeyboardView(Gtk.DrawingArea):
         self._lay_out(w, h)
         ctx.set_source_rgb(*BACKGROUND)
         ctx.paint()
-        # the bar: its handle in the middle, its buttons at the ends
-        ctx.set_source_rgb(*DIM)
-        _rounded(ctx, w / 2 - 28, km.BAR_H / 2 - 2.5, 56, 5, 2.5)
-        ctx.fill()
+        # the toolbar: its buttons, or the menu's chips
         for name, (bx, by, bw, bh) in self.bar_buttons(w).items():
             ctx.set_source_rgb(*SPECIAL)
             _rounded(ctx, bx, by, bw, bh, bh / 2)
             ctx.fill()
-            text = "⌄" if name == "hide" else ("Join" if self.split else "Split")
-            _text(ctx, text, bx, by, bw, bh, 15 if name == "hide" else 12, DIM)
+            text = {
+                "hide": "⌄",
+                "menu": "⋯",
+                "close": "✕",
+                "resize": "Resize",
+                "arrange": "Join" if self.split else "Split",
+            }[name]
+            _text(
+                ctx,
+                text,
+                bx,
+                by,
+                bw,
+                bh,
+                15 if len(text) == 1 else 12,
+                TEXT if len(text) > 1 else DIM,
+            )
         pressed = set(self.pressed())
         for laid in self.laid:
             key = laid.key
@@ -185,6 +248,26 @@ class KeyboardView(Gtk.DrawingArea):
             if label:
                 size = 20 if key.kind == "char" and len(label) == 1 else 15
                 _text(ctx, label, x, y, kw, kh, size, TEXT)
+        if self.resizing:
+            self._draw_resizing(ctx, w, h)
+
+    def _draw_resizing(self, ctx, w: int, h: int) -> None:
+        """The resize mode over the keys: dimmed, an accent frame, the handle and its hint at
+        the top, Reset and OK."""
+        ctx.set_source_rgba(*BACKGROUND, 0.72)
+        ctx.paint()
+        ctx.set_source_rgb(*ON)
+        ctx.set_line_width(2)
+        _rounded(ctx, 2, 2, w - 4, h - 4, RADIUS)
+        ctx.stroke()
+        _rounded(ctx, w / 2 - 40, 10, 80, 6, 3)
+        ctx.fill()
+        _text(ctx, "Drag to resize", 0, 20, w, 28, 13, TEXT)
+        for name, (bx, by, bw, bh) in self.resize_buttons(w, h).items():
+            ctx.set_source_rgb(*(PRESSED if name == "ok" else SPECIAL))
+            _rounded(ctx, bx, by, bw, bh, bh / 2)
+            ctx.fill()
+            _text(ctx, "OK" if name == "ok" else "Reset", bx, by, bw, bh, 13, TEXT)
 
 
 def _rounded(ctx, x, y, w, h, r) -> None:

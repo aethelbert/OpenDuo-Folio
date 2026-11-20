@@ -69,34 +69,72 @@ view.touch_end("one", q.y + 5)
 view.touch_end("two", w.y + 5)
 check(typed == [(16, True), (17, True), (16, False), (17, False)], "q and w typed: %r" % typed)
 
-# The bar: the put-away button; one panel: no split button; a drag resizes.
+# The toolbar, as SwiftKey's: the put-away button and the menu button; the menu's chips.
+reset = []
+view.on_reset = lambda: reset.append(1)
 buttons = view.bar_buttons(538)
-check("hide" in buttons and "arrange" not in buttons, "one panel: put away, no split: %r" % buttons)
+check(set(buttons) == {"hide", "menu"}, "the toolbar: put away and the menu: %r" % sorted(buttons))
 hx, hy, hw, hh = buttons["hide"]
 view.touch_begin("h", hx + 5, hy + 5)
 view.touch_end("h", hy + 5)
 check(hidden == [1], "the put-away button")
-view.touch_begin("d", 270, 20)
-view.touch_move("d", 270, -40)
-view.touch_end("d", -80)
-check(resized == [(-60, False), (-100, True)], "the bar dragged up: %r" % resized)
-check(typed[-1] == (17, False), "the bar types nothing")
+
+
+def tap_bar(name):
+    bx, by, bw, bh = view.bar_buttons(538)[name]
+    view.touch_begin(name, bx + bw / 2, by + bh / 2)
+    view.touch_end(name, by + bh / 2)
+
+
+tap_bar("menu")
+check(
+    set(view.bar_buttons(538)) == {"resize", "close"},
+    "one panel: Resize, no Split: %r" % sorted(view.bar_buttons(538)),
+)
+tap_bar("resize")
+check(view.resizing, "Resize: the keyboard is in its resize mode")
+before = len(typed)
+view.touch_begin("k", q.x + 5, q.y + 5)  # on a key: it drags, it does not type
+view.touch_move("k", q.x + 5, q.y - 55)
+view.touch_end("k", q.y - 95)
+check(len(typed) == before, "resizing, the keys type nothing")
+check(resized == [(-60, False), (-100, True)], "a drag in the resize mode: %r" % resized)
+ox, oy, ow, oh = view.resize_buttons(538, 300)["reset"]
+view.touch_begin("r", ox + 5, oy + 5)
+view.touch_end("r", oy + 5)
+check(reset == [1], "Reset")
+ox, oy, ow, oh = view.resize_buttons(538, 300)["ok"]
+view.touch_begin("o", ox + 5, oy + 5)
+view.touch_end("o", oy + 5)
+check(not view.resizing and set(view.bar_buttons(538)) == {"hide", "menu"}, "OK: typing again")
 
 # A touch cancelled lets its key go.
 view.touch_begin("c", q.x + 5, q.y + 5)
 view.touch_cancel()
 check(typed[-1] == (16, False) and view.pressed() == [], "a cancelled touch lets the key go")
 
-# Side by side, whole: the split button too.
+# Side by side, whole: the menu offers Split too.
 (piece2,) = km.pieces(
     [km.Panel("DSI-1", 0, 0, 538, 757), km.Panel("DSI-2", 564, 0, 538, 757)], "DSI-1", km.WHOLE, 0.4
 )
 view.show_keys(piece2, rows, labels, True, False, False)
 spin(100)
-ax, ay, aw, ah = view.bar_buttons(538)["arrange"]
-view.touch_begin("a", ax + 5, ay + 5)
-view.touch_end("a", ay + 5)
-check(arranged == [1], "the split button")
+tap_bar("menu")
+check("arrange" in view.bar_buttons(538), "side by side: Split in the menu")
+tap_bar("arrange")
+check(arranged == [1], "Split")
+
+# Stacked, the whole lower panel: nothing to adjust, so no menu button.
+(piece3,) = km.pieces(
+    [km.Panel("DSI-1", 0, 538, 757, 538), km.Panel("DSI-2", 0, 0, 757, 538)], "DSI-2", km.WHOLE, 0.4
+)
+view.menu_open = False
+view.show_keys(piece3, rows, labels, False, False, False)
+check(
+    set(view.bar_buttons(757)) == {"hide"},
+    "stacked: only put away: %r" % sorted(view.bar_buttons(757)),
+)
+view.show_keys(piece2, rows, labels, False, False, False)
 
 # The picture: the view drawn straight into an image (a widget snapshot under broadway can
 # come out empty), with Shift on and q held.

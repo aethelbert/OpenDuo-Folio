@@ -25,6 +25,7 @@ NAMESPACE = "duo-folio-keys"
 CLAIM_EVERY_S = 20
 CLAIM_TTL_MS = 60000
 
+
 class KeyboardWindow(Gtk.Window):
     """One panel's part of the keyboard: a layer surface along the bottom, never focused."""
 
@@ -109,7 +110,9 @@ class FolioKeyboard:
     def refresh(self) -> None:
         want = self.text_input is not None and not self.hidden
         panels = self._panels() if want else []
-        pieces = km.pieces(panels, self.text_input, self.settings["arrange"], self.settings["share"])
+        pieces = km.pieces(
+            panels, self.text_input, self.settings["arrange"], self.settings["share"]
+        )
         for output in [o for o in self.windows if o not in {p.output for p in pieces}]:
             self.windows.pop(output).destroy()
         if not pieces:
@@ -130,6 +133,7 @@ class FolioKeyboard:
                 view.on_hide = self._hide
                 view.on_arrange = self._arrange
                 view.on_resize = lambda dy, done, p=piece.output: self._resize(p, dy, done)
+                view.on_reset = self._reset_size
             window.place(piece.height, reserve=not piece.whole_panel)
             window.present()
         self._show_keys()
@@ -195,12 +199,26 @@ class FolioKeyboard:
     # -- the keys and the bar ----------------------------------------------------------------
 
     def _key(self, key, pressed: bool) -> None:
+        if pressed:
+            self._feel()
         before = (self.typist.page, self.typist.shift, self.typist.caps)
         now = GLib.get_monotonic_time() / 1e6
         events = self.typist.press(key, now) if pressed else self.typist.release(key, now)
         self._type(events)
         if (self.typist.page, self.typist.shift, self.typist.caps) != before:
             self._show_keys()
+
+    def _feel(self) -> None:
+        """A key's tap felt, as SwiftKey's: feedbackd's button-pressed (the phone's sound
+        and vibration mode decide; nothing when vibration is off)."""
+        haptics = getattr(self.shell, "haptics", None)
+        if haptics is not None:
+            haptics.trigger("button-pressed")
+
+    def _reset_size(self) -> None:
+        self.settings["share"] = km.DEFAULT_SHARE
+        save_settings(self.home, self.settings)
+        self.refresh()
 
     def _hide(self) -> None:
         self.hidden = True

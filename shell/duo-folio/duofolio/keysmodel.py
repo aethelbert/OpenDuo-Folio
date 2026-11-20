@@ -244,8 +244,11 @@ class Typist:
 
     def release(self, key: Key, now: float) -> list[tuple]:
         if key.kind == "shift":
-            if self.shift and not self.caps and self._last_shift is not None and (
-                now - self._last_shift < DOUBLE_TAP_S
+            if (
+                self.shift
+                and not self.caps
+                and self._last_shift is not None
+                and (now - self._last_shift < DOUBLE_TAP_S)
             ):
                 self.caps = True
             elif self.shift:
