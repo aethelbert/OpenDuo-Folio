@@ -1597,6 +1597,7 @@ def start_lock(channel=None):
         log("cannot lock: no trusted Wayland connection (%s)" % e)
         return None
     env = trust.child_env(fd)
+    env[trust.PARENT_ENV] = str(os.getpid())  # duo-lock ends with this shell (die_with_parent)
     fds = [fd]
     if channel is not None:
         env[channel.ENV] = str(channel.child_fd)

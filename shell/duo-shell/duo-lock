@@ -18,6 +18,9 @@ sys.path.insert(0, here)
 from duoshell import trust  # noqa: E402
 
 trust.make_undumpable()
+# It ends with the shell that started it (an orphan would hold the lock, drawing nothing).
+if not trust.die_with_parent():
+    sys.exit(0)
 trust.take()
 
 from duoshell.lockclient import main  # noqa: E402

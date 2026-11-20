@@ -28,6 +28,9 @@ import socket
 
 ENV = "DUO_WC_TRUST_FD"
 PR_SET_DUMPABLE = 4
+PR_SET_PDEATHSIG = 1
+# The shell's pid, for a child that must end with it (duo-lock: die_with_parent).
+PARENT_ENV = "DUO_SHELL_PID"
 
 _fd = None
 
@@ -109,6 +112,27 @@ def make_undumpable():
         return libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
     except (OSError, AttributeError):
         return False
+
+
+def die_with_parent(environ=None, getppid=os.getppid, libc=None):
+    """A child the shell started (PARENT_ENV) ends with the shell: the kernel sends it SIGTERM
+    when the shell goes (prctl PR_SET_PDEATHSIG). duo-lock does this: left behind by a shell
+    that went away, it would hold the session's lock with nothing on screen, and duo-wc would
+    refuse the next shell's lock (a black phone that cannot be unlocked). Ending it leaves the
+    session locked; the next shell's duo-lock takes it over. False: the shell is gone already
+    (end now). Started by hand (no PARENT_ENV): nothing to do."""
+    env = os.environ if environ is None else environ
+    try:
+        parent = int(env.get(PARENT_ENV, ""))
+    except ValueError:
+        return True
+    try:
+        libc = libc or ctypes.CDLL(None, use_errno=True)
+        libc.prctl(PR_SET_PDEATHSIG, 15, 0, 0, 0)  # SIGTERM
+    except (OSError, AttributeError):
+        pass
+    # The shell may have gone between the fork and the prctl.
+    return getppid() == parent
 
 
 def forget_wayland_socket(environ=None):

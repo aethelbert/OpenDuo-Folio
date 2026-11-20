@@ -96,3 +96,31 @@ class Trust(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DiesWithItsShell(unittest.TestCase):
+    """duo-lock ends with the shell that started it: an orphan would hold the lock with
+    nothing on screen, and refuse the next shell's lock (a black, locked phone)."""
+
+    class Libc:
+        def __init__(self):
+            self.calls = []
+
+        def prctl(self, *args):
+            self.calls.append(args)
+            return 0
+
+    def test_it_asks_to_end_with_its_parent(self):
+        libc = self.Libc()
+        env = {trust.PARENT_ENV: "4321"}
+        self.assertTrue(trust.die_with_parent(env, getppid=lambda: 4321, libc=libc))
+        self.assertEqual(libc.calls, [(trust.PR_SET_PDEATHSIG, 15, 0, 0, 0)])
+
+    def test_a_parent_already_gone_means_end_now(self):
+        env = {trust.PARENT_ENV: "4321"}
+        self.assertFalse(trust.die_with_parent(env, getppid=lambda: 1, libc=self.Libc()))
+
+    def test_started_by_hand_it_stays(self):
+        libc = self.Libc()
+        self.assertTrue(trust.die_with_parent({}, getppid=lambda: 1, libc=libc))
+        self.assertEqual(libc.calls, [])
