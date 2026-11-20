@@ -123,8 +123,12 @@ class StackedWindows(unittest.TestCase):
             {"id": 3, "placement": {"output": "DSI-2"}, "minimized": False},
             {"id": 4, "placement": {"output": "DSI-1"}, "minimized": True},
         ]
-        moves = km.stacked_moves(windows, lower="DSI-1", upper="DSI-2")
-        self.assertEqual(moves, [(1, "DSI-2", "DSI-1"), (2, "DSI-2", "span")])
+        # Only the window typed in goes up: moving the others would take the keyboard focus
+        # from it (the keyboard went, came back, went: a loop seen on the phone).
+        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=1), [(1, "DSI-2", "DSI-1")])
+        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=2), [(2, "DSI-2", "span")])
+        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=3), [])  # up already
+        self.assertEqual(km.stacked_moves(windows, "DSI-1", "DSI-2", typing=None), [])
 
 
 def key(page, code=None, kind=None):

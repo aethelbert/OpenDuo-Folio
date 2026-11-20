@@ -194,8 +194,13 @@ class FolioKeyboard:
         upper = next((p.name for p in panels if p.name != lower), None)
         if upper is None:
             return
-        windows = (self.shell.wc_state or {}).get("windows") or []
-        for window_id, target, back in km.stacked_moves(windows, lower, upper):
+        state = self.shell.wc_state or {}
+        windows = state.get("windows") or []
+        typing = state.get("text_window")
+        moved = {m[0] for m in self.moved}
+        for window_id, target, back in km.stacked_moves(windows, lower, upper, typing):
+            if window_id in moved:
+                continue
             self.shell.link.request("move_window", window=window_id, target=target)
             self.moved.append((window_id, back))
 

@@ -199,19 +199,19 @@ def key_at(laid: list[Laid], x: float, y: float) -> Laid | None:
     return None
 
 
-def stacked_moves(windows: list, lower: str, upper: str) -> list[tuple]:
-    """Over stacked panels the keyboard is the lower panel: the windows there (and spanned
-    ones) go up meanwhile. (id, where to, where back), for duo-wc's move_window."""
-    moves = []
+def stacked_moves(windows: list, lower: str, upper: str, typing) -> list[tuple]:
+    """Over stacked panels the keyboard is the lower panel: the window typed in (`typing`, its
+    id) goes up meanwhile if it is there (or spanned). Only that one: moving another would take
+    the keyboard focus from it. (id, where to, where back), for duo-wc's move_window."""
     for w in windows:
-        if w.get("minimized"):
+        if w.get("id") != typing or typing is None or w.get("minimized"):
             continue
         placement = w.get("placement")
         if placement == "span":
-            moves.append((w["id"], upper, "span"))
-        elif isinstance(placement, dict) and placement.get("output") == lower:
-            moves.append((w["id"], upper, lower))
-    return moves
+            return [(w["id"], upper, "span")]
+        if isinstance(placement, dict) and placement.get("output") == lower:
+            return [(w["id"], upper, lower)]
+    return []
 
 
 # Shift tapped twice within this long (s) stays on (caps) until tapped again.
