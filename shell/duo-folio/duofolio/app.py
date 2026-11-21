@@ -26,7 +26,6 @@ from .barmodel import (
     content_roles,
     distinct_apps,
     front_window,
-    handle_panels,
     layout_roles,
     role_content,
     windows_from_state,
@@ -116,30 +115,6 @@ class FolioBar:
         self.window.destroy()
 
 
-class HandleWindow(LayerWindow):
-    """The bottom handle: a short pill at the bottom centre of a panel with an app open, the cue
-    for the swipe up (duo-wc carries the app). It never takes a touch (an empty input region):
-    the edge swipe under it is duo-wc's."""
-
-    def __init__(self, app, monitor):
-        edges = (LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT)
-        super().__init__(app, monitor, LayerShell.Layer.TOP, "duo-folio-handle", edges, 0)
-        self.add_css_class("folio-handle-window")
-        self.set_default_size(-1, tokens.px(16))
-        pill = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        pill.add_css_class("folio-app-handle")
-        pill.set_size_request(tokens.px(112), tokens.px(5))
-        self.set_child(pill)
-        self.connect("map", lambda *_a: self._no_input())
-
-    def _no_input(self) -> None:
-        import cairo
-
-        surface = self.get_surface()
-        if surface is not None:
-            surface.set_input_region(cairo.Region())
-
-
 class _NoWall:
     """Folio's home has no wallpaper layer; the classic wallpaper watcher is told nothing."""
 
@@ -166,10 +141,9 @@ class FolioHome:
         # (crate::drawer). Overlay, the whole panel, the bar's zone included.
         self.drawer_windows: list[Gtk.Window] = []
         self.apps = self.shade = None
-        self.handle = None
+        # The handle (the swipe-up cue) is duo-wc's own now, at the device's hardware bottom
+        # (compositor/duo-wc/src/handle.rs).
         if drawers:
-            self.handle = HandleWindow(shell.app, monitor)
-            self.drawer_windows.append(self.handle)
             self.apps = AppMenuView()
             self.apps.on_launch = lambda app_id: shell.launch_from_menu(self.name, app_id)
             self.shade = ShadeView()
@@ -199,8 +173,7 @@ class FolioHome:
     def present(self) -> None:
         self.window.present()
         for window in self.drawer_windows:
-            if window is not self.handle:  # shown only with an app open (_sync_handles)
-                window.present()
+            window.present()
 
     def populate(self) -> None:
         pass
@@ -430,7 +403,6 @@ def _build_class():
             super().on_event(message)
             if message.get("event") == "state" or isinstance(message.get("ok"), dict):
                 self._watch_notebook()
-                self._sync_handles()
             # Folio's keyboard, drawn and typed by duo-wc (keyglue: its claim, haptics,
             # suggestions). (Not `keyboard`: the classic shell's keyboard helper is that.)
             if getattr(self, "folio_keys", None) is None:
@@ -495,22 +467,6 @@ def _build_class():
                 log("notebook opened from page", self.journal.page.number)
             except GLib.Error as e:
                 log("could not open the notebook: %s" % e.message)
-
-        def _sync_handles(self) -> None:
-            """The bottom handle on each phone panel with an app open (barmodel.handle_panels)."""
-            state = self.wc_state or {}
-            layout = self._roles_now or self._layout()
-            lit = set(state.get("lit") or [])
-            both = {layout.first, layout.second} <= lit if lit else True
-            lower = layout.second if layout.stacked and both else None
-            shown = handle_panels(windows_from_state(state), (self.left, self.right), lower)
-            for name, home in self.homes.items():
-                handle = getattr(home, "handle", None)
-                if handle is not None and handle.get_visible() != (name in shown):
-                    if name in shown:
-                        handle.present()
-                    else:
-                        handle.set_visible(False)
 
         def _watch_notebook(self) -> None:
             """Span the notebook as it comes; when it goes, show its ink here."""

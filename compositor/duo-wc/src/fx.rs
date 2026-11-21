@@ -320,7 +320,17 @@ pub struct ZoneStyle {
     pub preview_border: f64,
     pub preview_fill: f32,
     pub preview_edge: f32,
+    /// At rest a neutral frosted panel (white) rather than the accent; the
+    /// landing preview's hairline white too (Windows 11's snap zones).
+    pub neutral: bool,
+    /// A soft accent glow under a targeted pad (its opacity; 0: none).
+    pub glow: f32,
+    /// A soft shadow under the landing preview (its opacity; 0: none).
+    pub preview_shadow: f32,
 }
+
+/// White, straight (the frosted panels' wash and hairlines).
+pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The classic shell's zones: rounded, a firm edge.
 pub const ZONE_CLASSIC: ZoneStyle = ZoneStyle {
@@ -334,20 +344,29 @@ pub const ZONE_CLASSIC: ZoneStyle = ZoneStyle {
     preview_border: 2.5,
     preview_fill: 0.22,
     preview_edge: 0.85,
+    neutral: false,
+    glow: 0.0,
+    preview_shadow: 0.0,
 };
 
-/// Folio's: square like its windows, a hairline edge, a quiet wash.
+/// Folio's, after Windows 11's snap zones (Fluent): a quiet frosted panel at
+/// rest (a white wash, a lighter hairline, 8 px corners) that lifts in the
+/// accent with a soft glow when a window is over it; the landing preview an
+/// accent-tinted panel with a white hairline on a soft shadow.
 pub const ZONE_FOLIO: ZoneStyle = ZoneStyle {
-    radius: 0.0,
+    radius: 8.0,
     border: 1.0,
-    fill: 0.06,
-    fill_hot: 0.16,
-    edge: 0.35,
-    edge_hot: 0.80,
-    preview_radius: 0.0,
+    fill: 0.08,
+    fill_hot: 0.26,
+    edge: 0.22,
+    edge_hot: 0.90,
+    preview_radius: 8.0,
     preview_border: 1.0,
-    preview_fill: 0.10,
-    preview_edge: 0.70,
+    preview_fill: 0.18,
+    preview_edge: 0.32,
+    neutral: true,
+    glow: 0.28,
+    preview_shadow: 0.35,
 };
 
 /// The span pad's look (`style`, in `accent`) on one panel: the pad (`pad`, this panel's frame; it reaches
@@ -375,20 +394,40 @@ pub fn span_pad_elements(
             out.push(e);
         }
     }
+    // at rest a neutral frosted panel (Folio), targeted the accent
+    let rest = if style.neutral { WHITE } else { accent };
     out.push(gfx.rounded(
         renderer,
         &format!("{key}/pad"),
         RoundedBox {
             rect: pad.inset(2.0),
             radius: style.radius,
-            fill: premul(accent, if hot { style.fill_hot } else { style.fill }),
-            edge: premul(accent, if hot { style.edge_hot } else { style.edge }),
+            fill: if hot { premul(accent, style.fill_hot) } else { premul(rest, style.fill) },
+            edge: if hot { premul(accent, style.edge_hot) } else { premul(rest, style.edge) },
             border: style.border,
             soft: 0.0,
             invert: false,
         },
         scale,
     ));
+    if hot && style.glow > 0.0 {
+        // the soft accent glow under it (behind)
+        let glow = pad.inset(2.0);
+        out.push(gfx.rounded(
+            renderer,
+            &format!("{key}/glow"),
+            RoundedBox {
+                rect: Rect::new(glow.x - 10.0, glow.y - 10.0, glow.w + 20.0, glow.h + 20.0),
+                radius: style.radius + 10.0,
+                fill: premul(accent, style.glow),
+                edge: [0.0; 4],
+                border: 0.0,
+                soft: 10.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
     out
 }
 

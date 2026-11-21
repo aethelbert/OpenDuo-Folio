@@ -1895,12 +1895,15 @@ mod tests {
 
     #[test]
     #[allow(clippy::assertions_on_constants)] // the looks are constants: this pins their values
-    fn folio_cards_and_drop_zones_are_square_with_hairline_edges() {
+    fn folio_cards_square_drop_zones_fluent() {
         let folio = super::FOLIO;
-        assert_eq!(folio.radius, 0.0);
-        assert_eq!(folio.zone.radius, 0.0);
-        assert!(folio.zone.border <= 1.0);
-        assert!(folio.zone.fill < 0.2 && folio.zone.fill_hot <= 0.2);
+        assert_eq!(folio.radius, 0.0); // the cards stay square (the owner's)
+                                       // the zones as Windows 11's: small rounded corners, a hairline, a quiet frosted
+                                       // panel at rest that lifts in the accent when targeted, a shadow under the landing
+        assert_eq!((folio.zone.radius, folio.zone.preview_radius), (8.0, 8.0));
+        assert!(folio.zone.border <= 1.0 && folio.zone.neutral);
+        assert!(folio.zone.fill < 0.15 && folio.zone.fill_hot > folio.zone.fill);
+        assert!(folio.zone.glow > 0.0 && folio.zone.preview_shadow > 0.0);
         // the classic shell keeps its rounded cards and zones
         assert!(super::CLASSIC.radius > 0.0 && super::CLASSIC.zone.radius > 0.0);
     }

@@ -528,6 +528,8 @@ pub struct DuoWc {
     pub keyboard_claim: crate::fkeys::Claim,
     /// Folio's on-screen keyboard, drawn by duo-wc (crate::fkstate).
     pub osk: crate::fkstate::Osk,
+    /// The handle's pill (crate::handle).
+    pub handle_gfx: crate::fx::Gfx,
     /// Edge swipes are recognised (the config's `edge_swipe`).
     pub edge_swipe: bool,
     /// Touches held at an edge, by seat slot.
@@ -1803,6 +1805,7 @@ impl DuoWc {
         let carry = self.carry_plan(output);
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
+        let handle_plan = self.handle_plan(&output.name());
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;
         // The pointer's cursor, in front of everything (crate::pointer).
         let cursor = crate::pointer::cursor_elements(
@@ -1812,7 +1815,15 @@ impl DuoWc {
             output,
             has_pointer,
         );
-        let osk = self.osk.elements(&mut device.renderer, output);
+        let scale_h = output.current_scale().fractional_scale();
+        let mut osk = crate::handle::elements(
+            &mut self.handle_gfx,
+            &mut device.renderer,
+            &output.name(),
+            &handle_plan,
+            scale_h,
+        );
+        osk.extend(self.osk.elements(&mut device.renderer, output));
         let mut osk_end = None;
         let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, plan));
         let split = split.as_ref().map(|plan| (&mut self.split_gfx, plan));

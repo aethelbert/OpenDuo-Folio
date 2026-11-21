@@ -66,6 +66,17 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   Fn, Paper, Glass with the blur, the put-away button in the handle's
   strip. Not tried: Super and Alt shortcuts, held chords, the blur's cost
   on the battery.
+  The handle (the swipe-up cue) is duo-wc's own now and sits at the
+  device's hardware bottom, its bottom held side by side, whichever way the
+  phone is held (stacked as the owner holds it: down the right edge), one
+  pill split across the hinge when an app covers both panels; the home
+  swipe, the carry and the overview start from that edge, back from the
+  other side, nothing from a stacked panel's own bottom. Folio's drop zones
+  look as Windows 11's snap zones (a frosted panel, a hairline, 8 px
+  corners, the accent and a glow when targeted, a shadow under the landing
+  preview). Tried on the phone stacked: the handle on the right edge, the
+  swipe left from it going home, back from the left edge, the zones while
+  carrying; not tried side by side.
   With the panels stacked the handle is only at the bottom of the device.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide

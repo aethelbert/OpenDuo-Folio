@@ -135,9 +135,6 @@ DRAWERS = """
 .folio-notebook-gap { background: #000000; }
 .folio-search { background: %(SLAB)s; color: %(TEXT)s; border-radius: 14px; min-height: 44px;
   border: none; box-shadow: none; padding: 0 12px; }
-.folio-handle-window { background: transparent; }
-.folio-app-handle { background: alpha(%(MIST)s, 0.75); border-radius: 3px;
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.35); }
 """
 
 

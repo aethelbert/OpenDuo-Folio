@@ -56,6 +56,7 @@ mod fkview;
 mod frames;
 mod fx;
 mod glyphs;
+mod handle;
 mod inhibit;
 mod input;
 mod ipc;
@@ -320,6 +321,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         device_state: Default::default(),
         keyboard_claim: Default::default(),
         osk: Default::default(),
+        handle_gfx: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),

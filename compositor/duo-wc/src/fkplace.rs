@@ -218,11 +218,47 @@ fn height(t: &Tweak, panel_h: f64, bottom: f64) -> f64 {
 /// The keyboard's surfaces over the lit `panels`, typing on `focus`, and the
 /// room it takes at each screen's bottom (the apps shrink above it; stacked
 /// none: the window typed in goes up instead).
+#[cfg(test)]
 pub fn surfaces(
     panels: &[Panel],
     focus: Option<&str>,
     mode: Mode,
     t: &Tweak,
+) -> (Vec<Surface>, Vec<(String, f64)>) {
+    surfaces_with(panels, focus, mode, t, |_| Nav::Bottom)
+}
+
+/// Where a screen's handle is (crate::handle), as far as the keyboard goes:
+/// its strip is on that edge (the bottom; a side: room down that side so the
+/// keys stay clear of the edge's swipe; none at the top).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nav {
+    /// At the bottom: the strip under the keys.
+    Bottom,
+    /// Down the left side.
+    Left,
+    /// Down the right side.
+    Right,
+    /// None at the keyboard's edges.
+    None,
+}
+
+fn nav_room(nav: Nav, inset: (f64, f64)) -> (f64, (f64, f64)) {
+    match nav {
+        Nav::Bottom => (NAV_H, inset),
+        Nav::Left => (0.0, (inset.0 + NAV_H, inset.1)),
+        Nav::Right => (0.0, (inset.0, inset.1 + NAV_H)),
+        Nav::None => (0.0, inset),
+    }
+}
+
+/// [`surfaces`], each screen's handle where `nav` says.
+pub fn surfaces_with(
+    panels: &[Panel],
+    focus: Option<&str>,
+    mode: Mode,
+    t: &Tweak,
+    nav_of: impl Fn(&str) -> Nav,
 ) -> (Vec<Surface>, Vec<(String, f64)>) {
     let Some(first) = panels.first() else {
         return (Vec::new(), Vec::new());
@@ -266,7 +302,6 @@ pub fn surfaces(
     // The background always reaches the screen's bottom and sides; the lift
     // and the indents move the keys inside it (the app never shows under them).
     let lift = clamp(t.bottom.round(), 0.0, 10_000.0);
-    let nav = NAV_H;
     let (lo, hi) = half_range(ctx);
     let out = if mode == Mode::Split && ctx == Context::Book {
         let mut pair = two.to_vec();
@@ -274,10 +309,11 @@ pub fn surfaces(
         pair.iter()
             .enumerate()
             .map(|(i, p)| {
-                let content = height(t, p.h, nav + lift);
-                let h = content + nav + lift;
                 let left = i == 0;
                 let inset = if left { (t.left.round(), 0.0) } else { (0.0, t.right.round()) };
+                let (nav, inset) = nav_room(nav_of(&p.name), inset);
+                let content = height(t, p.h, nav + lift);
+                let h = content + nav + lift;
                 let room_w = p.w - inset.0 - inset.1;
                 Surface {
                     output: p.name.clone(),
@@ -297,9 +333,9 @@ pub fn surfaces(
             })
             .collect()
     } else {
+        let (nav, inset) = nav_room(nav_of(&here.name), (t.left.round(), t.right.round()));
         let content = height(t, here.h, nav + lift);
         let h = content + nav + lift;
-        let inset = (t.left.round(), t.right.round());
         let room_w = (here.w - inset.0 - inset.1).max(1.0);
         let split = mode == Mode::Split;
         vec![Surface {
@@ -631,6 +667,14 @@ mod tests {
         let (s, room) = surfaces(&tall(), None, Mode::Full, &Tweak { bottom: 40.0, ..t });
         assert_eq!((s[0].lift, s[0].y + s[0].h), (40.0, 757.0));
         assert_eq!(room[0].1, s[0].h);
+    }
+
+    #[test]
+    fn stacked_the_handle_strip_goes_down_the_right_side() {
+        let t = default_tweak(Context::Stacked);
+        let (s, _) = surfaces_with(&stacked(), Some("DSI-2"), Mode::Split, &t, |_| Nav::Right);
+        assert_eq!((s[0].nav, s[0].inset), (0.0, (0.0, NAV_H)));
+        assert_eq!(s[0].y + s[0].h, 538.0); // still to the bottom
     }
 
     #[test]

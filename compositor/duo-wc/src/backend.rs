@@ -720,6 +720,15 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     let ambient = ambient_now != crate::render::Ambient::Off;
     // X11's menus and tooltips (crate::xwayland).
     let x11_popups = state.x11_overlays();
+    // The handle at the device's hardware bottom (crate::handle), planned before the device is borrowed.
+    let handle_plan = state
+        .tty
+        .surfaces()
+        .iter()
+        .find(|s| s.crtc == crtc)
+        .map(|s| s.output.name())
+        .map(|n| state.handle_plan(&n))
+        .unwrap_or_default();
     // An ambient screen shows over a lock (only the shell's strip, on black).
     let locked = if ambient { None } else { locked };
     // A spanning window is paced (frame callbacks, presentation feedback) by
@@ -847,7 +856,15 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         // Never the display's own (desk) scene: black when no picture.
         mirror.unwrap_or_default()
     } else {
-        let osk = state.osk.elements(&mut device.renderer, &output);
+        let scale_h = output.current_scale().fractional_scale();
+        let mut osk = crate::handle::elements(
+            &mut state.handle_gfx,
+            &mut device.renderer,
+            &output.name(),
+            &handle_plan,
+            scale_h,
+        );
+        osk.extend(state.osk.elements(&mut device.renderer, &output));
         let mut osk_end = None;
         let mut elements = crate::render::elements(
             &mut device.renderer,

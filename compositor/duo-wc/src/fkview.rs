@@ -129,8 +129,6 @@ const CHIP_W: f64 = 96.0;
 const CHIP_MIN: f64 = 66.0;
 const HANDLE: f64 = 44.0;
 const NARROW: f64 = 320.0;
-/// The handle's pill (the shell's: tokens.px(112) x tokens.px(5)).
-const PILL: (f64, f64) = (139.0, 6.0);
 
 /// Something to draw.
 #[derive(Debug, Clone, PartialEq)]
@@ -396,22 +394,11 @@ pub fn view(
         }
     }
 
-    // -- the handle's strip, at the screen's bottom: the handle, the put-away button --
+    // -- the handle's strip, at the screen's bottom: the put-away button (duo-wc draws the
+    // handle itself over the strip, crate::handle) --
     let mut hide_in_strip = false;
     if s.nav > 0.0 {
         let strip = Rect::new(s.x, s.y + s.h - s.nav, s.w, s.nav);
-        v.items.push(Item::Box {
-            rect: Rect::new(
-                s.x + s.w / 2.0 - PILL.0 / 2.0,
-                strip.y + strip.h / 2.0 - PILL.1 / 2.0,
-                PILL.0,
-                PILL.1,
-            ),
-            radius: 3.0,
-            fill: p.dim,
-            alpha: 0.75,
-            edge: None,
-        });
         if s.hide {
             hide_in_strip = true;
             let r = if matches!(s.part, Part::Left) {

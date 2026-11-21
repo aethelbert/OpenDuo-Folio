@@ -106,6 +106,104 @@ impl Arms {
     pub const ALL: Arms = Arms { bottom: true, top: true, left: true, right: true };
 }
 
+/// The edge of a panel turned `rotation` that is the device's bottom held
+/// side by side (both panels upright, unturned): the owner's "absolute
+/// bottom", where the handle and the home swipe are whichever way the phone
+/// is held. Turned 270 degrees (stacked, the phone turned counter-clockwise)
+/// it is the right edge; turned 90, the left; upside down, the top.
+pub fn hardware_bottom(rotation: crate::rotation::Rotation) -> Edge {
+    use crate::rotation::Rotation;
+    match rotation {
+        Rotation::R0 => Edge::Bottom,
+        Rotation::R90 => Edge::Left,
+        Rotation::R180 => Edge::Top,
+        Rotation::R270 => Edge::Right,
+    }
+}
+
+/// What each edge of a panel does: its role, named by the edge that does it
+/// on an upright panel (Bottom: home, the carry, the overview, the app menu;
+/// Top: the shade; Left, Right: back), or nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Roles {
+    /// The bottom edge's role.
+    pub bottom: Option<Edge>,
+    /// The top edge's role.
+    pub top: Option<Edge>,
+    /// The left edge's role.
+    pub left: Option<Edge>,
+    /// The right edge's role.
+    pub right: Option<Edge>,
+}
+
+impl Roles {
+    /// The role of a swipe from `edge`.
+    pub fn of(&self, edge: Edge) -> Option<Edge> {
+        match edge {
+            Edge::Bottom => self.bottom,
+            Edge::Top => self.top,
+            Edge::Left => self.left,
+            Edge::Right => self.right,
+        }
+    }
+
+    /// The edges a touch is held at (any with a role).
+    pub fn arms(&self) -> Arms {
+        Arms {
+            bottom: self.bottom.is_some(),
+            top: self.top.is_some(),
+            left: self.left.is_some(),
+            right: self.right.is_some(),
+        }
+    }
+}
+
+/// The roles of a panel's edges: home at `home` (the device's hardware bottom,
+/// [`hardware_bottom`]; the panel's own bottom when that would be its top,
+/// which keeps the shade), the shade at the top, back at the other sides
+/// (`back_left`, `back_right`: the back-swipe setting), nothing at a bottom
+/// that is not home. An edge facing the hinge (`facing`) starts nothing,
+/// unless back is wanted on both sides (`back_inner`).
+pub fn roles(
+    home: Edge,
+    back_left: bool,
+    back_right: bool,
+    back_inner: bool,
+    facing: Option<crate::split::Side>,
+) -> Roles {
+    use crate::split::Side;
+    let home = if home == Edge::Top { Edge::Bottom } else { home };
+    let faces = |e: Edge| {
+        matches!(
+            (e, facing),
+            (Edge::Bottom, Some(Side::Bottom))
+                | (Edge::Top, Some(Side::Top))
+                | (Edge::Left, Some(Side::Left))
+                | (Edge::Right, Some(Side::Right))
+        )
+    };
+    let role = |e: Edge| -> Option<Edge> {
+        let r = if e == home {
+            Some(Edge::Bottom)
+        } else {
+            match e {
+                Edge::Top => Some(Edge::Top),
+                Edge::Bottom => None,
+                Edge::Left => back_left.then_some(Edge::Left),
+                Edge::Right => back_right.then_some(Edge::Right),
+            }
+        };
+        let back = matches!(r, Some(Edge::Left | Edge::Right));
+        r.filter(|_| !faces(e) || (back && back_inner))
+    };
+    Roles {
+        bottom: role(Edge::Bottom),
+        top: role(Edge::Top),
+        left: role(Edge::Left),
+        right: role(Edge::Right),
+    }
+}
+
 /// Over stacked panels the top or bottom edge that faces the hinge starts
 /// nothing: the shade comes from the top of the device and the app menu (and
 /// the carry, and the overview) from its bottom, never from the middle
@@ -249,6 +347,8 @@ impl SwipeKind {
 pub struct Swipe {
     /// The edge it started at.
     pub edge: Edge,
+    /// What it does (the edge that does it upright: [`Roles`]).
+    pub role: Edge,
     /// Where it went down.
     pub start: (f64, f64),
     /// Where it is now.
@@ -260,7 +360,7 @@ pub struct Swipe {
 impl Swipe {
     /// A held touch that turned out to be a swipe, now at `at`.
     pub fn new(held: &Held, at: (f64, f64)) -> Self {
-        Swipe { edge: held.edge, start: held.start, at, anchor: at }
+        Swipe { edge: held.edge, role: held.role, start: held.start, at, anchor: at }
     }
 
     /// The finger moved to `(x, y)`. True when it left its anchor (moved more
@@ -313,24 +413,32 @@ pub enum Verdict {
 pub struct Held {
     /// The edge it started at.
     pub edge: Edge,
+    /// What a swipe from it does ([`Roles`]).
+    pub role: Edge,
     /// Where it went down.
     pub start: (f64, f64),
 }
 
 impl Held {
-    /// A touch down at `start` on `edge`.
+    /// A touch down at `start` on `edge`, doing what that edge does upright.
     pub fn new(edge: Edge, start: (f64, f64)) -> Self {
-        Held { edge, start }
+        Held { edge, role: edge, start }
+    }
+
+    /// A touch down at `start` on `edge`, doing `role`'s.
+    pub fn with_role(edge: Edge, role: Edge, start: (f64, f64)) -> Self {
+        Held { edge, role, start }
     }
 
     /// The finger moved to `(x, y)`.
     pub fn moved(&self, x: f64, y: f64) -> Verdict {
         let (inwards, sideways) = travel_from(self.edge, self.start, (x, y));
-        let sideways_max = if self.edge.is_side() { SIDE_SIDEWAYS_MAX } else { SIDEWAYS_MAX };
+        // how sure it must be: by what it does (home from a side edge is no back)
+        let sideways_max = if self.role.is_side() { SIDE_SIDEWAYS_MAX } else { SIDEWAYS_MAX };
         if sideways > sideways_max || inwards < -BACKWARDS_MAX {
             return Verdict::Release;
         }
-        if inwards >= swipe_min(self.edge) && inwards >= sideways * 1.5 {
+        if inwards >= swipe_min(self.role) && inwards >= sideways * 1.5 {
             return Verdict::Swipe;
         }
         Verdict::Holding
@@ -340,7 +448,7 @@ impl Held {
     /// lets go ([`SIDE_HOLD_MAX_MS`]; a long press on the status bar, a
     /// fullscreen window's top), the bottom keeps holding.
     pub fn expired(&self, held_ms: u64) -> bool {
-        self.edge != Edge::Bottom && held_ms >= SIDE_HOLD_MAX_MS
+        self.role != Edge::Bottom && held_ms >= SIDE_HOLD_MAX_MS
     }
 
     /// The finger lifted before anything was decided: it was a tap (or a
@@ -357,6 +465,56 @@ mod tests {
     const PANEL: Area = Area { x: 564.0, y: 0.0, w: 538.0, h: 757.0 };
 
     const BOTTOM: Arms = Arms { bottom: true, top: false, left: false, right: false };
+
+    #[test]
+    fn the_hardware_bottom_follows_the_turn() {
+        use crate::rotation::Rotation;
+        assert_eq!(hardware_bottom(Rotation::R0), Edge::Bottom);
+        assert_eq!(hardware_bottom(Rotation::R270), Edge::Right); // stacked as the owner holds it
+        assert_eq!(hardware_bottom(Rotation::R90), Edge::Left);
+        assert_eq!(hardware_bottom(Rotation::R180), Edge::Top);
+    }
+
+    #[test]
+    fn stacked_home_is_the_right_edge_back_the_left_the_bottom_nothing() {
+        use crate::split::Side;
+        // the lower panel: its top faces the hinge
+        let r = roles(Edge::Right, true, true, false, Some(Side::Top));
+        assert_eq!(r.of(Edge::Right), Some(Edge::Bottom));
+        assert_eq!(r.of(Edge::Left), Some(Edge::Left));
+        assert_eq!(r.of(Edge::Bottom), None);
+        assert_eq!(r.of(Edge::Top), None);
+        // the upper panel: the shade from its top, home from its right too
+        let r = roles(Edge::Right, true, true, false, Some(Side::Bottom));
+        assert_eq!(
+            (r.of(Edge::Top), r.of(Edge::Right), r.of(Edge::Bottom)),
+            (Some(Edge::Top), Some(Edge::Bottom), None)
+        );
+    }
+
+    #[test]
+    fn side_by_side_home_is_the_bottom_and_back_the_outer_side() {
+        use crate::split::Side;
+        let left_panel = roles(Edge::Bottom, true, true, false, Some(Side::Right));
+        assert_eq!(left_panel.of(Edge::Bottom), Some(Edge::Bottom));
+        assert_eq!(left_panel.of(Edge::Left), Some(Edge::Left));
+        assert_eq!(left_panel.of(Edge::Right), None); // faces the hinge
+        let both = roles(Edge::Bottom, true, true, true, Some(Side::Right));
+        assert_eq!(both.of(Edge::Right), Some(Edge::Right)); // back on both sides asked for
+                                                             // upside down: home keeps the bottom, the shade its top
+        let r = roles(Edge::Top, true, true, false, None);
+        assert_eq!((r.of(Edge::Bottom), r.of(Edge::Top)), (Some(Edge::Bottom), Some(Edge::Top)));
+    }
+
+    #[test]
+    fn a_home_swipe_from_a_side_edge_is_judged_as_a_bottom_one() {
+        // from the right edge, inwards is leftwards; it keeps holding like a bottom swipe
+        let held = Held::with_role(Edge::Right, Edge::Bottom, (750.0, 300.0));
+        assert!(!held.expired(5000));
+        assert_eq!(held.moved(750.0 - SWIPE_MIN - 1.0, 302.0), Verdict::Swipe);
+        let swipe = Swipe::new(&held, (650.0, 300.0));
+        assert_eq!((swipe.travel(), swipe.role), (100.0, Edge::Bottom));
+    }
 
     #[test]
     fn over_stacked_panels_the_edges_at_the_hinge_start_nothing() {

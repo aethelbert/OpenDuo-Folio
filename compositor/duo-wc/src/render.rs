@@ -265,6 +265,7 @@ pub fn elements(
     if let (Some(gfx), Some(Some(preview))) = (fx_gfx.as_deref_mut(), carry_plan.map(|p| p.preview)) {
         // The drop target in the shell's accent (Folio's Tide when Folio is the shell).
         let accent = look.accent;
+        let hairline = if look.zone.neutral { crate::fx::WHITE } else { accent };
         elements.push(gfx.rounded(
             renderer,
             &format!("drag/{name}/preview"),
@@ -272,13 +273,27 @@ pub fn elements(
                 rect: preview.inset(6.0),
                 radius: look.zone.preview_radius,
                 fill: crate::fx::premul(accent, look.zone.preview_fill),
-                edge: crate::fx::premul(accent, look.zone.preview_edge),
+                edge: crate::fx::premul(hairline, look.zone.preview_edge),
                 border: look.zone.preview_border,
                 soft: 0.0,
                 invert: false,
             },
             scale_f,
         ));
+        if look.zone.preview_shadow > 0.0 {
+            // lifted off the windows: a soft shadow under it (behind)
+            elements.push(gfx.rounded(
+                renderer,
+                &format!("drag/{name}/preview-shadow"),
+                crate::fx::RoundedBox::shadow(
+                    preview.inset(6.0),
+                    look.zone.preview_radius,
+                    16.0,
+                    look.zone.preview_shadow,
+                ),
+                scale_f,
+            ));
+        }
     }
 
     // The span pad while a window is carried: let go there, both panels.

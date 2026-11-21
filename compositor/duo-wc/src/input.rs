@@ -492,17 +492,18 @@ pub(crate) fn touch_down(
         return;
     }
     if state.edge_swipe && !state.lock.locked {
-        let arms = edge_arms(state, &output);
+        let roles = edge_roles(state, &output);
         let zone = state.edge_zone;
-        if let Some(edge) = output_area(state, &output)
-            .and_then(|area| crate::gesture::edge_at_zone(area, location.x, location.y, arms, zone))
+        if let Some((edge, role)) = output_area(state, &output)
+            .and_then(|area| crate::gesture::edge_at_zone(area, location.x, location.y, roles.arms(), zone))
+            .and_then(|edge| roles.of(edge).map(|role| (edge, role)))
         {
-            debug!(output, slot = slot_id, edge = edge.name(), "touch held at an edge");
+            debug!(output, slot = slot_id, edge = edge.name(), role = role.name(), "touch held at an edge");
             state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
             state.held_touches.insert(
                 slot_id,
                 HeldTouch {
-                    held: Held::new(edge, (location.x, location.y)),
+                    held: Held::with_role(edge, role, (location.x, location.y)),
                     output,
                     start: location,
                     start_time: time,
@@ -631,7 +632,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         .collect();
                     pulled = Some((panels, ns, shown));
                 }
-                moved && touch.swipe.edge == crate::gesture::Edge::Bottom
+                moved && touch.swipe.role == crate::gesture::Edge::Bottom
             }
             None => false,
         };
@@ -704,14 +705,23 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             }
             Verdict::Swipe => {
                 state.held_touches.remove(&slot_id);
-                debug!(output = held.output, edge = held.held.edge.name(), "edge swipe");
-                let edge = held.held.edge;
+                debug!(
+                    output = held.output,
+                    edge = held.held.edge.name(),
+                    role = held.held.role.name(),
+                    "edge swipe"
+                );
+                // What it does (home from the hardware bottom, whichever edge that is now).
+                let edge = held.held.role;
                 // The keyboard does not move yet: a swipe that
                 // becomes the dock or the overview leaves it where it
                 // is (moving it here woke the on-screen keyboard
                 // under the opening overview); the app grid takes
                 // the panel when the swipe is decided (swipe_finished).
-                let panel_h = output_area(state, &held.output).map(|a| a.h).unwrap_or(0.0);
+                // The panel's depth along the swipe (its width for one from a side edge).
+                let panel_h = output_area(state, &held.output)
+                    .map(|a| if held.held.edge.is_side() { a.w } else { a.h })
+                    .unwrap_or(0.0);
                 let swipe = Swipe::new(&held.held, (location.x, location.y));
                 // A drawer of the shell's on this panel's edge (Folio's app
                 // menu, its shade): the swipe drags it with the finger.
@@ -926,7 +936,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         if let Some(timer) = touch.timer {
             state.loop_handle.remove(timer);
         }
-        if touch.swipe.edge.is_side() {
+        if touch.swipe.role.is_side() {
             let back = touch.swipe.is_back(touch.furthest);
             state.carry.back = None;
             state.queue_redraw_all();
@@ -1107,7 +1117,7 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
     }
     info!(
         output = touch.output,
-        edge = touch.swipe.edge.name(),
+        edge = touch.swipe.role.name(),
         kind = kind.name(),
         travel = touch.swipe.travel(),
         shade,
@@ -1117,7 +1127,7 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
         state,
         &serde_json::json!({
             "event": "edge_swipe",
-            "edge": touch.swipe.edge.name(),
+            "edge": touch.swipe.role.name(),
             "output": touch.output,
             "kind": kind.name(),
             "travel": (touch.swipe.travel() * 10.0).round() / 10.0,
@@ -1386,42 +1396,25 @@ fn go_back(state: &mut DuoWc, output: &str) -> &'static str {
 /// Which edges of a panel are armed: the bottom and the top always, the
 /// sides as `back_swipe` says (outer: only the edge away from the hinge;
 /// panels one above the other, or one panel alone, have two outer sides).
-fn edge_arms(state: &DuoWc, output: &str) -> crate::gesture::Arms {
+/// What each edge of `output` does: home at the device's hardware bottom
+/// (where the handle is: crate::gesture::hardware_bottom), the shade at the
+/// top, back at the other sides as the back-swipe setting says, nothing at
+/// an edge that faces the hinge (crate::gesture::roles).
+fn edge_roles(state: &DuoWc, output: &str) -> crate::gesture::Roles {
     use crate::config::BackSwipe;
-    let mut arms = crate::gesture::Arms { bottom: true, top: true, left: false, right: false };
-    {
-        let panels = state.snap_panels(u64::MAX);
-        let rects: Vec<crate::overview::Rect> = panels.iter().map(|p| p.rect).collect();
-        if let (Some(h @ crate::snap::Hinge::Horizontal { .. }), Some(i)) =
-            (crate::snap::hinge(&rects), panels.iter().position(|p| p.name == output))
-        {
-            arms = crate::gesture::hinge_disarmed(arms, h.facing_side(i));
-        }
-    }
-    match state.back_swipe {
-        BackSwipe::Off => {}
-        BackSwipe::Both => {
-            arms.left = true;
-            arms.right = true;
-        }
-        BackSwipe::Outer => {
-            let panels = state.snap_panels(u64::MAX);
-            let rects: Vec<crate::overview::Rect> = panels.iter().map(|p| p.rect).collect();
-            let index = panels.iter().position(|p| p.name == output);
-            match (crate::snap::hinge(&rects), index) {
-                (Some(h @ crate::snap::Hinge::Vertical { .. }), Some(i)) => {
-                    let facing = h.facing_side(i);
-                    arms.left = facing != Some(crate::split::Side::Left);
-                    arms.right = facing != Some(crate::split::Side::Right);
-                }
-                _ => {
-                    arms.left = true;
-                    arms.right = true;
-                }
-            }
-        }
-    }
-    arms
+    let home = state.home_edge(output);
+    let panels = state.snap_panels(u64::MAX);
+    let rects: Vec<crate::overview::Rect> = panels.iter().map(|p| p.rect).collect();
+    let facing = match (crate::snap::hinge(&rects), panels.iter().position(|p| p.name == output)) {
+        (Some(h), Some(i)) => h.facing_side(i),
+        _ => None,
+    };
+    let (back, inner) = match state.back_swipe {
+        BackSwipe::Off => (false, false),
+        BackSwipe::Both => (true, true),
+        BackSwipe::Outer => (true, false),
+    };
+    crate::gesture::roles(home, back, back, inner, facing)
 }
 
 /// A held side or top touch that has not become a swipe in time is given to
@@ -1473,7 +1466,7 @@ fn update_back_arrow(state: &mut DuoWc, slot_id: u32) {
     let Some(touch) = state.swipes.get(&slot_id) else {
         return;
     };
-    if !touch.swipe.edge.is_side() {
+    if !touch.swipe.role.is_side() {
         return;
     }
     let Some(area) = output_area(state, &touch.output) else {

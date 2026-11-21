@@ -338,7 +338,23 @@ impl DuoWc {
         let ctx = if panels.is_empty() { self.osk.ctx } else { fkplace::context(&panels) };
         let mode = self.osk.settings.mode(ctx);
         let tweak = self.osk.settings.tweak(ctx);
-        let (surfaces, rooms) = fkplace::surfaces(&panels, wanted.as_deref(), mode, &tweak);
+        // the keyboard's handle strip on the edge the handle is on (crate::handle)
+        let navs: Vec<(String, fkplace::Nav)> = panels
+            .iter()
+            .map(|p| {
+                let nav = match self.home_edge(&p.name) {
+                    crate::gesture::Edge::Bottom => fkplace::Nav::Bottom,
+                    crate::gesture::Edge::Left => fkplace::Nav::Left,
+                    crate::gesture::Edge::Right => fkplace::Nav::Right,
+                    crate::gesture::Edge::Top => fkplace::Nav::None,
+                };
+                (p.name.clone(), nav)
+            })
+            .collect();
+        let nav_of = |name: &str| {
+            navs.iter().find(|(n, _)| n == name).map(|(_, v)| *v).unwrap_or(fkplace::Nav::Bottom)
+        };
+        let (surfaces, rooms) = fkplace::surfaces_with(&panels, wanted.as_deref(), mode, &tweak, nav_of);
         let was_shown = !self.osk.surfaces.is_empty();
         let shown = !surfaces.is_empty();
         if surfaces != self.osk.surfaces || ctx != self.osk.ctx {
@@ -385,6 +401,10 @@ impl DuoWc {
     /// take the keyboard focus from it), and back after.
     fn osk_stacked(&mut self, up: bool, panels: &[Panel]) {
         use crate::snap::Target;
+        if self.carry.drag.is_some() {
+            // a window carried (the keyboard hides meanwhile): nothing moves under the finger
+            return;
+        }
         if up && self.osk.moved.is_none() {
             let (Some(lower), Some(upper)) = (
                 panels.iter().max_by(|a, b| a.y.total_cmp(&b.y)).map(|p| p.name.clone()),
@@ -407,7 +427,10 @@ impl DuoWc {
             self.osk.moved = Some((id, back));
         } else if !up {
             if let Some((id, back)) = self.osk.moved.take() {
-                if let Some(window) = self.window_by_id(id) {
+                // back where it was, unless it went home meanwhile (it stays set aside)
+                if let Some(window) =
+                    self.window_by_id(id).filter(|w| !*crate::state::window_data(w).minimized.borrow())
+                {
                     self.apply_target(&window, Some(&back));
                 }
             }
