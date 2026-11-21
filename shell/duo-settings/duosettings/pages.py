@@ -2224,6 +2224,7 @@ from .appearancepage import AppearancePage  # noqa: E402
 from .batterypage import BatteryPage  # noqa: E402
 from .developerpage import DeveloperPage  # noqa: E402
 from .displayspage import ExternalDisplayPage  # noqa: E402
+from .dockpage import DockPage  # noqa: E402
 from .esimpage import EsimPage  # noqa: E402
 from .hotspotpage import HotspotPage  # noqa: E402
 from .keyboardpage import KeyboardPage  # noqa: E402
@@ -2251,6 +2252,7 @@ PAGES = [
     AndroidPage,
     WallpaperPage,
     HomePage,
+    DockPage,
     DateTimePage,
     RegionPage,
     KeyboardPage,

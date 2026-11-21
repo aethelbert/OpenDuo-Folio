@@ -33,7 +33,9 @@ OUT = os.environ.get("OUT", "/tmp")
 def main():
     from duosettings import main as dmain
 
-    app = Adw.Application(application_id="org.duo2os.SettingsKeyboardTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app = Adw.Application(
+        application_id="org.duo2os.SettingsKeyboardTest", flags=Gio.ApplicationFlags.NON_UNIQUE
+    )
     failures = []
     st = {}
 
@@ -63,7 +65,9 @@ def main():
         if not any(want == (s or "") for s in t):
             failures.append("missing: " + want)
     if page.osk_preset.get_selected() != 1:
-        failures.append("the theme shown is not the file's (Paper): %d" % page.osk_preset.get_selected())
+        failures.append(
+            "the theme shown is not the file's (Paper): %d" % page.osk_preset.get_selected()
+        )
     page.osk_ctrl.set_active(False)
     page.osk_blur.set_active(True)
     page.osk_accent.set_selected(2)  # Amber
