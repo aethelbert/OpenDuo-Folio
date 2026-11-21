@@ -20,7 +20,6 @@ from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import style, tokens
 from .appinfo import desktop_app_info
-from .appmenu import menu_entries
 from .barmodel import (
     Roles,
     content_roles,
@@ -33,7 +32,7 @@ from .barmodel import (
 from .barview import BarView
 from .clips import ClipStore
 from .compositor import WcLink, drawer_request, window_request
-from .drawerviews import AppMenuView, Note, PowerMenuView, ShadeView
+from .drawerviews import Note, PowerMenuView, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .keyglue import KeyboardGlue
@@ -140,12 +139,10 @@ class FolioHome:
         # The drawers (a phone panel only): mapped now and kept, duo-wc draws and moves them
         # (crate::drawer). Overlay, the whole panel, the bar's zone included.
         self.drawer_windows: list[Gtk.Window] = []
-        self.apps = self.shade = None
-        # The handle (the swipe-up cue) is duo-wc's own now, at the device's hardware bottom
-        # (compositor/duo-wc/src/handle.rs).
+        self.shade = None
+        # The handle (the swipe-up cue), the dock and the app drawer are duo-wc's own now
+        # (compositor/duo-wc/src/handle.rs, dockstate.rs); the shade stays Folio's.
         if drawers:
-            self.apps = AppMenuView()
-            self.apps.on_launch = lambda app_id: shell.launch_from_menu(self.name, app_id)
             self.shade = ShadeView()
             self.shade.on_tile = lambda key: shell.shade_tile(self.name, key)
             self.shade.on_note_open = lambda nid: shell.note_open(self.name, nid)
@@ -158,17 +155,12 @@ class FolioHome:
             self.shade.on_auto_brightness = shell.set_auto_brightness
             self.shade.on_player_toggle = lambda: shell.mpris.play_pause()
             self.shade.on_closable = lambda ok: shell.drawer_closable(self.name, "shade", ok)
-            self.apps.on_closable = lambda ok: shell.drawer_closable(self.name, "apps", ok)
-            for view, namespace in ((self.apps, "duo-folio-apps"), (self.shade, "duo-folio-shade")):
-                window = LayerWindow(
-                    shell.app, monitor, LayerShell.Layer.OVERLAY, namespace, EVERY, -1
-                )
-                window.add_css_class("folio-drawer")  # Night behind the margins too
-                if namespace == "duo-folio-apps":
-                    # Its search takes the keyboard (the on-screen one) when tapped.
-                    LayerShell.set_keyboard_mode(window, LayerShell.KeyboardMode.ON_DEMAND)
-                window.set_child(view)
-                self.drawer_windows.append(window)
+            window = LayerWindow(
+                shell.app, monitor, LayerShell.Layer.OVERLAY, "duo-folio-shade", EVERY, -1
+            )
+            window.add_css_class("folio-drawer")  # Night behind the margins too
+            window.set_child(self.shade)
+            self.drawer_windows.append(window)
 
     def present(self) -> None:
         self.window.present()
@@ -429,15 +421,7 @@ def _build_class():
             shades = getattr(self, "_shade_open", None)
             if shades is None:
                 shades = self._shade_open = {}
-            if name == "apps" and state == "opening":
-                # Being pulled: up to date (unchanged apps keep their grid), no search left over.
-                home.apps.clear_search()
-                self._fill_apps()
-                # From the start of the list (the upper part first: the lower one follows it).
-                homes = self._drawer_homes()
-                for h in sorted(homes, key=lambda h: h.apps.lower_part):
-                    h.apps.to_start()
-            elif name == "shade" and state == "opening":
+            if name == "shade" and state == "opening":
                 shades[output] = True
                 self._fill_shade(home)
             elif name == "shade" and state == "again":
@@ -519,48 +503,6 @@ def _build_class():
                 system.helper("reboot")
             elif key == "lock":
                 self.lock_now("the power menu")
-
-        def apps_changed(self):
-            super().apps_changed()
-            self._apps = None
-            self._fill_apps()
-
-        def _fill_apps(self) -> None:
-            """Every panel's app menu. Over two stacked lit panels it is one menu over both
-            (duo-wc brings it up over the lower panel, then the upper): the title, the search
-            and the start of the list above, the list going on below, the two scrolling as one
-            (AppMenuView.set_spread). Otherwise each panel's menu is a whole one."""
-            entries = self._app_entries()
-            lit = list((self.wc_state or {}).get("lit") or [])
-            layout = self._roles_now or self._layout()
-            upper, lower = self.homes.get(layout.first), self.homes.get(layout.second)
-            spread = (
-                layout.stacked
-                and upper is not None
-                and lower is not None
-                and upper is not lower
-                and getattr(upper, "apps", None) is not None
-                and getattr(lower, "apps", None) is not None
-                and layout.first in lit
-                and layout.second in lit
-            )
-            for home in self._drawer_homes():
-                if spread and home in (upper, lower):
-                    home.apps.set_spread(upper.apps if home is lower else None)
-                    home.apps.set_entries(entries)
-                else:
-                    home.apps.set_spread(None)
-                    home.apps.set_entries(entries)
-
-        def _app_entries(self):
-            if getattr(self, "_apps", None) is None:
-
-                def icon(info):
-                    gicon = info.get_icon()
-                    return gicon.to_string() if gicon is not None else None
-
-                self._apps = menu_entries(Gio.AppInfo.get_all(), icon)
-            return self._apps
 
         def _notes(self):
             now = time.time()
@@ -666,18 +608,6 @@ def _build_class():
         def close_drawer(self, output: str, name: str) -> None:
             request, args = drawer_request(output, name, open=False)
             self.link.request(request, **args)
-
-        def launch_from_menu(self, output: str, app_id: str) -> None:
-            info = desktop_app_info(app_id)
-            if info is None:
-                log("%s is not installed" % app_id)
-                return
-            self.expect_window(output, app_id)
-            try:
-                info.launch([], Gdk.Display.get_default().get_app_launch_context())
-            except GLib.Error as e:
-                log("could not start %s: %s" % (app_id, e.message))
-            self.close_drawer(output, "apps")
 
         def open_settings_from_shade(self, output: str) -> None:
             self.launch_desktop_id(SETTINGS_DESKTOP_ID)

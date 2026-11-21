@@ -1151,6 +1151,47 @@ notifications, dock, lock screen client, the overview's card labels) is
   waits for one too. A panic is logged with its backtrace (`main.rs`; the
   unit sets `RUST_BACKTRACE=1`).
 
+## Folio's dock and app drawer (2026-11-21)
+
+When Folio is the shell (its `duo-folio-` layers are there) duo-wc draws and drives Folio's dock
+and its app drawer itself (`dockstate.rs`, with the pure `apps.rs`, `appicons.rs`,
+`dockprefs.rs`, `dockmodel.rs`, `drawermodel.rs`, `dockview.rs`; drawing through `paint.rs`,
+shared with Folio's keyboard). The design: `docs/superpowers/specs/2026-11-21-folio-dock-drawer-design.md`.
+
+- **The apps** come from the desktop files in the XDG data dirs (the first ID wins; NoDisplay,
+  Hidden, other desktops left out), read again when a folder's time changed. **Icons** from the
+  Adwaita theme (what it inherits, hicolor, pixmaps), SVG through resvg (0.50, no text or images
+  inside SVGs), PNG through the png crate, drawn on a thread of their own into
+  `~/.cache/duo-wc/icons` and handed back to the event loop; a quiet placeholder until then.
+- **The dock** runs along the hardware-bottom edge (`handle::home_edge`): pinned apps, a divider,
+  the open apps (the windows, most recent first, matched to their apps) with a dot, the drawer
+  button last; over two panels split at the hinge. It comes when a carry over an app is let go
+  short of going home with nothing targeted (`windrag::swipe_carry_shows_dock`), or with the
+  finger on the home screen; a tap beside it, a launch, back, or a change of the panels' layout
+  puts it away.
+- **The drawer** is a window with a margin all round, below Folio's bar, never more than 90 % of
+  the display: stacked over both panels in a device space with the hinge's real width (whatever
+  `hinge_gap` is), the rows at least the hinge's width apart and at rest never under it; side by
+  side on the panel swiped on. It follows the finger in on the home screen and settles on the
+  drawers' rules (`drawer::settles_open`). Its search field brings Folio's keyboard (stacked on
+  the lower panel); the keys go into the search, not an app.
+- **Touches** while it is up are its own (after the keyboard's): a tap starts the app (or brings
+  its window forward), a hold opens the icon's menu (pin, unpin, hide), a pinned icon dragged
+  along the dock moves, the drawer scrolls and rests on whole rows.
+- **Starting an app**: `/usr/local/lib/duo-wc/duo-wc-launch` (`dist/duo-wc-launch`) reads the
+  session's environment and the image's app settings (`/etc/environment.d/*duo2*.conf`) and runs
+  `gio launch`; duo-wc gives it an XDG activation token and its launch hint for the panel.
+- **Settings**: `~/.config/duo-folio/dock.json` (pinned apps, a grid per posture, icon size,
+  labels, shape, hidden apps), written by the dock and by Duo Settings > Dock & apps, read again
+  when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) for testing.
+
+Tried on the phone (2026-11-21, stacked, synthetic touches): the dock and the drawer drawn with
+the real icons, the hinge between two rows, a launch (on the panel touched, under half a second),
+the short swipe over an app bringing the dock, the long swipe on the home screen, search typed
+with the keyboard, back closing the drawer then the dock. Not tried: side by side, the long-press
+menu, moving icons, scrolling, the frame times while the dock follows the finger (duo-wc logs
+frame timings only during rotations).
+
 ## Desktop simulator (feature `windowed`)
 
 `cargo build --features windowed` adds `--windowed`: duo-wc in a window on

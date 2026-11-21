@@ -11,8 +11,7 @@ one phone, 19 November 2026: Folio starts as the shell on both panels, and writi
 with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
 Folio lock screen, a call, the SIM PIN dialog, landscape (Today's lower tiles are cut off).
 
-Swipes: up from the bottom edge pulls Folio's app menu, down from the top edge its shade; both
-follow the finger (duo-wc moves them, `compositor/duo-wc/src/drawer.rs`) and settle open or closed
+Swipes: down from the top edge pulls Folio's shade; it follows the finger (duo-wc moves them, `compositor/duo-wc/src/drawer.rs`) and settle open or closed
 on a spring. A swipe from the other edge pushes an open one back; swipe up and hold is the task
 overview. Tried on the phone with synthetic swipes (duo-wc/tools/touch.py) and in the simulator;
 the owner reports they feel fluid on the phone (19 November 2026).
@@ -21,8 +20,7 @@ The shade follows mockup board 9: a first pull shows notifications (round quick 
 cards with their actions, what plays), a second pull every setting (brightness, tiles with what
 each is set to). With both panels lit both shades come down together, notes on one and settings
 on the other; on one panel the notes come first and a second pull turns it to settings. A drag
-inside an open drawer the closing way closes it (down in the app menu once its list is at the
-top, up in the shade). Tried on the phone with synthetic swipes: the two-panel shade, and a
+inside the open shade the closing way (up) closes it. Tried on the phone with synthetic swipes: the two-panel shade, and a
 swipe up inside it closing both.
 
 On its side (the panels one above the other) the whole bar goes to the upper panel and Today
@@ -31,8 +29,19 @@ lays its tiles in one row; not yet tried on the phone.
 Gestures (tried on the phone with synthetic touches; the owner finds they need tuning):
 - **Swipe up over an app** picks it up (it shrinks under the finger, duo-wc's carry): let go over
   the other screen to move it, in the central band at the hinge to span it, higher up on its own
-  screen to send it home, short to put it back; a quick flick towards the other screen moves it.
-  Over the home screen a swipe up opens the app menu.
+  screen to send it home, short to put it back (and the dock comes up); a quick flick towards the
+  other screen moves it. Over the home screen the swipe pulls the dock in, then the app drawer.
+- **The dock and the app drawer** (2026-11-21) are duo-wc's own, drawn and driven in Rust
+  (`compositor/duo-wc/src/dockstate.rs`; the design is
+  `docs/superpowers/specs/2026-11-21-folio-dock-drawer-design.md`): the dock runs along the
+  handle edge (stacked: down the right edge of both screens, split at the hinge), pinned apps, a
+  divider, the open apps with a dot, the drawer button last. The drawer is a window, never the
+  whole display: stacked over both screens with the hinge always between two rows, side by side
+  on the screen swiped on; search with Folio's keyboard; hold an icon to pin, unpin or hide it;
+  drag a pinned icon along the dock to move it. Settings > Dock & apps sets the grids, the icon
+  size, names and shape, and the hidden apps. Tried on the phone stacked with synthetic touches
+  (the dock, the drawer, a launch, the short swipe over an app, search, back); not tried side
+  by side, the menu, moving icons, scrolling. Folio's Python app menu is gone.
 - **Swipe up and pause (600 ms)**: multitasking, one scrolling column of cards per screen (along
   the hinge); a card swiped away from the hinge closes, flicked towards it moves across.
 - The tuning numbers: `compositor/duo-wc/src/drawer.rs` (OPEN_SHARE, FLING),
@@ -82,7 +91,7 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   list), a Messages slab, Now playing (any MPRIS player), Battery, Pinned
   note.
 - **Notifications** reuse duo-shell's daemon and banners.
-- A stopgap app list (a long swipe up from the bottom edge) to start apps.
+- The dock and the app drawer (duo-wc's own since 2026-11-21, above).
 
 Known limit: only the phone's two panels (DSI-1, DSI-2) are laid out; with an external display
 connected the bar and Today are not placed correctly (not handled in slice 1).

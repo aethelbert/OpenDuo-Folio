@@ -5,7 +5,6 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from duofolio.appmenu import AppEntry, matches, menu_entries
 from duofolio.shademodel import (
     Readings,
     SettingTile,
@@ -14,65 +13,6 @@ from duofolio.shademodel import (
     shade_face,
     tile_columns,
 )
-
-
-class Info:
-    """What Gio.AppInfo offers the menu."""
-
-    def __init__(self, app_id, name, show=True, icon="x-icon"):
-        self._id, self._name, self._show, self._icon = app_id, name, show, icon
-
-    def get_id(self):
-        return self._id
-
-    def get_display_name(self):
-        return self._name
-
-    def should_show(self):
-        return self._show
-
-    def icon_name(self):
-        return self._icon
-
-
-class AppMenu(unittest.TestCase):
-    def test_sorted_by_name_hidden_ones_left_out(self):
-        infos = [
-            Info("org.b.desktop", "beta"),
-            Info("org.a.desktop", "Alpha"),
-            Info("org.h.desktop", "Hidden", show=False),
-            Info("org.c.desktop", "Ceti"),
-        ]
-        got = menu_entries(infos, icon=lambda i: i.icon_name())
-        self.assertEqual([e.name for e in got], ["Alpha", "beta", "Ceti"])
-        self.assertEqual(got[0], AppEntry("org.a.desktop", "Alpha", "x-icon"))
-
-    def test_duplicates_and_nameless_apps_are_dropped(self):
-        infos = [
-            Info("org.a.desktop", "Alpha"),
-            Info("org.a.desktop", "Alpha"),
-            Info("x.desktop", ""),
-        ]
-        self.assertEqual(len(menu_entries(infos, icon=lambda _i: None)), 1)
-
-    def test_a_broken_app_info_does_not_empty_the_menu(self):
-        class Broken(Info):
-            def get_display_name(self):
-                raise RuntimeError("bad desktop file")
-
-        got = menu_entries([Broken("b.desktop", "B"), Info("a.desktop", "A")], icon=lambda _i: None)
-        self.assertEqual([e.id for e in got], ["a.desktop"])
-
-
-class Search(unittest.TestCase):
-    def test_a_name_matches_by_any_word_start_any_case(self):
-        e = AppEntry("org.gnome.TextEditor.desktop", "Text Editor", None)
-        self.assertTrue(matches(e, ""))  # nothing typed: everything
-        self.assertTrue(matches(e, "text"))
-        self.assertTrue(matches(e, "EDI"))  # a later word
-        self.assertTrue(matches(e, "texted"))  # the id
-        self.assertFalse(matches(e, "dit"))  # not the middle of a word
-        self.assertFalse(matches(e, "calc"))
 
 
 class Shade(unittest.TestCase):

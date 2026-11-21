@@ -83,6 +83,19 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   swipe left from it going home, back from the left edge, the zones while
   carrying; not tried side by side.
   With the panels stacked the handle is only at the bottom of the device.
+  Folio's dock and app drawer are duo-wc's own (Rust; design in
+  docs/superpowers/specs/2026-11-21-folio-dock-drawer-design.md): the dock along
+  the handle edge (stacked down the right edge of both screens, split at the
+  hinge) with the pinned apps, the open ones and the drawer button; a short
+  swipe over an app brings it, the swipe on the home screen pulls it and then
+  the drawer, a window never the whole display (stacked over both screens with
+  the hinge between two rows, side by side on one screen), with search on
+  Folio's keyboard, a hold menu (pin, unpin, hide) and dragging to reorder.
+  duo-wc reads the apps and the icon theme itself (resvg for SVG icons, on a
+  thread of its own) and starts apps with gio launch. Settings > Dock & apps
+  sets the grids per posture, the icon size, names and shape, and the hidden
+  apps. Folio's Python app menu is gone. Tried on the phone stacked with
+  synthetic touches; not tried side by side, the menu, reordering, scrolling.
   The power key pressed twice (within 400 ms) switches the flashlight on a
   closed phone and opens the camera app on an open one (the first press
   still acts at once; no camera app is installed, so it says so in a

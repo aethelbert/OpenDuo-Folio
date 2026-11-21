@@ -1,4 +1,4 @@
-"""The app menu and the shade under GTK 4 (tests/run-gtk.sh): content, callbacks, pictures.
+"""The shade under GTK 4 (tests/run-gtk.sh): content, callbacks, pictures.
 Exit code 0 when everything holds."""
 
 import os
@@ -16,8 +16,7 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 from gtkutil import colours, has_colour, render, spin  # noqa: E402
 
 from duofolio import style, tokens  # noqa: E402
-from duofolio.appmenu import AppEntry  # noqa: E402
-from duofolio.drawerviews import AppMenuView, Note, ShadeView  # noqa: E402
+from duofolio.drawerviews import Note, ShadeView  # noqa: E402
 from duofolio.mpris import PlayerInfo  # noqa: E402
 from duofolio.shademodel import Readings, quick_icons, setting_tiles  # noqa: E402
 
@@ -58,107 +57,6 @@ provider.load_from_data(style.css().encode())
 Gtk.StyleContext.add_provider_for_display(
     Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
 )
-
-# The app menu: every entry once, a tap reports its id, set again with the same list does nothing.
-menu = AppMenuView()
-launched = []
-menu.on_launch = launched.append
-entries = [AppEntry("a%d.desktop" % i, "App %d" % i, "application-x-executable") for i in range(14)]
-menu.set_entries(entries)
-w1 = show(menu)
-names = [t for t in labels(menu) if t.startswith("App ")]
-check(len(names) == 14, "14 apps in the menu: %d" % len(names))
-check("Apps" in labels(menu), "the menu has its title")
-menu.buttons["a3.desktop"].emit("clicked")
-check(launched == ["a3.desktop"], "a tap launches that app: %r" % launched)
-before = menu.buttons["a0.desktop"]
-menu.set_entries(list(entries))
-check(menu.buttons["a0.desktop"] is before, "the same list does not rebuild the grid")
-
-
-# Search: typing narrows the grid by a word's start; clearing shows every app again.
-def shown_apps():
-    return [b for b in menu.buttons.values() if b.get_parent().get_child_visible()]
-
-
-menu.search.set_text("App 1")
-spin(400)
-check(len(shown_apps()) == 5, "search 'App 1': App 1, 10-13: %d" % len(shown_apps()))
-menu.search.set_text("zzz")
-spin(400)
-check(shown_apps() == [], "nothing matches: none shown")
-menu.clear_search()
-spin(400)
-check(len(shown_apps()) == 14, "cleared: every app again")
-
-# Stacked panels: one menu over both panels. The lower one shows what comes after the upper
-# one's view and they scroll as one list; the one search, above, narrows both.
-many = [
-    AppEntry("m%02d.desktop" % i, "Many %02d" % i, "application-x-executable") for i in range(60)
-]
-upper = AppMenuView()
-upper.set_entries(many)
-w_up = show(upper)
-lower = AppMenuView()
-lower.set_entries(many)
-w_low = show(lower)
-lower.set_spread(upper)
-spin(300)
-check(
-    not lower.search.get_visible() and not lower.title.get_visible(),
-    "the lower part: no title, no search",
-)
-up_adj, low_adj = upper.scroll.get_vadjustment(), lower.scroll.get_vadjustment()
-
-
-def follows():
-    want = min(
-        up_adj.get_value() + up_adj.get_page_size(), low_adj.get_upper() - low_adj.get_page_size()
-    )
-    return abs(low_adj.get_value() - want) < 1.5
-
-
-check(
-    up_adj.get_page_size() > 0 and follows(), "at rest the lower part starts where the upper ends"
-)
-up_adj.set_value(120)
-spin(100)
-check(
-    follows(),
-    "scrolled above: the lower part moves with it (%.0f, %.0f)"
-    % (up_adj.get_value(), low_adj.get_value()),
-)
-low_adj.set_value(low_adj.get_value() + 80)
-spin(100)
-check(
-    follows() and abs(up_adj.get_value() - 200) < 1.5,
-    "scrolled below: the upper part moves with it",
-)
-low_adj.set_value(low_adj.get_upper())
-spin(100)
-check(follows(), "at the end neither part runs past the other")
-check(
-    not lower.handle.get_visible() and upper.handle.get_visible(), "one handle, on the upper part"
-)
-# Opened again: the menu starts at the top of the list, the lower part right after the upper.
-upper.to_start()
-lower.to_start()
-spin(100)
-check(up_adj.get_value() == 0 and follows(), "opened again: at the start, the parts in line")
-upper.search.set_text("Many 1")
-spin(400)
-low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
-check(len(low_shown) == 10, "the search above narrows the lower part too: %d" % len(low_shown))
-lower.set_spread(None)
-spin(400)
-check(lower.search.get_visible(), "one panel again: its own search")
-low_shown = [b for b in lower.buttons.values() if b.get_parent().get_child_visible()]
-check(len(low_shown) == 60, "and its own (empty) search keeps every app: %d" % len(low_shown))
-w_up.close()
-w_low.close()
-render(menu, os.path.join(OUT, "apps.png"), background=tokens.NIGHT)
-check(len(colours(os.path.join(OUT, "apps.png"))) > 3, "the app menu picture has colours")
-w1.close()
 
 # The shade (mockup board 9): the notes face (icons, notifications, media) and the settings face.
 shade = ShadeView()
