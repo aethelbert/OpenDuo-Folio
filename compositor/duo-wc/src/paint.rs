@@ -27,6 +27,8 @@ pub enum Item {
     Text { rect: Rect, text: String, size: f64, colour: Rgb },
     /// An image given with [`Painter::set_image`], drawn into `rect`.
     Image { rect: Rect, key: String },
+    /// Text from the left edge of `rect`, centred on its height, `size` px high.
+    Label { rect: Rect, text: String, size: f64, colour: Rgb },
 }
 
 /// A label drawn: its text, its height (physical px), its colour.
@@ -78,7 +80,7 @@ impl Painter {
         scale: f64,
         clip: Option<Rect>,
     ) -> Vec<Element> {
-        if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. })) {
+        if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. } | Item::Label { .. })) {
             self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
         }
         let mut out = Vec::new();
@@ -105,7 +107,7 @@ impl Painter {
                         scale,
                     ));
                 }
-                Item::Text { rect, text, size, colour } => {
+                Item::Text { rect, text, size, colour } | Item::Label { rect, text, size, colour } => {
                     let px = (size * scale).round().max(1.0) as u32;
                     let c8 =
                         [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
@@ -133,10 +135,10 @@ impl Painter {
                         continue;
                     };
                     let (cx, cy) = rect.center();
-                    let at = (
-                        (cx * scale - size_px.0 as f64 / 2.0).round(),
-                        (cy * scale - size_px.1 as f64 / 2.0).round(),
-                    );
+                    // a label from the rect's left edge, other text centred
+                    let left = matches!(item, Item::Label { .. });
+                    let x = if left { rect.x * scale } else { cx * scale - size_px.0 as f64 / 2.0 };
+                    let at = (x.round(), (cy * scale - size_px.1 as f64 / 2.0).round());
                     let drawn = (at.0, at.1, size_px.0 as f64, size_px.1 as f64);
                     if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip) {
                         out.push(e);

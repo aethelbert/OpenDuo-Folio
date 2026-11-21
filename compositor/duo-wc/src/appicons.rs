@@ -341,12 +341,25 @@ pub fn generic(size_px: u32, shape: Shape) -> Vec<u8> {
 /// An icon wanted: the app, its size in pixels, its shape.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct IconKey {
-    /// The app's desktop ID (or a window's app_id without one).
+    /// The app's desktop ID (or a window's app_id without one; or the shade's own key).
     pub app: String,
     /// Pixels square.
     pub size_px: u32,
     /// The shape.
     pub shape: Shape,
+    /// A symbolic icon drawn in this colour (the shade's quick icons), else as it is.
+    pub tint: Option<[u8; 3]>,
+}
+
+/// Colour every pixel `rgb`, keeping its alpha (a symbolic icon's grey made the theme's
+/// colour); premultiplied BGRA.
+pub fn tint(pixels: &mut [u8], rgb: [u8; 3]) {
+    for p in pixels.chunks_exact_mut(4) {
+        let a = p[3] as u16;
+        p[0] = ((rgb[2] as u16 * a + 127) / 255) as u8;
+        p[1] = ((rgb[1] as u16 * a + 127) / 255) as u8;
+        p[2] = ((rgb[0] as u16 * a + 127) / 255) as u8;
+    }
 }
 
 /// The disk cache's file name for an icon file at a size and shape (the file's time in it:
@@ -424,6 +437,14 @@ fn cache_dir() -> Option<PathBuf> {
 
 /// One job, on the icon thread: from the disk cache, else drawn (and kept there).
 fn draw(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
+    let mut pixels = draw_plain(job, themes, pixmaps, cache);
+    if let Some(rgb) = job.key.tint {
+        tint(&mut pixels, rgb);
+    }
+    pixels
+}
+
+fn draw_plain(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
     let (size, shape) = (job.key.size_px, job.key.shape);
     let want = size as usize * size as usize * 4;
     let path = job.icon.as_deref().and_then(|name| find(name, size, themes, pixmaps));
@@ -563,7 +584,7 @@ mod tests {
             IconWorker::new(&event_loop.handle(), "NoSuchTheme", |got: &mut Vec<(IconKey, usize)>, k, px| {
                 got.push((k, px.len()))
             });
-        let key = IconKey { app: "x.desktop".into(), size_px: 32, shape: Shape::Circle };
+        let key = IconKey { app: "x.desktop".into(), size_px: 32, shape: Shape::Circle, tint: None };
         worker.request(key.clone(), Some("no-such-icon-anywhere".into()));
         let mut got = Vec::new();
         for _ in 0..50 {
@@ -574,6 +595,17 @@ mod tests {
         }
         // no such icon: the generic one, at the size asked
         assert_eq!(got, vec![(key, 32 * 32 * 4)]);
+    }
+
+    #[test]
+    fn tint_keeps_alpha_and_colours_it() {
+        // premultiplied BGRA: an opaque black pixel and a half-transparent one
+        let mut px = vec![0, 0, 0, 255, 10, 10, 10, 128];
+        tint(&mut px, [255, 0, 100]);
+        assert_eq!(&px[0..4], &[100, 0, 255, 255]);
+        assert_eq!(px[7], 128);
+        assert_eq!(px[6], 128, "red at half alpha, premultiplied");
+        assert_eq!(px[5], 0);
     }
 
     #[test]

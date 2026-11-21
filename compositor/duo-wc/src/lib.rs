@@ -80,6 +80,8 @@ mod rotanim;
 mod screencopy;
 mod screenshot;
 mod session;
+#[allow(dead_code)] // the live shade's (crate::shadestate), from its own commit on
+mod shadeview;
 mod state;
 mod tablet;
 mod taskview;

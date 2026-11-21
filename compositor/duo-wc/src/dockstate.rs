@@ -249,7 +249,10 @@ fn icon_key(app: &str, size_px: u32, shape: dockprefs::Shape) -> String {
 fn shifted(items: &mut [Item], dx: f64, dy: f64) {
     for item in items {
         let r = match item {
-            Item::Box { rect, .. } | Item::Text { rect, .. } | Item::Image { rect, .. } => rect,
+            Item::Box { rect, .. }
+            | Item::Text { rect, .. }
+            | Item::Image { rect, .. }
+            | Item::Label { rect, .. } => rect,
         };
         r.x += dx;
         r.y += dy;
@@ -803,7 +806,7 @@ impl DuoWc {
             }
         }
         for (id, px) in &wanted {
-            let key = IconKey { app: id.clone(), size_px: *px, shape };
+            let key = IconKey { app: id.clone(), size_px: *px, shape, tint: None };
             if !self.dock.painter.has_image(&icon_key(id, *px, shape)) && !self.dock.pending.contains(&key) {
                 let icon = apps.get(id).and_then(|a| a.icon.clone());
                 if let Some(worker) = self.dock.icons.as_ref() {
