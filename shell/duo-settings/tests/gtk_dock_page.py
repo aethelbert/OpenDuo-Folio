@@ -1,4 +1,4 @@
-"""Settings > Dock & apps under GTK 4 + libadwaita (tests/run-gtk.sh tests/gtk_dock_page.py):
+"""Settings > App drawer under GTK 4 + libadwaita (tests/run-gtk.sh tests/gtk_dock_page.py):
 its rows show what the file says, and a change goes into the file duo-wc reads (the pinned
 apps, the dock's own part, kept). A picture to $OUT."""
 
@@ -72,6 +72,12 @@ def main():
     for want in ("App drawer, stacked", "App drawer, side by side", "Icons", "Apps in the drawer"):
         if not any(want == (s or "") for s in t):
             failures.append("missing: " + want)
+    if not any("favourites" in (s or "") for s in t):
+        failures.append("the favourites are not explained")
+    if any("dock" in (s or "").lower() for s in t):
+        failures.append(
+            "the dock is still mentioned: %r" % [s for s in t if "dock" in (s or "").lower()]
+        )
     if page.size.get_selected() != 2:
         failures.append("the size shown is not the file's (Large): %d" % page.size.get_selected())
     columns, rows = page.grid_rows["side"]
@@ -91,7 +97,7 @@ def main():
     if (data.get("shape"), data.get("labels")) != ("circle", False):
         failures.append("the icons in the file: %r" % data)
     if data.get("pinned") != ["a.desktop"]:
-        failures.append("the dock's pinned apps were not kept: %r" % data.get("pinned"))
+        failures.append("the favourites were not kept: %r" % data.get("pinned"))
     render(win, os.path.join(OUT, "dock-page.png"))
     for f in failures:
         print("FAIL:", f)

@@ -1,11 +1,11 @@
-"""Folio's dock and app drawer settings, as Settings > Dock & apps reads and writes them.
+"""Folio's app drawer settings, as Settings > App drawer reads and writes them.
 
-The dock and the drawer are duo-wc's own (compositor/duo-wc/src/dockstate.rs); duo-wc keeps
-their settings in ~/.config/duo-folio/dock.json (dockprefs.rs) and reads the file again when
-the dock next comes up after another writer changed it. This module changes only what Settings
-shows (the drawer's grids, the icon size, the labels, the icon shape, the hidden apps) and keeps
-the rest (the pinned apps, which the dock writes) as it is. The defaults and limits are
-dockprefs.rs's.
+The drawer is duo-wc's own (compositor/duo-wc/src/dockstate.rs); duo-wc keeps its settings in
+~/.config/duo-folio/dock.json (dockprefs.rs; the name from the dock, which went on 2026-11-21)
+and reads the file again when the drawer next comes up after another writer changed it. This
+module changes only what Settings shows (the drawer's grids, the icon size, the labels, the icon
+shape, the hidden apps) and keeps the rest (the favourites, `pinned`, which the drawer writes)
+as it is. The defaults and limits are dockprefs.rs's.
 """
 
 import json
@@ -64,7 +64,6 @@ def load(path: str = PATH) -> dict:
         "labels": data.get("labels") if isinstance(data.get("labels"), bool) else True,
         "shape": data.get("shape") if data.get("shape") in shapes else "app",
         "hidden": [h for h in hidden if isinstance(h, str)] if isinstance(hidden, list) else [],
-        "always": data.get("always") if isinstance(data.get("always"), bool) else False,
     }
 
 

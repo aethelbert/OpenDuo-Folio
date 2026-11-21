@@ -308,11 +308,14 @@ pub fn view(
 ) -> View {
     let mut v = View::default();
     let whole = Rect::new(s.x, s.y, s.w, s.h);
-    v.ground = whole;
+    // the handle's strip under a docked keyboard stays see-through: the handle is drawn over
+    // nothing (no ground, no blur: the owner found the glass there slow)
+    let ground = Rect::new(s.x, s.y, s.w, (s.h - s.nav).max(0.0));
+    v.ground = ground;
     let c = content(s);
     let (x0, y0, w) = (c.x, c.y, c.w);
     v.items.push(Item::Box {
-        rect: whole,
+        rect: ground,
         radius: if s.floating { RADIUS } else { 0.0 },
         fill: p.ground,
         alpha: p.ground_alpha,
@@ -392,30 +395,13 @@ pub fn view(
         }
     }
 
-    // -- the handle's strip, at the screen's bottom: the put-away button (duo-wc draws the
-    // handle itself over the strip, crate::handle) --
-    let mut hide_in_strip = false;
-    if s.nav > 0.0 {
-        let strip = Rect::new(s.x, s.y + s.h - s.nav, s.w, s.nav);
-        if s.hide {
-            hide_in_strip = true;
-            let r = if matches!(s.part, Part::Left) {
-                Rect::new(s.x + 4.0, strip.y - 4.0, 44.0, strip.h + 4.0)
-            } else {
-                Rect::new(s.x + s.w - 48.0, strip.y - 4.0, 44.0, strip.h + 4.0)
-            };
-            v.items.push(Item::Text { rect: r, text: "⌄".into(), size: 18.0, colour: p.dim });
-            v.hits.push((r, Hit::Button(Button::Hide)));
-        }
-    }
-
     // -- the toolbar and the menu --
     let bar_h = BAR_H - 8.0;
     let mut bar: Vec<(Rect, Button)> = Vec::new();
     let mut chip_rows = 0;
     if st.adjust == Adjust::No && !st.menu {
         let (mut left, mut right) = (x0 + 6.0, x0 + w - 6.0);
-        if s.hide && !hide_in_strip {
+        if s.hide {
             bar.push((Rect::new(left, y0 + 4.0, BUTTON_W, bar_h), Button::Hide));
             left += BUTTON_W + 8.0;
         }
@@ -730,7 +716,9 @@ mod tests {
         assert_eq!(v.hit(qx, qy), Some(Hit::Key(q)));
         assert!(v.items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "!")), "the hint on A");
         assert_eq!(v.hit(s.x + s.w / 2.0, s.y + s.h / 2.0), Some(Hit::Ground));
-        assert_eq!(v.hit(s.x + s.w - 20.0, s.y + s.h - 8.0), Some(Hit::Button(Button::Hide)));
+        // the put-away button in the toolbar; the handle's strip takes no touch of the keyboard's
+        assert!(v.hits.iter().any(|(r, h)| *h == Hit::Button(Button::Hide) && r.y < s.y + s.h - s.nav));
+        assert_ne!(v.hit(s.x + s.w - 20.0, s.y + s.h - 4.0), Some(Hit::Button(Button::Hide)));
         assert!(v.laid.iter().all(|k| k.y + k.h <= s.y + s.h - s.nav + 1e-9));
     }
 
@@ -739,8 +727,8 @@ mod tests {
         let s = wide_split(Tweak { bottom: 37.0, left: 30.0, right: 20.0, ..base() });
         let theme = Theme::default();
         let v = render(&s, &state(&[], Adjust::No, false, &theme, &us), opts());
-        // the background: the whole width, to the screen's bottom
-        assert_eq!((v.ground.x, v.ground.w, v.ground.y + v.ground.h), (0.0, 757.0, 538.0));
+        // the background: the whole width, down to the handle's strip (see-through)
+        assert_eq!((v.ground.x, v.ground.w, v.ground.y + v.ground.h), (0.0, 757.0, 538.0 - s.nav));
         assert!(matches!(v.items[0], Item::Box { rect, alpha, .. } if rect == v.ground && alpha == 1.0));
         // the keys inside it, indented and lifted
         let q = v.laid.iter().find(|k| k.key.code == 16).unwrap();

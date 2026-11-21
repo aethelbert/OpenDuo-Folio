@@ -16,7 +16,6 @@ pub mod cli;
 pub mod config;
 pub mod desk;
 pub mod dialog;
-pub mod dockmodel;
 pub mod dockprefs;
 pub mod drawer;
 pub mod drawermodel;
@@ -337,6 +336,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         dock: Default::default(),
         shade: Default::default(),
         handle_gfx: Default::default(),
+        handle_rooms: Vec::new(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),
@@ -620,6 +620,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.pacing_refresh();
             // Folio's colours (crate::look), before what is drawn with them.
             state.look_update();
+            // The handle's strips, kept clear of the windows (crate::handle).
+            state.handle_update();
             // Folio's keyboard (crate::fkstate): where it is, the apps' room.
             state.osk_update();
             // Folio's dock and app drawer (crate::dockstate).

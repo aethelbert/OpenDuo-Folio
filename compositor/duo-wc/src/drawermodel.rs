@@ -1,13 +1,9 @@
 //! Folio's app drawer: its window, its grid, its scrolling and its search (pure).
 //!
-//! The drawer is a window with a margin all round, never the whole display. **Stacked** it
-//! spans both panels in a *device space* where the second panel sits after the first plus the
-//! hinge's real width (whatever the compositor's own layout does with the gap), so spacing and
-//! proportions run on across the hinge as on one screen; the rows are spaced at least the
-//! hinge's width apart and placed so that at every resting scroll position the hinge falls
-//! between two rows: no icon rests under it (while scrolling, rows pass under it as a spanned
-//! app's content does). **Side by side** it sits on the panel it was opened from. The dock's
-//! band along the handle edge stays clear.
+//! The drawer is a sheet on the screen swiped on ([`sheet`]), coming in from that screen's
+//! bottom over the content, never the whole display; the favourites first (crate::dockstate),
+//! then every app. [`Space`] maps the panels into one device space (the hinge's real width
+//! between them) for the drawer's touches and pieces.
 
 use crate::apps::App;
 use crate::dockprefs::Grid;
@@ -116,107 +112,6 @@ pub struct Layout {
     pub icon: f64,
     /// Rows the window shows.
     pub rows: u32,
-}
-
-/// The drawer for a posture's `grid`: over both panels stacked, else on panel `on`; the
-/// dock's band along `dock_edge` kept clear.
-pub fn layout(space: &Space, on: &str, grid: Grid, icon: f64, labels: bool, dock_edge: Edge) -> Layout {
-    let over_both = space.stacked && space.panels.len() == 2;
-    let full = if over_both {
-        let (a, b) = (space.panels[0].1, space.panels[1].1);
-        Rect::new(a.x, a.y, a.w, b.y + b.h - a.y)
-    } else {
-        space
-            .panels
-            .iter()
-            .find(|(name, _, _)| name == on)
-            .or(space.panels.first())
-            .map(|(_, dev, _)| *dev)
-            .unwrap_or_default()
-    };
-    // the dock's band, then the margin
-    let band = crate::dockmodel::FROM_EDGE + crate::dockmodel::THICK;
-    let mut area = full;
-    area.y += TOP_BAR;
-    area.h -= TOP_BAR;
-    match dock_edge {
-        Edge::Right => area.w -= band,
-        Edge::Left => {
-            area.x += band;
-            area.w -= band;
-        }
-        Edge::Bottom => area.h -= band,
-        Edge::Top => {
-            area.y += band;
-            area.h -= band;
-        }
-    }
-    let avail = Rect::new(area.x + MARGIN, area.y + MARGIN, area.w - 2.0 * MARGIN, area.h - 2.0 * MARGIN);
-    let max_w = avail.w.min(full.w * MAX_SHARE);
-    let max_h = avail.h.min(full.h * MAX_SHARE);
-
-    // as many of the columns asked for as fit with at least 8 px between icons
-    let fit = ((max_w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32;
-    let columns = grid.columns.clamp(1, fit);
-    let mut cell_w = icon * 1.7;
-    if columns as f64 * cell_w + 2.0 * INNER > max_w {
-        cell_w = (max_w - 2.0 * INNER) / columns as f64;
-    }
-    let cell_h = icon + 10.0 + if labels { LABEL_H } else { 0.0 };
-    let spacing = if over_both { SPACING.max(space.gap + 8.0) } else { SPACING };
-    let pitch = cell_h + spacing;
-    let header = INNER + SEARCH_H + INNER;
-    let window_w = columns as f64 * cell_w + 2.0 * INNER;
-    let x = avail.x + (avail.w - window_w) / 2.0;
-    let mut rows = grid.rows.max(1);
-    let fits = |rows: u32| header + rows as f64 * pitch <= max_h;
-    while rows > 1 && !fits(rows) {
-        rows -= 1;
-    }
-    loop {
-        let window_h = header + rows as f64 * pitch;
-        let centred = avail.y + (avail.h - window_h) / 2.0;
-        let mut y = centred;
-        if over_both {
-            // whole rows either side of the hinge: the hinge in the middle of a row gap
-            let first = space.panels[0].1;
-            let mid = first.y + first.h + space.gap / 2.0;
-            let phase = |y: f64| (mid - (y + header + cell_h + spacing / 2.0)).rem_euclid(pitch);
-            y += phase(y);
-            if y - centred > pitch / 2.0 {
-                y -= pitch;
-            }
-            let hinge = (first.y + first.h, first.y + first.h + space.gap);
-            let ok = |y: f64| {
-                let search = (y + INNER, y + INNER + SEARCH_H);
-                y >= avail.y - 0.01
-                    && y + window_h <= avail.y + avail.h + 0.01
-                    && !(search.0 < hinge.1 && search.1 > hinge.0)
-            };
-            // the aligned position nearest the centre that fits
-            let found =
-                (0..8).flat_map(|n| [y + n as f64 * pitch, y - n as f64 * pitch]).find(|cand| ok(*cand));
-            match found {
-                Some(cand) => y = cand,
-                None if rows > 1 => {
-                    rows -= 1;
-                    continue;
-                }
-                None => {}
-            }
-        }
-        let window = Rect::new(x, y, window_w, window_h);
-        return Layout {
-            window,
-            search: Rect::new(x + INNER, y + INNER, window_w - 2.0 * INNER, SEARCH_H),
-            content: Rect::new(x + INNER, y + header, window_w - 2.0 * INNER, rows as f64 * pitch),
-            columns,
-            cell: (cell_w, cell_h),
-            pitch,
-            icon,
-            rows,
-        };
-    }
 }
 
 /// The sheet's margin along its sides (its edge side meets the screen's edge).
@@ -461,45 +356,6 @@ mod tests {
     }
 
     #[test]
-    fn stacked_rows_never_rest_under_the_hinge() {
-        let s = stacked();
-        for (grid, icon, labels) in [
-            (Grid { columns: 5, rows: 8 }, 48.0, true),
-            (Grid { columns: 4, rows: 3 }, 56.0, false),
-            (Grid { columns: 8, rows: 12 }, 40.0, true),
-        ] {
-            let l = layout(&s, "DSI-1", grid, icon, labels, Edge::Right);
-            let hinge = (538.0, 564.0);
-            let under = |r: &Rect| r.y < hinge.1 && r.y + r.h > hinge.0;
-            assert!(!under(&l.search), "{l:?}: the search field is not under the hinge");
-            let count = 60;
-            let max = max_scroll(&l, count);
-            let mut at = 0.0;
-            while at <= max {
-                let r = rest(&l, count, at);
-                for (_, cell) in cells(&l, count, r) {
-                    assert!(!under(&cell), "at rest {r}: {cell:?} under the hinge ({l:?})");
-                }
-                at += 1.0;
-            }
-            // the dock's band on the right stays clear
-            assert!(l.window.x + l.window.w <= 757.0 - crate::dockmodel::FROM_EDGE - crate::dockmodel::THICK);
-        }
-    }
-
-    #[test]
-    fn side_by_side_window_on_the_swiped_panel_with_margin() {
-        let s = side();
-        let l = layout(&s, "DSI-2", Grid { columns: 4, rows: 6 }, 48.0, true, Edge::Bottom);
-        let panel = s.panels[1].1;
-        assert!(l.window.x >= panel.x + MARGIN && l.window.x + l.window.w <= panel.x + panel.w - MARGIN);
-        assert!(l.window.y >= MARGIN);
-        assert!(l.window.y + l.window.h <= 757.0 - crate::dockmodel::FROM_EDGE - crate::dockmodel::THICK);
-        assert!((l.window.x + l.window.w / 2.0 - (panel.x + panel.w / 2.0)).abs() < 1.0, "centred");
-        assert_eq!(l.columns, 4);
-    }
-
-    #[test]
     fn a_sheet_from_the_bottom_meets_the_edge_across_the_screen() {
         // side by side: the screen's own bottom; it slides up from it, over the content
         let panel = Rect::new(0.0, 0.0, 538.0, 757.0);
@@ -529,29 +385,15 @@ mod tests {
     }
 
     #[test]
-    fn the_status_bar_stays_clear() {
-        // Folio's bar along the top (of the upper panel stacked, of both side by side)
-        for (s, on, edge) in [(stacked(), "DSI-1", Edge::Right), (side(), "DSI-2", Edge::Bottom)] {
-            for rows in [3, 8, 12] {
-                let l = layout(&s, on, Grid { columns: 5, rows }, 48.0, true, edge);
-                assert!(l.window.y >= TOP_BAR + MARGIN - 0.01, "{l:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn window_never_fills_the_display() {
-        for (s, on, edge) in [(stacked(), "DSI-1", Edge::Right), (side(), "DSI-1", Edge::Bottom)] {
-            let l = layout(&s, on, Grid { columns: 8, rows: 12 }, 56.0, true, edge);
-            let (w, h) = if s.stacked { (757.0, 538.0 * 2.0 + 26.0) } else { (538.0, 757.0) };
-            assert!(l.window.w <= w * MAX_SHARE + 0.5 && l.window.h <= h * MAX_SHARE + 0.5, "{l:?}");
-            assert!(l.rows >= 1);
-        }
-    }
-
-    #[test]
     fn scroll_clamps() {
-        let l = layout(&side(), "DSI-1", Grid { columns: 4, rows: 6 }, 48.0, true, Edge::Bottom);
+        let l = sheet(
+            Rect::new(0.0, 0.0, 538.0, 757.0),
+            Edge::Bottom,
+            Grid { columns: 4, rows: 6 },
+            48.0,
+            true,
+            0.0,
+        );
         let max = max_scroll(&l, 100);
         assert!(max > 0.0);
         assert_eq!(rest(&l, 100, -50.0), 0.0);

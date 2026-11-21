@@ -1,5 +1,5 @@
 """The power menu (the power key held: duo-wc's power_menu): Power off, Restart, Lock. The
-shade, the dock and the app drawer are duo-wc's own (compositor/duo-wc/src/shadestate.rs,
+shade and the app drawer are duo-wc's own (compositor/duo-wc/src/shadestate.rs,
 dockstate.rs).
 """
 

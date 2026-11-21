@@ -813,10 +813,15 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // it to the other panel, onto the hinge to span, up to go home); over the home
                 // screen it pulls the app menu.
                 let folio = state.folio_shell();
-                let carry_window =
-                    (edge == crate::gesture::Edge::Bottom && !drawer_closing && open_now.is_none() && folio)
-                        .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
-                        .flatten();
+                // held sideways (stacked, one screen turned) the swipe always brings the drawer
+                // (crate::handle::bottom_opens_drawer): no app is carried
+                let carry_window = (edge == crate::gesture::Edge::Bottom
+                    && !drawer_closing
+                    && open_now.is_none()
+                    && folio
+                    && !state.bottom_swipe_opens_drawer(&held.output))
+                .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
+                .flatten();
                 let drawer = open_other.filter(|_| drawer_closing && !rust_shade).or_else(|| {
                     crate::drawer::for_edge(edge)
                         .filter(|_| again.is_none() && carry_window.is_none() && !rust_shade)
@@ -825,7 +830,8 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 let drawer_partners = drawer
                     .map(|ns| drawer_partners(state, &held.output, ns, drawer_closing))
                     .unwrap_or_default();
-                // Folio's home screen: the swipe pulls the dock, then the drawer (crate::dockstate)
+                // Folio's home screen (or held sideways, anywhere): the swipe pulls the drawer
+                // (crate::dockstate)
                 let dock_pull = folio
                     && edge == crate::gesture::Edge::Bottom
                     && carry_window.is_none()
@@ -1206,6 +1212,10 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
             if let Some(ns) = touch.drawer {
                 // Held still: the overview, and the drawer slides away.
                 close_drawer(state, &touch.output, ns);
+            }
+            if touch.dock {
+                // pulling Folio's drawer and held still: the overview instead
+                state.dock_hide("held still: the overview");
             }
             swipe_finished(state, &touch, SwipeKind::Hold);
             // Folio side by side: on the screen it was summoned on (overview::folio_mode).

@@ -54,7 +54,7 @@
                                             hand; glance-closed: only on a closed, dark phone, as a
                                             notification or the charger lights it; the ruler:
                                             numbered bands from DSI-2's hinge edge, 30 s)
-    duoctl dock show|hide|drawer [output]   (Folio's dock and app drawer, by hand)
+    duoctl dock show|hide|drawer [output]   (Folio's app drawer, by hand: show and drawer open it)
     duoctl shade open|close|again [output]  (Folio's notification shade, by hand)
     duoctl activate_window <window-id>|<app-id>
     duoctl close_window <window-id>|<app-id>    (asks it to close, like the overview's X)

@@ -1,11 +1,12 @@
-//! Folio's dock and app drawer: their settings, `$XDG_CONFIG_HOME/duo-folio/dock.json`.
+//! Folio's app drawer: its settings, `$XDG_CONFIG_HOME/duo-folio/dock.json` (the name from the
+//! dock, which went on 2026-11-21).
 //!
-//! Duo Settings ("Dock & apps") writes the grids, the icon size, the labels, the icon shape
-//! and the hidden apps; the dock itself writes the pinned apps (pin, unpin, reorder). Each
-//! writer keeps the keys it does not know, writes the whole file and renames it into place;
-//! duo-wc reads it again when its time changes. A missing or bad field falls back to its
-//! default on its own (one bad value never resets the rest). Pure apart from the file reads
-//! and writes.
+//! Duo Settings ("App drawer") writes the grids, the icon size, the labels, the icon shape and
+//! the hidden apps; the drawer itself writes the favourites (`pinned`, the dock's pinned apps
+//! before) and the apps hidden from its menu. Each writer keeps the keys it does not know, writes
+//! the whole file and renames it into place; duo-wc reads it again when its time changes. A
+//! missing or bad field falls back to its default on its own (one bad value never resets the
+//! rest). Pure apart from the file reads and writes.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -104,7 +105,8 @@ pub struct Grid {
 /// The settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prefs {
-    /// The dock's pinned apps (desktop IDs), in order.
+    /// The drawer's favourites (desktop IDs), in order (the file's `pinned`: the dock's pinned
+    /// apps, before the dock went).
     pub pinned: Vec<String>,
     /// The drawer's grid stacked (over both panels).
     pub stacked: Grid,
@@ -118,8 +120,6 @@ pub struct Prefs {
     pub shape: Shape,
     /// Apps left out of the drawer (desktop IDs; search still finds them).
     pub hidden: Vec<String>,
-    /// The dock always shows (over the apps, on each screen), not only after a swipe.
-    pub always: bool,
 }
 
 /// The stacked grid's default (over both panels).
@@ -137,7 +137,6 @@ impl Default for Prefs {
             labels: true,
             shape: Shape::App,
             hidden: Vec::new(),
-            always: false,
         }
     }
 }
@@ -187,7 +186,6 @@ pub fn parse(text: &str) -> Prefs {
         labels: v.get("labels").and_then(Value::as_bool).unwrap_or(d.labels),
         shape: Shape::parse(word("shape")).unwrap_or(d.shape),
         hidden: ids("hidden"),
-        always: v.get("always").and_then(Value::as_bool).unwrap_or(d.always),
     }
 }
 
@@ -202,7 +200,6 @@ fn fields(p: &Prefs) -> Map<String, Value> {
         "labels": p.labels,
         "shape": p.shape.name(),
         "hidden": p.hidden,
-        "always": p.always,
     });
     match v {
         Value::Object(map) => map,
@@ -305,14 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn always_shown_is_off_until_chosen() {
-        assert!(!Prefs::default().always);
-        let p = Prefs { always: true, ..Prefs::default() };
-        assert!(parse(&to_json(&p)).always);
-        assert!(!parse(r#"{"always":"yes"}"#).always);
-    }
-
-    #[test]
     fn grids_per_posture_round_trip() {
         let p = Prefs {
             pinned: vec!["a.desktop".into(), "b.desktop".into()],
@@ -322,7 +311,6 @@ mod tests {
             labels: false,
             shape: Shape::Circle,
             hidden: vec!["c.desktop".into()],
-            always: false,
         };
         assert_eq!(parse(&to_json(&p)), p);
     }

@@ -137,7 +137,7 @@ class FolioHome:
             shell.app, monitor, LayerShell.Layer.BACKGROUND, "duo-folio-home", EVERY, -1
         )
         self.window.set_child(child)
-        # The handle, the dock, the app drawer and the notification shade are duo-wc's own
+        # The handle, the app drawer and the notification shade are duo-wc's own
         # (compositor/duo-wc/src/handle.rs, dockstate.rs, shadestate.rs).
 
     def present(self) -> None:

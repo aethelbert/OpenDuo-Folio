@@ -65,12 +65,13 @@ class Prefs(unittest.TestCase):
         self.assertEqual(p["shape"], "circle")
         self.assertEqual(p["stacked"], (5, 12))  # 0: the default; 40 kept to the most rows
 
-    def test_always_shown_is_off_until_switched_on(self):
-        self.assertFalse(dockprefs.load(self.path)["always"])
-        dockprefs.update(self.path, always=True)
-        self.assertTrue(dockprefs.load(self.path)["always"])
-        self.write({"always": "yes"})
-        self.assertFalse(dockprefs.load(self.path)["always"])
+    def test_the_dock_is_gone_its_pinned_apps_are_the_favourites(self):
+        # the dock's own switch is not shown any more; its pinned apps stay (the favourites)
+        self.write({"always": True, "pinned": ["a.desktop"]})
+        self.assertNotIn("always", dockprefs.load(self.path))
+        dockprefs.update(self.path, labels=False)
+        with open(self.path) as f:
+            self.assertEqual(json.load(f)["pinned"], ["a.desktop"])
 
     def test_choices_are_duo_wcs(self):
         self.assertEqual([v for v, _n in dockprefs.SIZES], ["small", "medium", "large"])

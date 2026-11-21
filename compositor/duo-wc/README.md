@@ -1163,59 +1163,65 @@ notifications, dock, lock screen client, the overview's card labels) is
   waits for one too. A panic is logged with its backtrace (`main.rs`; the
   unit sets `RUST_BACKTRACE=1`).
 
-## Folio's dock and app drawer (2026-11-21)
+## Folio's app drawer and the handle (2026-11-21)
 
-When Folio is the shell (its `duo-folio-` layers are there) duo-wc draws and drives Folio's dock
-and its app drawer itself (`dockstate.rs`, with the pure `apps.rs`, `appicons.rs`,
-`dockprefs.rs`, `dockmodel.rs`, `drawermodel.rs`, `dockview.rs`; drawing through `paint.rs`,
-shared with Folio's keyboard). The design: `docs/superpowers/specs/2026-11-21-folio-dock-drawer-design.md`.
+When Folio is the shell (its `duo-folio-` layers are there) duo-wc draws and drives Folio's app
+drawer itself (`dockstate.rs`, with the pure `apps.rs`, `appicons.rs`, `dockprefs.rs`,
+`drawermodel.rs`, `dockview.rs`; drawing through `paint.rs`, shared with Folio's keyboard). The
+first design (`docs/superpowers/specs/2026-11-21-folio-dock-drawer-design.md`) had a dock before
+the drawer; the owner removed it the same day: its pinned apps are the drawer's favourites, and
+the files kept their `dock` names.
 
 - **The apps** come from the desktop files in the XDG data dirs (the first ID wins; NoDisplay,
   Hidden, other desktops left out), read again when a folder's time changed. **Icons** from the
   Adwaita theme (what it inherits, hicolor, pixmaps), SVG through resvg (0.50, no text or images
   inside SVGs), PNG through the png crate, drawn on a thread of their own into
   `~/.cache/duo-wc/icons` and handed back to the event loop; a quiet placeholder until then.
-- **The dock** runs along the hardware-bottom edge (`handle::home_edge`): pinned apps, a divider,
-  the open apps (the windows, most recent first, matched to their apps) with a dot, the drawer
-  button last; over two panels split at the hinge. It comes when a carry over an app is let go
-  short of going home with nothing targeted (`windrag::swipe_carry_shows_dock`), or with the
-  finger on the home screen; a tap beside it, a launch, back, or a change of the panels' layout
-  puts it away.
-- **The drawer** is a window with a margin all round, below Folio's bar, never more than 90 % of
-  the display: stacked over both panels in a device space with the hinge's real width (whatever
-  `hinge_gap` is), the rows at least the hinge's width apart and at rest never under it; side by
-  side on the panel swiped on. It follows the finger in on the home screen and settles on the
-  drawers' rules (`drawer::settles_open`). Its search field brings Folio's keyboard (stacked on
-  the lower panel); the keys go into the search, not an app.
+- **Opening.** The swipe up from the bottom of the screen as the phone is held
+  (`handle::home_edge`: the panel's own bottom in every posture; stacked, only the lower panel's,
+  the upper one's faces the hinge) pulls the drawer in with the finger on the home screen. Over an
+  app: held sideways (stacked, or one screen turned: `handle::bottom_opens_drawer`) the swipe
+  always pulls the drawer (the owner: never back, always the drawer); upright it carries the app
+  (home, the other screen) and a short carry let go with nothing targeted opens the drawer
+  (`windrag::swipe_carry_shows_dock`). Held still, the swipe opens the overview in every posture.
+  A tap beside it, a launch, back, a window opening or a change of the panels' layout puts it
+  away.
+- **The drawer** is a sheet on the screen swiped on (`drawermodel::sheet`), from its bottom, below
+  Folio's bar, never the whole screen; its own grid stacked and side by side. **Favourites** come
+  first, their last row ended with gaps and a thin line under them, then every app (`slots`);
+  with a search, only what matches. Its search field brings Folio's keyboard; the keys go into the
+  search, not an app.
 - **Touches** while it is up are its own (after the keyboard's): a tap starts the app (or brings
-  its window forward), a hold opens the icon's menu (pin, unpin, hide), a pinned icon dragged
-  along the dock moves, the drawer scrolls and rests on whole rows.
+  its window forward), a hold opens the icon's menu (Add to favourites or Remove from favourites,
+  Hide), the grid scrolls and rests on whole rows.
+- **Closing with a swipe.** A finger on the open drawer going down (back towards the edge it came
+  in from) carries it away with the finger (a grid scrolled down scrolls back first); let go, it
+  settles on the drawers' rules (`carry_axes`, `carried`).
 - **Starting an app**: `/usr/local/lib/duo-wc/duo-wc-launch` (`dist/duo-wc-launch`) reads the
   session's environment and the image's app settings (`/etc/environment.d/*duo2*.conf`) and runs
   `gio launch`; duo-wc gives it an XDG activation token and its launch hint for the panel.
-- **Settings**: `~/.config/duo-folio/dock.json` (pinned apps, a grid per posture, icon size,
-  labels, shape, hidden apps), written by the dock and by Duo Settings > Dock & apps, read again
-  when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) for testing.
+- **Settings**: `~/.config/duo-folio/dock.json` (the favourites as `pinned`, a grid per posture,
+  icon size, labels, shape, hidden apps), written by the drawer and by Duo Settings > App drawer,
+  read again when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) opens
+  and closes the drawer for testing.
+- **The handle** (`handle.rs`): a thin pill (139 x 4 px) in a 14 px strip at that bottom, while an
+  app is open (stacked: on the lower panel for an app on either). The windows keep clear of the
+  strip, as KDE's panel keeps a maximized window clear of it (`handle_room`, taken off the bottom
+  like the keyboard's room; a fullscreen window still covers it and hides the handle): the pill is
+  drawn over what is behind the windows, a plain rounded box, no glass. Under a docked keyboard
+  the strip stays see-through too (no ground, no blur: the owner found the glass there slow), and
+  the keyboard's put-away button moved into its toolbar.
 
-- **Closing with a swipe.** A finger on the open drawer that goes back towards the edge the
-  drawer came in from, or down (stacked the drawer comes in from the side, the phone's hardware
-  bottom), carries it away: the drawer first, then the dock, the opening pull backwards (a grid
-  scrolled down scrolls back first). Let go, the drawer settles on the drawers' rules and the
-  dock stays unless the finger took it more than half away (`carry_axes`, `carried`).
-  Tried on the phone stacked: a swipe down on the drawer slid it out to its side and left the
-  dock (2026-11-21).
-
-Tried on the phone (2026-11-21, stacked, synthetic touches): the dock and the drawer drawn with
-the real icons, the hinge between two rows, a launch (on the panel touched, under half a second),
-the short swipe over an app bringing the dock, the long swipe on the home screen, search typed
-with the keyboard, back closing the drawer then the dock. Not tried: side by side, the long-press
-menu, moving icons, scrolling, the frame times while the dock follows the finger (duo-wc logs
-frame timings only during rotations).
-
+Tried on the phone (2026-11-21, stacked, synthetic touches): the swipe from the absolute bottom
+opening the drawer on the home screen and over Files on the lower panel, the favourites row and
+its line, a favourite added and removed through the hold menu (the file followed), a swipe down
+closing the drawer, swipe and hold opening the overview, Files ending above the handle's strip
+with the thin pill under it, the strip under the keyboard see-through. Not tried: side by side,
+one screen held sideways, the Settings page on the phone.
 
 ## Folio's look: corners and colours
 
-Everything duo-wc draws for Folio (the shade, the dock and the app drawer, the keyboard,
+Everything duo-wc draws for Folio (the shade, the app drawer, the keyboard,
 multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
 
 - **One corner radius**, `CORNER` = 8 logical px (the owner, 2026-11-21: the corners "should all
@@ -1227,7 +1233,7 @@ multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
   attention), Night's by default, from `~/.config/duo-folio/colours.json`, which Duo Settings >
   Appearance > Interface colours writes (presets Night, Ink, Forest, Plum, Ember, Paper, or each
   colour by hand). duo-wc looks at the file at most every 2 s and draws again in the new colours
-  (the keyboard, the dock and the drawer, the shade and its tinted icons); a role the file lacks
+  (the keyboard, the drawer, the shade and its tinted icons); a role the file lacks
   or gets wrong keeps Night's. Folio's own screens and the apps' look follow the same file
   (shell/duo-folio `tokens.apply_colours`); the Journal's paper, the keyboard's Paper theme and
   the pens keep their own colours.

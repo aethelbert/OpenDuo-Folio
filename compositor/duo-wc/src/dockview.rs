@@ -1,126 +1,37 @@
-//! What Folio's dock, its app drawer and an icon's menu draw, and where they take touches
-//! (pure: items for [`crate::paint`], hit areas, output-local logical px). Folio's Night
-//! tokens: the dock and the drawer in Slab, buttons and the search field in Raised, secondary
-//! things in Mist, text in Text.
+//! What Folio's app drawer and an icon's menu draw, and where they take touches (pure: items
+//! for [`crate::paint`], hit areas, output-local logical px), in the interface's colours
+//! ([`crate::look`]): the drawer in Surface, the search field and the menu in Raised, text in
+//! Text. (The file kept its name from the dock, which the owner removed on 2026-11-21: the
+//! drawer's favourites took its place.)
 
 use crate::apps::App;
-use crate::dockmodel::Slot;
 use crate::drawermodel::{self, Layout, Space};
 use crate::look::{palette as pal, CORNER};
 use crate::overview::Rect;
 use crate::paint::Item;
 
-/// The dock's glass: how much Slab over the blur behind it.
-pub const GLASS: f32 = 0.62;
-/// The drawer's glass (a little more: its labels sit on it).
+/// The drawer's glass: how much Surface over the blur behind it.
 pub const SHEET_GLASS: f32 = 0.74;
-/// The dock's icons (logical px).
-pub const DOCK_ICON: f64 = 40.0;
 /// A label's text size.
 pub const LABEL: f64 = 12.0;
 
 /// What a touch is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
-    /// An app's icon (desktop ID, or an app_id).
+    /// An app's icon (its desktop ID).
     App(String),
-    /// The drawer button.
-    Drawer,
     /// The drawer's search field.
     Search,
     /// The drawer's window, away from an icon (it scrolls).
     Window,
-    /// The dock's strip, away from an icon.
-    Strip,
-    /// The menu: pin to the dock.
+    /// The menu: add to the favourites.
     MenuPin(String),
-    /// The menu: unpin.
+    /// The menu: take out of the favourites.
     MenuUnpin(String),
     /// The menu: hide from the drawer.
     MenuHide(String),
-    /// Nothing of the dock's or the drawer's.
+    /// Nothing of the drawer's.
     Outside,
-}
-
-/// The dock on `output`: its items and its hit areas (front first). `placed`: the slots'
-/// places ([`crate::dockmodel::place`]); `strip`: its background pieces; `icon_key`: the
-/// painter's image for an app.
-pub fn dock(
-    placed: &[(usize, String, Rect)],
-    slots: &[Slot],
-    strip: &[(String, Rect)],
-    output: &str,
-    icon_key: &dyn Fn(&str) -> String,
-) -> (Vec<Item>, Vec<(Rect, Hit)>) {
-    let mut items = Vec::new();
-    let mut hits = Vec::new();
-    let mut vertical = false;
-    for (_, r) in strip.iter().filter(|(o, _)| o == output) {
-        vertical = r.h > r.w;
-        // glass: Slab over the blur of what is behind (crate::dockstate), as the keyboard's Glass
-        items.push(Item::Box { rect: *r, radius: CORNER, fill: pal().surface, alpha: GLASS, edge: None });
-    }
-    for (i, _, r) in placed.iter().filter(|(_, o, _)| o == output) {
-        let (cx, cy) = r.center();
-        let icon = Rect::new(cx - DOCK_ICON / 2.0, cy - DOCK_ICON / 2.0, DOCK_ICON, DOCK_ICON);
-        match slots.get(*i) {
-            Some(Slot::App { id, open, .. }) => {
-                items.push(Item::Image { rect: icon, key: icon_key(id) });
-                if *open {
-                    let dot = if vertical {
-                        Rect::new(icon.x + icon.w + 3.0, cy - 3.0, 6.0, 6.0)
-                    } else {
-                        Rect::new(cx - 3.0, icon.y + icon.h + 3.0, 6.0, 6.0)
-                    };
-                    items.push(Item::Box {
-                        rect: dot,
-                        radius: 3.0,
-                        fill: pal().muted,
-                        alpha: 1.0,
-                        edge: None,
-                    });
-                }
-                hits.push((*r, Hit::App(id.clone())));
-            }
-            Some(Slot::Divider) => {
-                let line = if vertical {
-                    Rect::new(r.x + 14.0, cy - 1.0, r.w - 28.0, 2.0)
-                } else {
-                    Rect::new(cx - 1.0, r.y + 14.0, 2.0, r.h - 28.0)
-                };
-                items.push(Item::Box { rect: line, radius: 1.0, fill: pal().muted, alpha: 0.5, edge: None });
-            }
-            Some(Slot::Drawer) => {
-                items.push(Item::Box {
-                    rect: icon,
-                    radius: CORNER,
-                    fill: pal().raised,
-                    alpha: 1.0,
-                    edge: None,
-                });
-                // a 3 x 3 grid of dots: the apps
-                for row in 0..3 {
-                    for col in 0..3 {
-                        let d =
-                            Rect::new(cx - 13.0 + col as f64 * 10.0, cy - 13.0 + row as f64 * 10.0, 6.0, 6.0);
-                        items.push(Item::Box {
-                            rect: d,
-                            radius: 1.5,
-                            fill: pal().muted,
-                            alpha: 1.0,
-                            edge: None,
-                        });
-                    }
-                }
-                hits.push((*r, Hit::Drawer));
-            }
-            None => {}
-        }
-    }
-    for (_, r) in strip.iter().filter(|(o, _)| o == output) {
-        hits.push((*r, Hit::Strip));
-    }
-    (items, hits)
 }
 
 /// Whether a rectangle shows on a panel of size `w` x `h` (its own coordinates).
@@ -133,7 +44,7 @@ fn on_panel(r: &Rect, w: f64, h: f64) -> bool {
 pub struct DrawerView {
     /// The window, its shadow, the search field (unclipped).
     pub frame: Vec<Item>,
-    /// The icons and labels (clipped to `clip`).
+    /// The icons and labels, the favourites' line (clipped to `clip`).
     pub grid: Vec<Item>,
     /// Where the grid shows (output-local).
     pub clip: Rect,
@@ -141,12 +52,15 @@ pub struct DrawerView {
     pub hits: Vec<(Rect, Hit)>,
 }
 
-/// What the drawer shows: the apps (in order), scrolled by `scroll`, the search text, the
-/// labels on or off.
+/// What the drawer shows: its slots in order (an app, or a gap that ends the favourites' last
+/// row), how many of them are the favourites' (whole rows: a line under them), scrolled by
+/// `scroll`, the search text, the labels on or off.
 #[derive(Debug, Clone, Copy)]
 pub struct Shown<'a> {
-    /// The apps found.
-    pub apps: &'a [&'a App],
+    /// The slots.
+    pub apps: &'a [Option<&'a App>],
+    /// The favourites' slots at the start (with their row's gaps).
+    pub favourites: usize,
     /// How far the grid is scrolled.
     pub scroll: f64,
     /// The search text.
@@ -163,7 +77,7 @@ pub fn drawer(
     output: &str,
     icon_key: &dyn Fn(&str) -> String,
 ) -> DrawerView {
-    let Shown { apps, scroll, query, labels } = shown;
+    let Shown { apps, favourites, scroll, query, labels } = shown;
     let Some((_, dev, _)) = space.panels.iter().find(|(name, _, _)| name == output) else {
         return DrawerView::default();
     };
@@ -205,12 +119,30 @@ pub fn drawer(
         drawermodel::to_local(space, l.content).into_iter().find(|(o, _, _)| o == output)
     {
         v.clip = clip;
-        for (i, cell) in drawermodel::cells(l, apps.len(), scroll) {
+        let cells = drawermodel::cells(l, apps.len(), scroll);
+        // the favourites' line: between their last row and the first of every app
+        if favourites > 0 && favourites < apps.len() {
+            if let Some((_, first)) = cells.iter().find(|(i, _)| *i == favourites) {
+                let first = loc(*first);
+                let line =
+                    Rect::new(clip.x + 8.0, first.y - drawermodel::SPACING / 2.0 - 0.5, clip.w - 16.0, 1.0);
+                v.grid.push(Item::Box {
+                    rect: line,
+                    radius: 0.0,
+                    fill: pal().muted,
+                    alpha: 0.35,
+                    edge: None,
+                });
+            }
+        }
+        for (i, cell) in cells {
             let cell = loc(cell);
             if !shows(&cell) {
                 continue;
             }
-            let app = apps[i];
+            let Some(app) = apps[i] else {
+                continue;
+            };
             let icon = Rect::new(cell.x + (cell.w - l.icon) / 2.0, cell.y + 8.0, l.icon, l.icon);
             v.grid.push(Item::Image { rect: icon, key: icon_key(&app.id) });
             if labels {
@@ -239,36 +171,23 @@ pub fn drawer(
     v
 }
 
-/// An icon's menu by `at` (the icon, output-local) on a panel of `panel` size: Pin to dock or
-/// Unpin, and in the drawer Hide.
-pub fn menu(
-    at: Rect,
-    panel: (f64, f64),
-    app: &str,
-    pinned: bool,
-    in_drawer: bool,
-) -> (Vec<Item>, Vec<(Rect, Hit)>) {
-    let mut rows = vec![if pinned {
-        ("Unpin", Hit::MenuUnpin(app.to_owned()))
-    } else {
-        ("Pin to dock", Hit::MenuPin(app.to_owned()))
-    }];
-    if in_drawer {
-        rows.push(("Hide", Hit::MenuHide(app.to_owned())));
-    }
-    let (card_w, row_h) = (168.0, 48.0);
+/// An icon's menu by `at` (the icon, output-local) on a panel of `panel` size: add to or take
+/// out of the favourites (`favourite`: it is one), and hide.
+pub fn menu(at: Rect, panel: (f64, f64), app: &str, favourite: bool) -> (Vec<Item>, Vec<(Rect, Hit)>) {
+    let rows = vec![
+        if favourite {
+            ("Remove from favourites", Hit::MenuUnpin(app.to_owned()))
+        } else {
+            ("Add to favourites", Hit::MenuPin(app.to_owned()))
+        },
+        ("Hide", Hit::MenuHide(app.to_owned())),
+    ];
+    let (card_w, row_h) = (216.0, 48.0);
     let card_h = rows.len() as f64 * row_h + 8.0;
-    let (mut x, mut y);
-    if at.x + at.w > panel.0 - 100.0 {
-        // an icon at the right edge (the stacked dock): beside it
-        x = at.x - card_w - 8.0;
-        y = at.y + at.h / 2.0 - card_h / 2.0;
-    } else {
-        x = at.x + at.w / 2.0 - card_w / 2.0;
-        y = at.y - card_h - 8.0;
-        if y < 8.0 {
-            y = at.y + at.h + 8.0;
-        }
+    let mut x = at.x + at.w / 2.0 - card_w / 2.0;
+    let mut y = at.y - card_h - 8.0;
+    if y < 8.0 {
+        y = at.y + at.h + 8.0;
     }
     x = x.clamp(8.0, (panel.0 - card_w - 8.0).max(8.0));
     y = y.clamp(8.0, (panel.1 - card_h - 8.0).max(8.0));
@@ -311,7 +230,6 @@ pub fn cut(name: &str, width: f64, size: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dockmodel::{self, Panel};
     use crate::dockprefs::Grid;
     use crate::gesture::Edge;
 
@@ -331,16 +249,6 @@ mod tests {
         }
     }
 
-    type Placed = (Vec<(usize, String, Rect)>, Vec<(String, Rect)>);
-
-    fn side_dock(slots: &[Slot]) -> Placed {
-        let panels = [
-            Panel { name: "DSI-1".into(), rect: Rect::new(0.0, 0.0, 538.0, 757.0), edge: Edge::Bottom },
-            Panel { name: "DSI-2".into(), rect: Rect::new(538.0, 0.0, 538.0, 757.0), edge: Edge::Bottom },
-        ];
-        (dockmodel::place(&panels, 26.0, slots), dockmodel::strip(&panels, 26.0, slots))
-    }
-
     fn texts(items: &[Item]) -> Vec<String> {
         items
             .iter()
@@ -351,6 +259,17 @@ mod tests {
             .collect()
     }
 
+    fn one_panel(labels: bool) -> (Space, Layout) {
+        let panel = Rect::new(0.0, 0.0, 538.0, 757.0);
+        let s = drawermodel::space(&[("DSI-1".into(), panel)], 26.0);
+        let l = drawermodel::sheet(panel, Edge::Bottom, Grid { columns: 4, rows: 6 }, 48.0, labels, 0.0);
+        (s, l)
+    }
+
+    fn shown<'a>(apps: &'a [Option<&'a App>], favourites: usize, query: &'a str, labels: bool) -> Shown<'a> {
+        Shown { apps, favourites, scroll: 0.0, query, labels }
+    }
+
     #[test]
     fn long_names_are_cut() {
         let long = "A Very Long Application Name That Goes On And On";
@@ -359,10 +278,9 @@ mod tests {
         assert!(cut_name.chars().count() < long.chars().count());
         assert_eq!(cut("Files", 80.0, LABEL), "Files");
         // and in the drawer's labels
-        let s = drawermodel::space(&[("DSI-1".into(), Rect::new(0.0, 0.0, 538.0, 757.0))], 26.0);
-        let l = drawermodel::layout(&s, "DSI-1", Grid { columns: 4, rows: 6 }, 48.0, true, Edge::Bottom);
+        let (s, l) = one_panel(true);
         let a = app("a.desktop", long);
-        let v = drawer(&s, &l, Shown { apps: &[&a], scroll: 0.0, query: "", labels: true }, "DSI-1", &key);
+        let v = drawer(&s, &l, shown(&[Some(&a)], 0, "", true), "DSI-1", &key);
         let label = texts(&v.grid).pop().unwrap();
         assert!(label.ends_with('…'));
         assert!(label.chars().count() as f64 * LABEL * 0.55 <= l.cell.0 + LABEL);
@@ -370,30 +288,59 @@ mod tests {
 
     #[test]
     fn labels_off_draws_no_text() {
-        let s = drawermodel::space(&[("DSI-1".into(), Rect::new(0.0, 0.0, 538.0, 757.0))], 26.0);
-        let l = drawermodel::layout(&s, "DSI-1", Grid { columns: 4, rows: 6 }, 48.0, false, Edge::Bottom);
+        let (s, l) = one_panel(false);
         let (a, b) = (app("a.desktop", "Alpha"), app("b.desktop", "Beta"));
-        let v =
-            drawer(&s, &l, Shown { apps: &[&a, &b], scroll: 0.0, query: "", labels: false }, "DSI-1", &key);
+        let v = drawer(&s, &l, shown(&[Some(&a), Some(&b)], 0, "", false), "DSI-1", &key);
         assert!(texts(&v.grid).is_empty());
         assert_eq!(v.grid.iter().filter(|i| matches!(i, Item::Image { .. })).count(), 2);
         // the search field says what it is for, or what is typed
         assert_eq!(texts(&v.frame), vec!["Search apps".to_owned()]);
-        let typed =
-            drawer(&s, &l, Shown { apps: &[&a], scroll: 0.0, query: "al", labels: false }, "DSI-1", &key);
+        let typed = drawer(&s, &l, shown(&[Some(&a)], 0, "al", false), "DSI-1", &key);
         assert_eq!(texts(&typed.frame), vec!["al".to_owned()]);
     }
 
     #[test]
-    fn menu_offers_unpin_for_pinned() {
+    fn favourites_come_first_with_a_line_under_them() {
+        let (s, l) = one_panel(true);
+        let (a, b, c) = (app("a.desktop", "Alpha"), app("b.desktop", "Beta"), app("c.desktop", "Gamma"));
+        // one favourite, its row ended by gaps (four across), then every app
+        let slots = [Some(&a), None, None, None, Some(&b), Some(&c)];
+        let v = drawer(&s, &l, shown(&slots, 4, "", true), "DSI-1", &key);
+        assert_eq!(v.grid.iter().filter(|i| matches!(i, Item::Image { .. })).count(), 3);
+        let cells = drawermodel::cells(&l, slots.len(), 0.0);
+        let row2 = cells[4].1;
+        let line = v
+            .grid
+            .iter()
+            .find_map(|i| match i {
+                Item::Box { rect, .. } if rect.h <= 1.0 => Some(*rect),
+                _ => None,
+            })
+            .expect("a line under the favourites");
+        assert!(line.y < row2.y && line.y > cells[0].1.y + cells[0].1.h, "{line:?}");
+        // the gaps take no touch; the favourite is first
+        let apps: Vec<Hit> =
+            v.hits.iter().filter(|(_, h)| matches!(h, Hit::App(_))).map(|(_, h)| h.clone()).collect();
+        assert_eq!(
+            apps,
+            vec![Hit::App("a.desktop".into()), Hit::App("b.desktop".into()), Hit::App("c.desktop".into())]
+        );
+        // no favourites: no line
+        let plain = drawer(&s, &l, shown(&[Some(&b), Some(&c)], 0, "", true), "DSI-1", &key);
+        assert!(!plain.grid.iter().any(|i| matches!(i, Item::Box { .. })));
+    }
+
+    #[test]
+    fn menu_adds_or_removes_a_favourite() {
         let at = Rect::new(400.0, 600.0, 52.0, 60.0);
-        let (_, hits) = menu(at, (538.0, 757.0), "a.desktop", true, false);
+        let (items, hits) = menu(at, (538.0, 757.0), "a.desktop", true);
         let kinds: Vec<Hit> = hits.iter().map(|(_, h)| h.clone()).collect();
-        assert_eq!(kinds, vec![Hit::MenuUnpin("a.desktop".into())]);
-        let (items, hits) = menu(at, (538.0, 757.0), "a.desktop", false, true);
+        assert_eq!(kinds, vec![Hit::MenuUnpin("a.desktop".into()), Hit::MenuHide("a.desktop".into())]);
+        assert_eq!(texts(&items), vec!["Remove from favourites".to_owned(), "Hide".to_owned()]);
+        let (items, hits) = menu(at, (538.0, 757.0), "a.desktop", false);
         let kinds: Vec<Hit> = hits.iter().map(|(_, h)| h.clone()).collect();
         assert_eq!(kinds, vec![Hit::MenuPin("a.desktop".into()), Hit::MenuHide("a.desktop".into())]);
-        assert_eq!(texts(&items), vec!["Pin to dock".to_owned(), "Hide".to_owned()]);
+        assert_eq!(texts(&items), vec!["Add to favourites".to_owned(), "Hide".to_owned()]);
         // on the panel, whatever the icon's place
         for (r, _) in &hits {
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 538.0 && r.y + r.h <= 757.0, "{r:?}");
@@ -402,38 +349,13 @@ mod tests {
 
     #[test]
     fn hits_are_where_the_icons_are() {
-        let slots = vec![Slot::App { id: "a.desktop".into(), open: false, pinned: true }, Slot::Drawer];
-        let (placed, strip) = side_dock(&slots);
-        let (_, hits) = dock(&placed, &slots, &strip, "DSI-1", &key);
-        let (_, _, r) = placed.iter().find(|(i, o, _)| *i == 0 && o == "DSI-1").unwrap();
-        let (cx, cy) = r.center();
-        assert_eq!(hit(&hits, cx, cy), Hit::App("a.desktop".into()));
-        assert_eq!(hit(&hits, 10.0, 10.0), Hit::Outside);
-        let (_, hits2) = dock(&placed, &slots, &strip, "DSI-2", &key);
-        let (_, _, r2) = placed.iter().find(|(i, _, _)| *i == 1).unwrap();
-        let (cx, cy) = r2.center();
-        assert_eq!(hit(&hits2, cx, cy), Hit::Drawer);
-        // the drawer: an icon's cell, the search field, the window around them
-        let s = drawermodel::space(&[("DSI-1".into(), Rect::new(0.0, 0.0, 538.0, 757.0))], 26.0);
-        let l = drawermodel::layout(&s, "DSI-1", Grid { columns: 4, rows: 6 }, 48.0, true, Edge::Bottom);
+        let (s, l) = one_panel(true);
         let a = app("a.desktop", "Alpha");
-        let v = drawer(&s, &l, Shown { apps: &[&a], scroll: 0.0, query: "", labels: true }, "DSI-1", &key);
+        let v = drawer(&s, &l, shown(&[Some(&a)], 0, "", true), "DSI-1", &key);
         let (_, cell) = drawermodel::cells(&l, 1, 0.0)[0];
         assert_eq!(hit(&v.hits, cell.x + cell.w / 2.0, cell.y + 20.0), Hit::App("a.desktop".into()));
         assert_eq!(hit(&v.hits, l.search.x + 5.0, l.search.y + 5.0), Hit::Search);
         assert_eq!(hit(&v.hits, l.window.x + 2.0, l.window.y + l.window.h - 2.0), Hit::Window);
         assert_eq!(hit(&v.hits, 1.0, 1.0), Hit::Outside);
-    }
-
-    #[test]
-    fn open_apps_get_a_dot() {
-        let shut = vec![Slot::App { id: "a.desktop".into(), open: false, pinned: true }, Slot::Drawer];
-        let open = vec![Slot::App { id: "a.desktop".into(), open: true, pinned: true }, Slot::Drawer];
-        let mist_boxes = |slots: &Vec<Slot>| {
-            let (placed, strip) = side_dock(slots);
-            let (items, _) = dock(&placed, slots, &strip, "DSI-1", &key);
-            items.iter().filter(|i| matches!(i, Item::Box { fill, .. } if *fill == pal().muted)).count()
-        };
-        assert_eq!(mist_boxes(&open), mist_boxes(&shut) + 1);
     }
 }

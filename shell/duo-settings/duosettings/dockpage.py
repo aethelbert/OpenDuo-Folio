@@ -1,7 +1,7 @@
-"""Settings > Dock & apps: Folio's app drawer (duo-wc's own: its grid in each posture, the
+"""Settings > App drawer: Folio's app drawer (duo-wc's own: its grid in each posture, the
 icons' size, names and shape) and which apps it shows (hidden ones are still found by search).
-The pinned apps are set on the dock itself (hold an icon). Everything goes into the file duo-wc
-reads when the dock next comes up (dockprefs)."""
+The favourites are set in the drawer itself (hold an icon). Everything goes into the file duo-wc
+reads when the drawer next comes up (dockprefs)."""
 
 from gi.repository import Adw, Gio
 
@@ -40,16 +40,16 @@ def installed_apps():
 
 class DockPage(Page):
     icon = "view-app-grid-symbolic"
-    title = _("Dock & apps")
+    title = _("App drawer")
 
     def build(self):
-        g = self.group(_("Dock"), _("A swipe in from the bottom edge brings it on that screen."))
-        self.always = switch_row(
-            _("Always show the dock"),
-            _("Over the apps, on each screen"),
-            on_toggle=lambda on: dockprefs.update(always=on),
+        g = self.group(
+            _("App drawer"),
+            _(
+                "A swipe up from the bottom of the screen opens it. Hold an app's icon in it to "
+                "add it to the favourites at the top, or to hide it."
+            ),
         )
-        g.add(self.always)
         self.grid_rows = {}
         for name, title, subtitle in (
             (
@@ -123,7 +123,6 @@ class DockPage(Page):
 
     def refresh(self):
         p = dockprefs.load()
-        set_quietly(self.always, p["always"])
         for name, (columns, rows) in self.grid_rows.items():
             _spin_quietly(columns, p[name][0])
             _spin_quietly(rows, p[name][1])
