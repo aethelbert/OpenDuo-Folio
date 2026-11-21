@@ -190,6 +190,21 @@ pub fn find(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Optio
     candidates(name, size_px, themes, pixmaps).into_iter().find(|p| p.is_file())
 }
 
+/// Where icon `name` is, and whether it is its symbolic one: Adwaita keeps only the symbolic
+/// versions of many names (`mail-unread`: `mail-unread-symbolic`), which a notification asks for.
+pub fn locate(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Option<(PathBuf, bool)> {
+    if let Some(path) = find(name, size_px, themes, pixmaps) {
+        return Some((path, false));
+    }
+    if name.starts_with('/') || name.ends_with("-symbolic") {
+        return None;
+    }
+    find(&format!("{name}-symbolic"), size_px, themes, pixmaps).map(|p| (p, true))
+}
+
+/// A symbolic icon used for a full-colour one: drawn light (on the dock's and the shade's glass).
+const SYMBOLIC_LIGHT: [u8; 3] = [0xEE, 0xF1, 0xF7];
+
 /// The icon in `path` at `size_px` square in `shape`: premultiplied BGRA, or None when the
 /// file cannot be read or drawn.
 pub fn rasterise(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
@@ -437,17 +452,18 @@ fn cache_dir() -> Option<PathBuf> {
 
 /// One job, on the icon thread: from the disk cache, else drawn (and kept there).
 fn draw(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
-    let mut pixels = draw_plain(job, themes, pixmaps, cache);
-    if let Some(rgb) = job.key.tint {
+    let found = job.icon.as_deref().and_then(|name| locate(name, job.key.size_px, themes, pixmaps));
+    let symbolic = found.as_ref().is_some_and(|(_, s)| *s);
+    let mut pixels = draw_plain(job, found.map(|(p, _)| p), cache);
+    if let Some(rgb) = job.key.tint.or(symbolic.then_some(SYMBOLIC_LIGHT)) {
         tint(&mut pixels, rgb);
     }
     pixels
 }
 
-fn draw_plain(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
+fn draw_plain(job: &Job, path: Option<PathBuf>, cache: Option<&Path>) -> Vec<u8> {
     let (size, shape) = (job.key.size_px, job.key.shape);
     let want = size as usize * size as usize * 4;
-    let path = job.icon.as_deref().and_then(|name| find(name, size, themes, pixmaps));
     let Some(path) = path else {
         return generic(size, shape);
     };
@@ -518,6 +534,26 @@ mod tests {
         put(&pix.join("d.png"), "png");
         assert_eq!(find("d", 48, &themes, &pix), Some(pix.join("d.png")));
         assert_eq!(find("e", 48, &themes, &pix), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_missing_icon_falls_back_to_its_symbolic_one() {
+        let base = temp("symbolic");
+        tree(&base);
+        put(&base.join("icons/Test/scalable/apps/mail-unread-symbolic.svg"), RED);
+        let themes = theme_chain("Test", std::slice::from_ref(&base));
+        let pix = base.join("pixmaps");
+        assert_eq!(
+            locate("mail-unread", 48, &themes, &pix),
+            Some((base.join("icons/Test/scalable/apps/mail-unread-symbolic.svg"), true))
+        );
+        assert_eq!(
+            locate("a", 96, &themes, &pix),
+            Some((base.join("icons/Test/scalable/apps/a.svg"), false))
+        );
+        assert_eq!(locate("e", 48, &themes, &pix), None);
+        assert_eq!(locate("/nowhere/e.svg", 48, &themes, &pix), None, "a path has no symbolic one");
         let _ = std::fs::remove_dir_all(&base);
     }
 

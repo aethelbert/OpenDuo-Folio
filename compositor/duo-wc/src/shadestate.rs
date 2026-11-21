@@ -154,6 +154,14 @@ pub fn coverage(raw: f64, index: usize, of: usize, stacked: bool) -> f64 {
     }
 }
 
+/// Whether the shade stays down after a finger pushed it up to `raw` at `speed` (per second, of
+/// the chain) on panel `index` of `of`: judged on that panel's share, as a drawer.
+pub fn stays_open_after_push(raw: f64, speed: f64, index: usize, of: usize, stacked: bool) -> bool {
+    let (shown, speed) =
+        if stacked { (coverage(raw, index, of, true), speed * of as f64) } else { (raw, speed) };
+    crate::drawer::settles_open(shown, speed)
+}
+
 /// `r` cut to `clip` (nothing left: None).
 pub fn cut(r: Rect, clip: Rect) -> Option<Rect> {
     let top = r.y.max(clip.y);
@@ -413,13 +421,24 @@ impl DuoWc {
 
     /// The pulling finger lifted: it settles open or closed.
     pub fn shade_release(&mut self, output: &str) {
+        self.shade_settle(output, false);
+    }
+
+    /// The finger let go of the shade: pulled down (`pushed` false: judged on the whole chain)
+    /// or pushed up (judged on the panel under the finger).
+    fn shade_settle(&mut self, output: &str, pushed: bool) {
         let now = Instant::now();
         let Some(raw) = self.shade.pulled.take() else {
             return;
         };
         let speed = crate::dockstate::velocity(&self.shade.samples);
         let of = if self.shade.stacked { self.shade.chain.len().max(1) as f64 } else { 1.0 };
-        let open = crate::drawer::settles_open(raw * of, speed * of);
+        let open = if pushed {
+            let index = self.shade.chain.iter().position(|n| n == output).unwrap_or(0);
+            stays_open_after_push(raw, speed, index, self.shade.chain.len().max(1), self.shade.stacked)
+        } else {
+            crate::drawer::settles_open(raw * of, speed * of)
+        };
         // stacked, let go at the hinge: the lower panel may pick the pull up
         self.shade.handoff = (self.shade.stacked
             && self.shade.chain.first().is_some_and(|n| n == output)
@@ -659,6 +678,7 @@ impl DuoWc {
             } else if up > 0.0 {
                 // pushed up (the list at its top, or anywhere else): the shade goes up with it
                 closing = Some(self.shade.value(Instant::now()));
+                self.shade.samples.clear();
             }
         }
         if let Some(from) = scrolling {
@@ -703,11 +723,7 @@ impl DuoWc {
             return true;
         }
         if t.closing.is_some() {
-            self.shade.samples.clear();
-            if let Some(raw) = self.shade.pulled {
-                self.shade.samples.push((Instant::now(), raw));
-            }
-            self.shade_release(&t.output.clone());
+            self.shade_settle(&t.output.clone(), true);
             return true;
         }
         if t.moved {
@@ -883,6 +899,17 @@ mod tests {
         assert!(!picks_up(Some(&h), "DSI-1", 400.0, now), "only at its top");
         assert!(!picks_up(Some(&h), "DSI-1", 30.0, now + Duration::from_millis(900)), "only at once");
         assert!(!picks_up(None, "DSI-1", 30.0, now));
+    }
+
+    #[test]
+    fn a_push_up_is_judged_on_the_panel_under_the_finger() {
+        // stacked, pushed up on the lower panel: its share decides
+        assert!(!stays_open_after_push(0.62, 0.0, 1, 2, true), "the lower panel mostly cleared");
+        assert!(stays_open_after_push(0.9, 0.0, 1, 2, true), "barely pushed");
+        assert!(!stays_open_after_push(0.9, -1.5, 1, 2, true), "flung up");
+        // side by side, on its own
+        assert!(!stays_open_after_push(0.3, 0.0, 0, 2, false));
+        assert!(stays_open_after_push(0.7, 0.0, 0, 2, false));
     }
 
     #[test]

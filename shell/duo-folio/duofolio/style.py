@@ -76,55 +76,7 @@ BAR = """
 .folio-more { color: %(MIST)s; font-size: %(p11)dpx; }
 """
 
-DRAWERS = """
-.folio-drawer { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
-.folio-handle { background: alpha(%(MIST)s, 0.55); border-radius: 3px; }
-.folio-drawer-title { font-size: %(p34)dpx; font-weight: 300; }
-.folio-drawer-heading { font-size: %(p12)dpx; font-weight: 700; letter-spacing: 1.5px; color: %(DIM)s; }
-.folio-app { min-height: 96px; border-radius: 16px; padding: 8px 4px; background: transparent; }
-.folio-app:active { background: %(SLAB)s; }
-.folio-app-label { font-size: %(p13)dpx; color: %(TEXT)s; }
-.folio-shade-time { font-size: %(p48)dpx; font-weight: 300; }
-.folio-shade-date { font-size: %(p13)dpx; font-weight: 600; color: %(MIST)s; }
-.folio-drawer-heading { font-size: %(p11)dpx; }
-.folio-quick { min-height: 58px; min-width: 58px; padding: 0; border-radius: 18px; background: %(SLAB)s;
-  color: %(TEXT)s; border: none; box-shadow: none; }
-.folio-quick image { -gtk-icon-size: 20px; }
-.folio-quick.on { background: %(TIDE_LIGHT)s; color: %(NIGHT)s; }
-.folio-quick.accent { background: %(AMBER)s; color: %(NIGHT)s; }
-.folio-quick:disabled { opacity: 0.4; }
-.folio-pill-outline { border-radius: 999px; border: 1px solid alpha(%(MIST)s, 0.35); background: transparent;
-  color: %(TEXT)s; padding: 4px 14px; box-shadow: none; font-weight: 600; font-size: %(p13)dpx; }
-.folio-pill-outline:checked { background: %(TIDE)s; border-color: %(TIDE)s; }
-.folio-card { background: %(SLAB)s; border-radius: 18px; padding: 12px 14px; }
-.folio-plain { background: transparent; border: none; box-shadow: none; padding: 0; color: %(TEXT)s; }
-.folio-note-app { font-size: %(p12)dpx; font-weight: 700; color: %(AMBER_TEXT)s; }
-.folio-note-summary { font-size: %(p15)dpx; font-weight: 500; color: %(TEXT)s; }
-.folio-dim-small { font-size: %(p11)dpx; color: %(MIST)s; }
-.folio-dismiss { min-width: 28px; min-height: 28px; padding: 0; background: transparent; border: none;
-  box-shadow: none; color: %(MIST)s; }
-.folio-action { border-radius: 12px; background: %(RAISED)s; color: %(TEXT)s; border: none; box-shadow: none;
-  padding: 6px 14px; font-weight: 600; font-size: %(p13)dpx; }
-.folio-art { background: %(AMBER)s; border-radius: 12px; }
-.folio-media-bar progress { background: %(TIDE_LIGHT)s; border-radius: 2px; min-height: 4px; }
-.folio-media-bar trough { background: %(RAISED)s; border-radius: 2px; min-height: 4px; border: none; }
-.folio-round, .folio-round-small { border-radius: 14px; background: %(RAISED)s; color: %(TEXT)s; border: none;
-  box-shadow: none; min-width: 44px; min-height: 44px; padding: 0; }
-.folio-brightness { background: %(RAISED)s; border-radius: 16px; padding: 8px 12px; min-height: 40px;
-  color: %(TEXT)s; font-weight: 600; }
-.folio-brightness scale trough { background: %(SLAB)s; background-image: none; border: none;
-  min-height: 6px; border-radius: 3px; }
-.folio-brightness scale highlight { background: %(TIDE_LIGHT)s; border-radius: 3px; }
-.folio-setting { min-height: 64px; border-radius: 16px; background: %(SLAB)s; color: %(TEXT)s; border: none;
-  box-shadow: none; padding: 8px 12px; }
-.folio-setting.on { background: %(TIDE_LIGHT)s; color: %(NIGHT)s; }
-.folio-setting.accent { background: %(AMBER)s; color: %(NIGHT)s; }
-.folio-setting:disabled { opacity: 0.45; }
-.folio-setting-title { font-size: %(p14)dpx; font-weight: 600; }
-.folio-setting-sub { font-size: %(p11)dpx; opacity: 0.8; }
-.folio-dim { color: %(MIST)s; }
-.folio-text-button { color: %(TIDE_LIGHT)s; background: transparent; border: none; box-shadow: none;
-  font-weight: 700; }
+POWER = """
 .folio-power-window { background: transparent; }
 .folio-power { background: alpha(%(NIGHT)s, 0.88); color: %(TEXT)s; font-family: %(font)s; }
 .folio-power-item { background: %(SLAB)s; border-radius: 22px; padding: 10px 26px 10px 10px; border: none;
@@ -134,8 +86,6 @@ DRAWERS = """
 .folio-power-item.danger .folio-power-round { background: %(AMBER)s; color: %(NIGHT)s; }
 .folio-power-label { font-size: %(p16)dpx; font-weight: 600; }
 .folio-notebook-gap { background: #000000; }
-.folio-search { background: %(SLAB)s; color: %(TEXT)s; border-radius: 14px; min-height: 44px;
-  border: none; box-shadow: none; padding: 0 12px; }
 """
 
 
@@ -180,4 +130,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY + BAR + DRAWERS + CLASSIC) % values
+    return (JOURNAL + TODAY + BAR + POWER + CLASSIC) % values
