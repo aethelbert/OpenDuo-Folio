@@ -66,7 +66,7 @@ screenshots):
 | **A desktop simulator** | none | `scripts/sim/duo-sim --shell folio` runs the compositor and Folio in a window on a PC |
 
 Everything Folio draws is moving into the compositor (Rust, on the GPU):
-the dock, the drawer and the keyboard already live in
+the dock, the drawer, the shade and the keyboard already live in
 [duo-wc](compositor/duo-wc/README.md); Python remains for the inherited OpenDuo
 services and for Settings. The details, and what has and has not been tested
 on the phone, are in [shell/duo-folio/README.md](shell/duo-folio/README.md).
@@ -109,14 +109,16 @@ compositor/duo-wc/install.sh
 shell/duo-shell/install.sh
 shell/duo-settings/install.sh
 shell/duo-folio/install.sh
-shell/duo-folio/install.sh enable     # switch to Folio and restart the shell
+shell/duo-folio/install.sh enable     # the Folio look for the apps now, the shell restarted
 ```
 
-Back to OpenDuo's own shell with `shell/duo-folio/install.sh disable`. If
-Folio fails to start three times in three minutes, the phone falls back to
-the classic shell by itself until the next reboot. `shell/duo-folio/install.sh
-keep` stops OpenDuo's automatic night update from putting the stock
-interface back.
+Folio is the only shell: OpenDuo's classic status bars, home screen, app grid,
+quick menu and dock are gone from this fork, and the image and packages carry
+Folio (`openduo-duo-folio`). If Folio fails to start three times in three
+minutes, the shell's services (notifications, the lock screen, calls) run
+alone for ten minutes and Folio is tried again. `shell/duo-folio/install.sh
+keep` stops OpenDuo's automatic night update (packages from upstream, without
+Folio) from putting the stock interface back.
 
 Without a phone, the desktop simulator:
 

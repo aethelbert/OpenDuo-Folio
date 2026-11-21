@@ -485,31 +485,3 @@ def human_bytes(n):
 
 def kernel():
     return platform.release()
-
-
-# -- the app drawer ---------------------------------------------------------------
-# duo-shell's ~/.config/duo-shell/launcher.conf (duoshell/launchermodel.py):
-# `view = grid | list`, read when the drawer opens.
-
-DRAWER_VIEWS = ("grid", "list")
-
-
-def launcher_conf_path():
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "duo-shell", "launcher.conf")
-
-
-def drawer_view(path=None):
-    v = conf.read(path or launcher_conf_path()).get("view", "grid")
-    return v if v in DRAWER_VIEWS else "grid"
-
-
-def set_drawer_view(view, path=None):
-    if view not in DRAWER_VIEWS:
-        raise ValueError(view)
-    path = path or launcher_conf_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".new", "w") as f:
-        f.write("# The app drawer: grid or list (duo-shell; Duo Settings writes it too)\n")
-        f.write("view = %s\n" % view)
-    os.replace(path + ".new", path)

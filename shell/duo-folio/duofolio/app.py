@@ -18,7 +18,7 @@ import traceback
 from gi.repository import Gdk, Gio, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
-from . import style, tokens
+from . import style, theme, tokens
 from .appinfo import desktop_app_info
 from .barmodel import (
     Roles,
@@ -215,6 +215,7 @@ def _build_class():
             self.today.on_player_toggle = self.mpris.play_pause
             self.left = self.right = None
             super().__init__(app)
+            self._first_look()
             provider = Gtk.CssProvider()
             provider.load_from_data(style.css().encode())
             Gtk.StyleContext.add_provider_for_display(
@@ -224,6 +225,18 @@ def _build_class():
             GLib.timeout_add_seconds(1, self.tick_next)
             self.clips_changed()
             self.notifications_changed()
+
+        def _first_look(self) -> None:
+            """The Folio look for every app, once per home: the image cannot write it (it needs
+            the user's session for gsettings), so Folio does at its first start."""
+            if theme.applied(pathlib.Path.home()):
+                return
+            tool = os.path.join(os.path.dirname(os.path.dirname(__file__)), "duo-folio-theme")
+            try:
+                Gio.Subprocess.new([tool, "apply"], Gio.SubprocessFlags.NONE)
+                log("the Folio look for every app: applied")
+            except GLib.Error as e:
+                log("the Folio look: %s" % e.message)
 
         # -- the panels ---------------------------------------------------------------
 

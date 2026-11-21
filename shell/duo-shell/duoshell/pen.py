@@ -44,7 +44,7 @@ class PenButton:
         elif action == "screenshot":
             self.screenshot(output)
         elif action == "quick_menu":
-            self.shell.open_quick(output)
+            self.shell.open_shade(output)
 
     # -- the note app -------------------------------------------------------------
     def open_notes(self, output):

@@ -191,6 +191,11 @@ def _ours(path: pathlib.Path) -> bool:
         return False
 
 
+def applied(home: pathlib.Path) -> bool:
+    """Whether the Folio look is on in `home` (Folio applies it at its first start there)."""
+    return (home / STATE).exists()
+
+
 def apply(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
     """Write the Folio look; keep what it replaces (once) to put back later."""
     for rel in FILES:

@@ -1,4 +1,5 @@
-"""The installed apps for the app grid, and how the search matches them.
+"""The installed apps (a desk's app menu and taskbar, the overview's labels), and how the
+search matches them.
 
 `matches` and `sort_key` are pure (tests/test_apps.py); `installed_apps`
 reads the .desktop files through Gio (only apps that want to be shown:
@@ -157,3 +158,29 @@ def installed_apps():
             a.name = a.short = shown
     apps.sort(key=lambda a: sort_key(a.name))
     return apps
+
+
+def app_index():
+    """desktop id -> (StartupWMClass, executable basename), for matching
+    windows to apps; and desktop id -> AppInfo."""
+    from gi.repository import Gio, GLib
+
+    index, infos = {}, {}
+    for info in Gio.AppInfo.get_all():
+        desktop_id = info.get_id()
+        if not desktop_id:
+            continue
+        wm_class = info.get_startup_wm_class() if hasattr(info, "get_startup_wm_class") else None
+        exe = info.get_executable()
+        index[desktop_id] = (wm_class, GLib.path_get_basename(exe) if exe else None)
+        infos[desktop_id] = info
+    return index, infos
+
+
+def watch_apps(callback):
+    """Call `callback` when the set of installed apps changes."""
+    from gi.repository import Gio
+
+    monitor = Gio.AppInfoMonitor.get()
+    monitor.connect("changed", lambda _m: callback())
+    return monitor

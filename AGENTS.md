@@ -61,7 +61,7 @@ apps/nibfair/build-aarch64.sh [build|test]
 
 # GTK pages and tiles rendered in a container
 shell/duo-settings/tests/run-gtk.sh tests/gtk_<page>.py
-shell/duo-shell/tests/run-gtk.sh tests/gtk_quick_tiles.py
+shell/duo-shell/tests/run-gtk.sh tests/gtk_desk.py
 
 # Personal data in what you are about to commit
 scripts/check-personal-data                 # staged changes; --all for the whole tree

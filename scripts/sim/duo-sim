@@ -2,9 +2,9 @@
 # duo-sim: run OpenDuo's interface (duo-wc and duo-shell) in a window on a
 # Linux desktop: the desktop simulator (scripts/sim/README.md).
 #
-#   scripts/sim/duo-sim [--fresh] [--sim-scale N] [--no-build] [--shell folio|classic]
+#   scripts/sim/duo-sim [--fresh] [--sim-scale N] [--no-build] [--shell folio|services]
 #
-#   --shell NAME    which shell to run: classic (default, duo-shell) or folio
+#   --shell NAME    which shell to run: folio (default) or services (duo-shell's services alone)
 #                   (shell/duo-folio)
 #   --fresh         start from an empty profile (the simulator's own home)
 #   --sim-scale N   the window's scale, 0.25..1 (default: fitted, 0.5)
@@ -18,7 +18,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-fresh='' scale='' build=1 shell_name=classic
+fresh='' scale='' build=1 shell_name=folio
 while [ $# -gt 0 ]; do
     case $1 in
     --fresh) fresh=1 ;;
@@ -45,8 +45,8 @@ while [ $# -gt 0 ]; do
 done
 
 case $shell_name in
-classic | folio) ;;
-*) echo "duo-sim: --shell is classic or folio, not $shell_name" >&2; exit 2 ;;
+folio | services) ;;
+*) echo "duo-sim: --shell is folio or services, not $shell_name" >&2; exit 2 ;;
 esac
 
 # What the host needs (Arch / CachyOS package names).

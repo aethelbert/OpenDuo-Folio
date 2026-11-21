@@ -75,6 +75,14 @@ class ApplyRemove(unittest.TestCase):
         theme.remove(self.home, self.gsettings)
         self.assertEqual(own.read_text(), "/* mine */\n")
 
+    def test_applied_once_folio_wrote_it(self):
+        # Folio applies its look at its first start in a home (the image cannot: no session)
+        self.assertFalse(theme.applied(self.home))
+        theme.apply(self.home, self.gsettings)
+        self.assertTrue(theme.applied(self.home))
+        theme.remove(self.home, self.gsettings)
+        self.assertFalse(theme.applied(self.home))
+
 
 if __name__ == "__main__":
     unittest.main()

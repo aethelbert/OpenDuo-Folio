@@ -12,6 +12,7 @@
 #                                    the gschema override, portals.conf, the sudoers rule,
 #                                    the shell's system bus policy
 #   shell/duo-apps/install.sh        its own install-files.sh (shared: run here too)
+#   shell/duo-folio/install.sh       likewise (Folio, the shell; its span band in duo-wc.conf)
 #   shell/duo-settings/install.sh    likewise (Duo Settings, its root helper and sudoers rule)
 #   shell/duo-screencast/install.sh  likewise (screen sharing: the portal backend's launcher,
 #                                    chooser and screenshot gate; its masked user unit)
@@ -78,6 +79,9 @@ sh duo-wc/install-files.sh "$U"
 
 echo "== duo-shell"
 sh duo-shell/install-files.sh "$U"
+
+echo "== duo-folio (OpenDuo's shell: the session's duo-shell becomes it)"
+sh duo-folio/install-files.sh "$U"
 
 echo "== duo-apps"
 sh duo-apps/install-files.sh "$U"

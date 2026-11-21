@@ -131,5 +131,19 @@ class DeskMenu(unittest.TestCase):
         self.assertEqual(dk.tray_battery((None, None)), "")
 
 
+class FrontOutputs(unittest.TestCase):
+    def test_the_panels_a_window_came_to_the_front_on(self):
+        msg = {"event": "window_front", "window": 11, "outputs": ["DSI-2"], "why": "opened"}
+        self.assertEqual(dk.front_outputs(msg), ["DSI-2"])
+        span = {"event": "window_front", "outputs": ["DSI-1", "DSI-2"]}
+        self.assertEqual(dk.front_outputs(span), ["DSI-1", "DSI-2"])
+
+    def test_anything_else_names_none(self):
+        self.assertEqual(dk.front_outputs({"event": "window_front"}), [])
+        self.assertEqual(dk.front_outputs({"outputs": "DSI-1"}), [])
+        self.assertEqual(dk.front_outputs({"outputs": ["DSI-1", 3, ""]}), ["DSI-1"])
+        self.assertEqual(dk.front_outputs(None), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,19 @@
 # duo-shell
 
-The duo2-os shell clients for [duo-wc](../../compositor/duo-wc/README.md): a
-status bar on each panel, the home screen, an app grid, the quick menu, the
-notification daemon and its banners, the dock, the titles and icons on
-duo-wc's task overview cards, the volume keys with their display, the
-force-close question and the lock screen client (`duo-lock`). Parts 4a,
-4b and 4c of the compositor plan, and the shell's side of milestone 6
-(the one canvas, the gestures, the look).
+OpenDuo's shell services for [duo-wc](../../compositor/duo-wc/README.md): the
+notification daemon and its banners, the lock screen client (`duo-lock`),
+calls, the SIM PIN, the volume keys with their display, the peek and glance
+strips, the titles and icons on duo-wc's task overview cards, a desk's
+taskbar and app menu, and the questions duo-wc asks. The phone's shell is
+**Folio** ([shell/duo-folio](../duo-folio/README.md)): its process is this
+`Shell` with Folio's bars and home screens (`make_bar`, `make_home`), and the
+session's `duo-shell` becomes `duo-folio` whenever it is installed
+(`duoshell/shellpick.py`). The dock, the app drawer, the notification shade
+and the keyboard are duo-wc's own (Rust). Run alone (Folio not installed, or
+failing three times within three minutes: then for ten minutes, and Folio is
+tried again) these services keep the phone answering calls and locking, with
+no bars or homes. The classic status bars, home screen, app grid, quick menu
+and dock were removed on 2026-11-21.
 duo-wc does displays, input, windows, poses, edge gestures and the rules
 (where the on-screen keyboard goes); everything here is an ordinary Wayland
 client on standard protocols (wlr-layer-shell, text-input-v3 through GTK,
@@ -22,193 +29,13 @@ layouts Hungarian + English, completion on).
 
 ## What it does
 
-- **Status bar**, one per panel (GDK monitor = duo-wc output, matched by the
-  connector name `DSI-1` / `DSI-2`), along the top edge, 48 logical px, on the
-  layer-shell top layer with an exclusive zone of its height: duo-wc shrinks
-  that panel's windows below it (and a spanning window below both bars).
-  - left: the clock (`%H:%M`, the phone's local time zone; a tap opens
-    GNOME Clocks on its Alarms page on this panel, below);
-  - after the clock: the icons of the newest notifications' apps (up to 3);
-  - right: WiFi, Bluetooth, battery (icon and per cent, with the charging
-    icon while charging), the **keyboard** button (hides squeekboard if it was
-    shown on this panel just before the tap, otherwise brings it up here: the
-    tap no longer moves the keyboard by itself, so it asks duo-wc for
-    `focus_output` first, `oskpolicy.py`; lit while squeekboard is on this
-    panel, not while duo-wc keeps it away: put away by a tap beside the
-    field, or squeekboard's blink at its start held back, `osk_away`), the
-    **windows** button (duo-wc's task overview, on every
-    lit panel; lit while open) and the **apps** button (opens / closes the
-    app grid on this panel; lit while open). Buttons are 48 x 48 logical px.
-  - **dragging down** anywhere on the bar (24 px), or tapping the status
-    icons or the notification icons, opens the quick menu on that panel.
-- **App grid**, one per panel, made when first opened: every installed app
-  (`Gio.AppInfo.get_all()`, what `should_show()` allows, minus squeekboard and
-  foot's server / client entries), a search field (every word must match the
-  name, generic name, description, keywords or executable; accents and case
-  ignored; names that start with the query first), tiles of 56 px icons. It
-  covers its panel below the status bar (top layer, all edges, keyboard on
-  demand). Opened by the apps button, the dock's apps button, or a **long
-  swipe up from the panel's bottom edge** (duo-wc recognises it and announces
-  `edge_swipe` with kind `long` on its event stream). Nothing is focused when it opens, so the keyboard comes up only
-  when the search field is tapped; the field loses the focus when the grid
-  closes (kept while hidden, it brought the keyboard up for a moment on the
-  next open, 2026-11-09). Tapping an app (or Enter in the search
-  field: the first match) tells duo-wc `expect_window <this panel>` and starts
-  the app with GTK's launch context (an xdg-activation token made on this
-  panel goes with it); the grid closes. **Starting Android apps**
-  (`androidstartmodel.py` pure, `androidstart.py`; 2026-11-17): an Android
-  app (`waydroid.<package>.desktop`, or Waydroid's own entry) launched from
-  the grid, the home screen, the dock or a desk while the Waydroid session
-  is not on the session bus (`id.waydro.Session`, watched) waits for
-  Android to boot: its window came ~19 s after the tap, with nothing on the
-  screen meanwhile, and the owner tapped again. Now a pill "Starting
-  Android apps..." (spinner, overlay layer, above the dock, touches pass
-  through) shows on that panel until the app's window has been in duo-wc's
-  window list for 0.5 s (Waydroid's first toplevel of a start is gone 5 ms
-  after it came), at most 30 s, and goes when the screen goes dark; and the
-  hint asks duo-wc to wait 40 s (`timeout_ms`) instead of its 10 s, also
-  for another Android app launched while the notice shows. Not tested on
-  the phone yet. The close button and Escape close it.
-  A window that comes to the front on its panel by itself (a new window,
-  an app's activation: duo-wc's `window_front` event, 2026-11-12) closes the
-  grid and the quick menu there: as layer surfaces they covered it (Text
-  Editor opened under the open grid; `launchermodel.front_outputs`).
-  **Grid or list** (2026-11-07, like Microsoft Launcher; `launchermodel.py`):
-  the button left of the close button switches to an alphabetical list (the
-  app's full name, a letter header over each section) with an **A-Z index**
-  down the right edge (22 px in from the glass: duo-wc's edge strip would
-  hold a touch there back as a possible back swipe): a tap or a scrub jumps
-  to that letter's section (a missing letter: the next one), a big letter
-  in an accent disc follows the finger; search filters both (the list hides
-  its letters and the index while searching). The choice is
-  `~/.config/duo-shell/launcher.conf` (`view = grid | list`), also in Duo
-  Settings > Home & apps; read when the drawer opens. Names under the icons
-  are the **short name** (the shorter of Name and X-GNOME-FullName, without
-  a trailing GenericName: "Firefox ESR", "Chromium"; `apps.short_name`), on
-  up to two lines.
 - **Edge gestures** (duo-wc decides, `compositor/duo-wc` README "Edge
-  swipes", the full map there): from the bottom a **short** swipe up shows
-  the dock on that panel, a **long** one goes **home** (duo-wc sets the
-  panel's windows aside; on a panel that shows home already it is the app
-  grid), a swipe that **stops and holds** opens duo-wc's task overview (the
-  dock comes with it); with the quick menu down, any swipe up closes it.
-  From the **top**, a swipe down opens the quick menu (over a fullscreen app
-  too). From a **side**, inwards: back; when a shell surface is up on that
-  panel duo-wc leaves it to the shell (`to: shell`): the quick menu, the
-  app grid or the force-close question closes, on a home panel the edit
-  mode ends.
-- **Home screen** (`home.py`; the layout `homemodel.py`, pure): what a panel
-  shows with no window on it (duo-wc's `home`): a background-layer surface
-  per panel under every window (covering the whole panel with exclusive
-  zone -1, 2026-11-07: with 0 the on-screen keyboard's zone pushed the icons
-  and the wallpaper up; now only the dock stands above the keyboard; the
-  status bar's 48 px are kept free by hand), pages of app icons (Adw.Carousel: swipe
-  sideways, dots below), the first page with the **widgets**: the clock and
-  the date (`timefmt`; a tap on them opens GNOME Clocks on its Alarms page,
-  below), the **weather** (GNOME Weather's first place, through
-  libgweather, every 30 min while lit; no place: "Add a place", a tap opens
-  Weather) and the **battery** (a tap opens Duo Settings on its Battery
-  page: the desktop file's `battery` action, `homemodel.CARDS`). The dock stands at its bottom (dock mode
-  `home`). Tap an icon: the app starts on this panel (`expect_window`, GTK's
-  launch context). **Touch and hold** an icon (or the page): edit mode, the
-  icons get a remove badge and can be carried (to another slot, to another
-  page by holding them at the page's edge; past the last page a new one),
-  "Done" or Back ends it. **Swipe up** on a page: the app grid. Apps come
-  onto the home screen from the app grid (hold an app: "Add to home
-  screen"). Layout: `~/.config/duo-shell/home.json` (`{"panels": {"DSI-1":
-  [[desktop ids], ...]}}`); the first launch fills each panel from a short
-  list of installed apps (`homemodel.DEFAULTS`). The first page holds 12
-  icons (the widgets are above), the others 20. Labels: the short name on
-  up to two lines (above), always 10 characters wide (a wrapping label is
-  otherwise taller at its minimum width than at its natural one, and GTK
-  warned "needs at least 707" at every layout). **On its side** (757 x 538
-  logical, 2026-11-08): the first page puts the clock, the date and the two
-  cards in a column beside its 4 x 3 icons, the others lay their 20 icons out
-  7 x 3 (`homemodel.grid_shape`; the pages hold as many either way, a
-  rotation only lays them out again, on the monitor's `notify::geometry`).
-  Screenshots: `out/night/home-landscape{,-before}.png` (not in git). While the **Bing picture of the day** shows, a
-  small "i" sits above the dock at the right: a card with the picture's
-  title (not Bing's empty "Info"), what it is and whose (`current.json`'s
-  copyright) and **Learn more**, which opens Bing's page in the default
-  browser on this panel (`wallpaper.bing_caption`).
-- **Quick menu** (`quickmenu.py`), one per panel: an overlay surface over the
-  whole panel, keyboard none (the window's text field keeps the focus). Tiles,
-  **three to a row** (2026-11-13; two took most of a portrait panel: 7 rows of
-  68 px, now 5), blue = on; the title and its status line are centred on the
-  icon, an empty status line takes no room, and a line too long for the
-  ~164 px tile wraps to a second line (between words; inside a word only when
-  one word does not fit), ellipsized only past that (`tests/gtk_quick_tiles.py`
-  below): **WiFi** (the radio, rfkill; "Off (hotspot
-  on)" while the hotspot holds the WiFi client off, and a tap then asks the
-  hotspot for it back instead of switching the radio), **Mobile data**
-  (below), **Hotspot** (hotspot/README.md: shares the mobile data over WiFi;
-  "N devices", "No mobile data", "Starting…"; `duo2-hotspot on|off` with the
-  shell's grant, `hotspot.py`; the state file `/run/duo2/hotspot.json`
-  watched; when the hotspot cannot run beside the WiFi connection and the
-  user allowed switching it off, the menu asks first, "An ssh session over
-  WiFi drops."), **Bluetooth** (BlueZ `Powered`, as the user; a radio rfkill-blocked
-  by airplane mode is freed through the helper first, BlueZ refuses to power
-  it while blocked), **Airplane mode** (below), **Sound** (the sound mode,
-  below: a tap is the next of the four), **Do not disturb** (below),
-  **Flashlight** (2026-11-13, `torchmodel.py`: the rear camera's flash LED
-  lit as a torch through the kernel's LED class, `/sys/class/leds/white:flash`,
-  brightness 0 or `max_brightness` = the stock torch current, 2 x 200 mA;
-  the video group may write that one file, `power/91-duo2-torch.rules`. The
-  tile reads the LED every second while the menu shows, so a switch-off from
-  elsewhere shows; "No access" without the rule, "No flashlight" without the
-  LED. It stays lit with the panels dark: duo2-autosleep does not suspend
-  while it is lit, a suspend that happens anyway, a shutdown and the
-  empty-battery power-off switch it off, `power/duo2-torch-off`; the icons
-  are the shell's own, `icons/hicolor/symbolic/apps/duo-torch{,-off}-symbolic.svg`,
-  as Adwaita has no flashlight; **the power key pressed twice** on a closed
-  phone switches it too, and on an open phone starts the camera app,
-  GNOME Snapshot or else Cheese, or says in a notification that there is
-  none: `powerdouble.py`, duo-wc's `power_double` event, 2026-11-21; the
-  flashlight on and off tried on the phone, the camera not yet),
-  **Panels** (both / left only / right only:
-  duo-posed's `panels`, the user's choice over the sensors, through the
-  helper; the pose changes at once), **Auto-rotate** (duo-posed's `auto_rotate` in
-  `/etc/duo-posed.conf`, then duo-posed reads it again, SIGHUP; duo-posed
-  has no control socket, its config is its interface; shown as "Sensors
-  only log" while duo-posed's `enabled = off`, the default; `sudo
-  duo2-sensors-mode on` switches the sensors on), **Keyboard**
-  (squeekboard), **Hinge gap** (duo-wc), **Laptop mode** (2026-11-13:
-  duo-wc's `set_laptop toggle`, one panel a desk, the other a keyboard and
-  a touchpad, compositor/duo-wc README "Laptop mode"; "Needs both panels"
-  and greyed while the pose is not dual, "Not available" with a duo-wc
-  without it, `laptopmodel.tile`; the menu closes, the panels change under
-  it; the icon is the shell's own `duo-laptop-symbolic`), **Windows** (duo-wc's overview).
-  Then **brightness** of both panels (the DSI panels' DCS backlight,
-  `/sys/class/backlight/ae94000.dsi.0` and `ae96000.dsi.0`, 0..2047, shown
-  1..100 %; the slider is left out where no backlight exists); the pose switch
-  is gone (2026-11-07: one canvas, the poses come from the sensors);
-  **Settings** (Duo Settings, `shell/duo-settings`, on this panel; added by
-  the apps agent), **Screen off**, **Restart** and **Power off** (the last
-  two ask first, in a red bar with Cancel); and the **notifications**,
-  newest first. Opened by a swipe down from the top edge, a drag down on
-  the bar or a tap on its status icons; it slides down. A **long press** on
-  a tile (GTK's long-press time, as in the app grid; also on a greyed tile)
-  closes the menu and opens Duo Settings on that tile's page
-  (`quickpages.py`: WiFi, Mobile data -> SIM card, Hotspot, Bluetooth,
-  Location -> Privacy, Sound, Do not disturb -> Notifications, Auto-rotate
-  and Panels -> Rotation & poses, Keyboard, Hinge gap -> Display, Laptop
-  mode, Display -> External display; Airplane mode, Flashlight and Windows
-  have none: a long press there is a tap), with `duo-settings PAGE` and the
-  launch context of the Settings button. Closed by the arrow
-  at the top, the handle at the bottom (both also by dragging up), a swipe
-  up from the bottom edge, Back, or the screen going off; it slides up.
-  **Without a touch** (tests, screenshots; 2026-11-13, `shellbus.py`): the
-  shell owns `org.duo2os.Shell` on the **system** bus, and root may call
-  `OpenQuickMenu(output)` (the swipe's own `Shell.open_quick`) and
-  `CloseQuickMenu()` (every open one, as its arrow does):
-  `sudo busctl --system call org.duo2os.Shell /org/duo2os/Shell
-  org.duo2os.Shell OpenQuickMenu s DSI-2`, then `duoctl screenshot DSI-2
-  /tmp/q.png`. Root only: every app is the GUI user on the session bus, so
-  that bus cannot tell an app from the administrator; the system bus policy
-  (`org.duo2os.Shell.conf` in `/etc/dbus-1/system.d/`) lets only the GUI user
-  own the name and only root call it, and the shell checks the caller's uid
-  again (`GetConnectionUnixUser`). Without the policy the name is not had and
-  the shell logs it.
+  swipes", the full map there): the swipes up from the bottom (the dock, the
+  app drawer, home, the overview) and down from the top (the shade) are
+  duo-wc's own with Folio. From a **side**, inwards: back; when a shell
+  surface is up on that panel duo-wc leaves it to the shell (`to: shell`):
+  the SIM PIN dialog's "Not now", a desk's app menu. On a desk a long swipe
+  up opens the desk's app menu.
 - **Notifications** (`notifications.py`, `notifystore.py`):
   `org.freedesktop.Notifications` on the session bus (spec 1.2: actions,
   body, persistence, icons; `ActionInvoked`, `ActivationToken`,
@@ -227,7 +54,7 @@ layouts Hungarian + English, completion on).
   (libnotify-bin is installed).
 - **Do not disturb** (2026-11-09, `dnd.py`, `dndmodel.py`): GNOME's switch
   (`org.gnome.desktop.notifications show-banners` = false), set by the
-  quick menu's **Do not disturb** tile and Duo Settings' Notifications
+  shade's **Do not disturb** tile (duo-wc) and Duo Settings' Notifications
   page; a crossed-out bell in the bar while it is on. Notifications: no
   banner, no sound or vibration (critical ones, an alarm or a timer, still
   do). Calls: Calls' ringer is silenced through feedbackd's per-app profile
@@ -245,31 +72,6 @@ layouts Hungarian + English, completion on).
   so there is no favourites rule. Alarms ring in every case (Clocks plays
   them itself). Callers' numbers stay in the shell's memory (the repeat
   rule), never written or logged.
-- **Dock** (`dock.py`, `dockmodel.py`): an overlay surface along a panel's
-  bottom with the windows button, the pinned apps, the running ones not
-  pinned (a dot under every running app), and the apps button. **Peek**: a
-  short swipe up shows it on that panel for 5 s, in every pose (span too:
-  the standing span taskbar is gone, 2026-11-07, the owner); **with the
-  overview**: on every panel the overview is on. **Never over a fullscreen
-  window** (a video): duo-wc's state names those panels (`fullscreen`), a
-  short swipe there shows nothing and a peeking dock goes when one comes to
-  the front (duo-wc hides the dock there itself too; `dockmodel.wanted`,
-  `may_peek`).
-  Tap a running app: its frontmost window comes forward (duo-wc's
-  `activate_window`); another app starts on this panel. Hold an app 0.6 s
-  and let go: pin / unpin. The row is rebuilt only when what it shows
-  changes (`dockmodel.signature`): a row rebuilt while a finger goes down
-  has no buttons in place yet (GTK lays them out at the next frame), so
-  the press landed on the row. That was **the lost first tap**: touching
-  the dock made duo-wc raise the window under it, the window list
-  changed, and the dock rebuilt itself under the finger. Both sides are
-  fixed (duo-wc no longer raises a window for a touch on a layer surface). The pinned list is
-  `~/.config/duo-shell/dock.json` (default: foot, Text Editor, Files,
-  Firefox: those installed). A window's app id is matched to its desktop
-  file by id, StartupWMClass or executable. **On a desk** (an external
-  display, laptop mode's desk panel: `dockmodel.is_desk`) there is no
-  dock: the desk has its own taskbar (below); **laptop mode's keyboard
-  panel** has no dock at all (no peek either).
 - **A desk** (`deskmodel.py` pure, `taskbar.py`, `deskmenu.py`, home.py's
   desk mode; 2026-11-13, the owner: "a desktop, not the phone's home
   screen", for laptop mode and a TV alike). An external display and laptop
@@ -286,17 +88,16 @@ layouts Hungarian + English, completion on).
   brings its window to the front, and sets it aside when it is in front
   already: duo-wc's `minimize_window`, `deskmodel.tap_action`; a right
   click or a long press pins or unpins), and the **tray** (WiFi, battery,
-  the time and the date; a click opens the quick menu on that desk). The
+  the time and the date; a click brings duo-wc's shade on the phone). The
   **app menu** (`duo-deskmenu`, overlay, keyboard on demand) is a card at
   the bottom left over a see-through surface (a click beside it closes
   it): a search field that has the keyboard at once (laptop mode's keys
   type into it), every app (`apps.installed_apps`, ordered by
   `deskmodel.menu_apps`: names that start with the query first), Enter
   starts the first, Down goes into the list, Escape closes; Settings and
-  Leave laptop mode below it. A long swipe up on a desk opens it too (not
-  the phone's app grid). When the output stops being a desk (laptop mode
-  off, the display gone), its home screen, bar and dock come back as they
-  were (nothing of the home layout is touched).
+  Leave laptop mode below it. A long swipe up on a desk opens it too. When
+  the output stops being a desk (laptop mode off, the display gone), its
+  home screen and bar (Folio's) come back as they were.
 - **A display: desk or mirror** (`displaymodel.py` pure, `displayprompt.py`;
   2026-11-13, compositor/duo-wc README "A display as a desk or a mirror").
   duo-wc uses a display plugged in as a desk or as a mirror of a panel; the
@@ -306,8 +107,6 @@ layouts Hungarian + English, completion on).
   laptop mode's keyboard panel): "A display is connected", **Desktop** /
   **Mirror**, and "Remember my choice" (`set_display`, plus `set_external
   on_connect` when remembered); it goes when answered anywhere or unplugged.
-  The quick menu has a **Display** tile while one is connected (Desktop /
-  Mirror, a tap switches).
 - **Laptop mode's key labels** (`laptopkeys.py`, `laptopmodel.py`;
   2026-11-13): duo-wc's laptop mode makes one panel a desk and the other a
   keyboard with a touchpad (compositor/duo-wc README "Laptop mode"). duo-wc
@@ -347,15 +146,15 @@ layouts Hungarian + English, completion on).
   logged, stored or shown. It comes after the session's lock screen (duo-wc
   draws nothing of the shell over a lock), again at every screen-on until
   the SIM is unlocked; "Not now" or Back hides it until then, the bar's SIM
-  icon (or the quick menu's data tile) brings it back. The **status bar**
+  icon (or the shade's data tile) brings it back. The **status bar**
   shows the signal bars and, after the clock, the operator (the SIM's name,
   else the network's) when a SIM is present; a locked-SIM icon while it
   waits. **Emergency call** (2026-11-09) on the dialog turns its keypad into
   an emergency dialler (`emergencymodel.py`: only emergency numbers, 112 and
   the country's own as one-tap buttons, the OK key becomes the call key);
   the shell places the call (ModemManager, below "Lock screen") and the
-  dialog steps aside for Calls' call window. The quick menu's **Mobile
-  data** tile writes
+  dialog steps aside for Calls' call window. The shade's **Mobile
+  data** tile (duo-wc) writes
   `/var/lib/duo2/mobile-data` (`duo-shell-helper mobile-data on|off`), which
   duo2-wwan watches. **Airplane mode** (2026-11-07): the tile runs
   `duo-shell-helper airplane on|off`: on notes which of WiFi and Bluetooth are
@@ -406,8 +205,8 @@ layouts Hungarian + English, completion on).
   that panel's picture (its `screenshot` request on the session's trusted
   connection, in a thread: duo-wc answers when the PNG is written) into
   `~/Pictures/Screenshots/Screenshot from <date>.png` with a notification
-  that opens it, `quick_menu` opens the quick menu there, `off` nothing.
-  Defaults: notes / screenshot / quick menu. Nothing while the screen is
+  that opens it, `quick_menu` brings duo-wc's shade there, `off` nothing.
+  Defaults: notes / screenshot / shade. Nothing while the screen is
   dark or locked. **Battery**: the paired Surface pens and their
   `org.bluez.Battery1` (`dbus.Bluetooth`, also on Battery1's
   PropertiesChanged); at or below 10 % "Pen battery low" once, again only
@@ -505,9 +304,9 @@ layouts Hungarian + English, completion on).
   every argument against a fixed list.
 - **Power**: the shell reads duo-wc's event stream; while no panel is lit
   (idle blank, power key) the clock, battery and WiFi timers stop, and the
-  quick menu, peeking dock and banners go away.
+  banners go away.
 - **Grants for the helper** (2026-11-07 night, `system.grant_for`): the
-  quick menu's actions that matter (WiFi, Bluetooth, mobile data, airplane
+  shade's actions that matter (WiFi, Bluetooth, mobile data, airplane
   mode, the touch driver's restart, restart, power off) ask duo-wc for a
   one-time grant on the trusted connection and give the token to
   `duo-shell-helper` on its standard input; the helper redeems it (root,
@@ -539,7 +338,7 @@ layouts Hungarian + English, completion on).
   home, overview; `apps.label`); "Contacts" is the one now.
 - **Sound and vibration** (2026-11-08, `haptics.py`, `hapticsmodel.py`;
   the Vibration tile of 2026-11-07 became the Sound tile): four **sound
-  modes**, shown and switched the same way in the quick menu's **Sound** tile
+  modes**, shown and switched the same way in Duo Settings' **Sound** page
   (a tap goes to the next: Sound and vibration, Sound only, Vibration only,
   Silent, round again; its second line names the mode, blue unless silent)
   and in Duo Settings' Sound page. A mode is two feedbackd settings
@@ -575,8 +374,8 @@ layouts Hungarian + English, completion on).
 - **Location** (2026-11-07 night, `location.py`, `locationmodel.py`): the
   shell is geoclue's agent (`org.duo2os.Shell`, whitelisted in
   `/etc/geoclue/conf.d/90-duo2.conf`), registered whenever geoclue appears
-  (it is D-Bus activated and stops when idle). The quick menu's **Location**
-  tile is its `MaxAccuracyLevel` (on: exact, off: none, geoclue refuses
+  (it is D-Bus activated and stops when idle). Duo Settings' **Location**
+  switch is its `MaxAccuracyLevel` (on: exact, off: none, geoclue refuses
   everyone: "Geolocation disabled for UID 1000", and its sources stop, the
   modem's GNSS engine too). geoclue asks the agent only about sandboxed apps
   (Flatpaks talking to it directly): those get "Allow <app> to use your
@@ -713,7 +512,7 @@ the apps the grid starts do not inherit it).
 **The pen scrolls the lists like a finger** (`duoshell/penscroll.py`, the same
 file as Duo Settings' `duosettings/penscroll.py`, a test there keeps them
 equal): GTK 4 drags a scrolled view only for a touchscreen, and the pen's tip
-is a button press of a tablet tool. The app grid, the quick menu, the desk menu
+is a button press of a tablet tool. The desk menu
 and the taskbar each have one capture-phase drag gesture for the pen (on
 Wayland the press's device is the tablet's logical pointer, a mouse to GTK:
 the event's device tool says pen, `penscroll.is_pen`): past the drag
@@ -728,34 +527,31 @@ for `pen_input = all`.
 | path | what |
 | --- | --- |
 | `duo-shell` | entry script (loads libgtk4-layer-shell, runs `duoshell.main`) |
-| `duoshell/main.py` | the `Shell`: monitors, bars, grids, timers, duo-wc events |
-| `duoshell/bar.py`, `duoshell/launcher.py` | the status bar, the app grid |
-| `duoshell/quickpages.py` | which Settings page a quick-menu tile's long press opens, the command line, the click that ends a long press (pure, `tests/test_quickpages.py`: every page exists in Duo Settings, every key is a tile) |
+| `duoshell/main.py` | the `Shell`: the services, monitors, timers, duo-wc events (Folio's `FolioShell` adds the bars and homes; alone: `NoBar`, `NoHome`) |
+| `duoshell/shellpick.py` | which shell `duo-shell` becomes: Folio whenever installed; the services alone for ten minutes after three failed starts (pure, `tests/test_shellpick.py`) |
+| `duoshell/dockmodel.py` | a desk's taskbar: pinned + running apps (pure) |
 | `duoshell/audioroute.py`, `duoshell/audioroutemodel.py` | a Bluetooth or USB output that connects becomes the output (`pactl subscribe`, then `pactl set-default-sink`; not during a call, then after it); WirePlumber falls back to the speaker when it goes (pure rules, `tests/test_audioroutemodel.py`) |
-| `duoshell/quickmenu.py`, `duoshell/system.py` | the quick menu; WiFi / backlight / duo-posed readers and the helper call (pure parsers) |
-| `duoshell/torchmodel.py`, `icons/` | the Flashlight tile: the flash LED found, read, switched; what the tile says (pure, `tests/test_torchmodel.py`); the shell's own symbolic icons (a hicolor tree: an icon straight in a search path is not recoloured) |
-| `duoshell/shellbus.py`, `org.duo2os.Shell.conf` | the administrator's remote on the system bus: the quick menu opened / closed without a touch, root only (the decision pure, `tests/test_shellbus.py`); its bus policy |
-| `duoshell/hotspot.py`, `duoshell/hotspotmodel.py` | the quick menu's Hotspot tile: `duo2-hotspot` with the shell's grant, the state file watched; what the tile says (pure, `tests/test_hotspotmodel.py`) |
+| `duoshell/system.py` | WiFi / backlight / duo-posed readers and the helper call (pure parsers) |
+| `duoshell/torchmodel.py`, `icons/` | the flashlight (the power key pressed twice): the flash LED found, read, switched (pure, `tests/test_torchmodel.py`); the shell's own symbolic icons (a hicolor tree: an icon straight in a search path is not recoloured) |
+| `duoshell/shellbus.py`, `org.duo2os.Shell.conf` | the administrator's remote on the system bus: duo-wc's shade opened / closed without a touch, root only (the decision pure, `tests/test_shellbus.py`); its bus policy |
 | `duoshell/notifications.py`, `duoshell/notifystore.py` | the notification daemon and banners; the notifications as data (pure) |
 | `duoshell/powerdouble.py` | the power key pressed twice: the flashlight or the camera app (pure, `tests/test_powerdouble.py`) |
 | `duoshell/chargerwatch.py` | the charger plugged in (kernel uevents): a closed phone's glance lights (`tests/test_chargerwatch.py`) |
 | `duoshell/locknotes.py` | the notifications on the lock screen: the shell's line to duo-lock and duo-lock's reading of it (pure, `tests/test_locknotes.py`) |
-| `duoshell/dock.py`, `duoshell/dockmodel.py` | the dock; pinned + running apps (pure) |
-| `duoshell/displayprompt.py`, `duoshell/displaymodel.py` | "Desktop or Mirror?" for a display plugged in; the quick menu's Display tile (pure, `tests/test_displaymodel.py`) |
+| `duoshell/displayprompt.py`, `duoshell/displaymodel.py` | "Desktop or Mirror?" for a display plugged in (pure, `tests/test_displaymodel.py`) |
 | `duoshell/taskbar.py`, `duoshell/deskmenu.py`, `duoshell/deskmodel.py` | a desk's taskbar and app menu; what a desk shows, the menu's search, a taskbar click (pure, `tests/test_deskmodel.py`) |
 | `duoshell/overviewlabels.py`, `duoshell/overviewmodel.py` | titles and icons on duo-wc's overview cards; what they say and where (pure) |
 | `duoshell/laptopkeys.py`, `duoshell/laptopmodel.py` | the labels on laptop mode's keyboard panel; what each key shows with Shift / Caps Lock / AltGr, the list of layouts' names, which panel is which (pure, `tests/test_laptopmodel.py`) |
 | `duoshell/keyboardmodel.py` | the system's keyboard layouts sent to duo-wc, a layout added on laptop mode's keyboard added back (pure, `tests/test_keyboardmodel.py`) |
 | `duoshell/volumeosd.py`, `duoshell/volume.py` | the volume keys: wpctl calls and the display; the steps, mute, repeat (pure) |
-| `duoshell/pen.py`, `duoshell/penmodel.py` | the pen's top button (duo-wc's `pen_button`: the note app, a screenshot, the quick menu) and its low-battery notice; pen.conf, the actions, which device is a Surface pen, the once-only battery rule (pure, `tests/test_penmodel.py`) |
+| `duoshell/pen.py`, `duoshell/penmodel.py` | the pen's top button (duo-wc's `pen_button`: the note app, a screenshot, the shade) and its low-battery notice; pen.conf, the actions, which device is a Surface pen, the once-only battery rule (pure, `tests/test_penmodel.py`) |
 | `duoshell/widgets.py`, `duoshell/swipe.py` | swipe-to-dismiss boxes and icons; the swipe rules (pure) |
 | `duoshell/lockclient.py`, `duoshell/lockpad.py`, `duo-lock` | the lock screen client; swipe, PIN, keypad, back-off (pure) |
 | `duoshell/lockstore.py`, `duo-lock-helper` | the PIN and the lock's rules, root's (`/var/lib/duo2-lock`): the policy, the back-off (pure); the one door to them (sudoers: verify, set, clear, status, policy) |
-| `duoshell/launchermodel.py` | the app drawer's list view: sections, the A-Z index, grid / list (pure) |
 | `duoshell/mobile.py`, `duoshell/mobilemodel.py`, `duoshell/simpin.py`, `tests/fake_mm.py` | ModemManager (the SIM's lock, signal, operator, the PIN sent); what the bar, the data tile and the PIN dialog show, the PIN / PUK entry (pure); the dialog; a fake ModemManager for trying it |
 | `duoshell/ambient.py`, `duoshell/ambientmodel.py` | the closed phone's peek / glance strips (who calls while a call rings); where and what, the call line's fit (pure) |
 | `duo-clipboard-bridge`, `duoshell/clipmodel.py`, `tests/clipboard_probe.py` | the Android clipboard bridge (ext-data-control + Waydroid's IClipboard over binder); its rules (pure); a trusted probe that reads / sets the host clipboard |
-| `duoshell/haptics.py`, `duoshell/hapticsmodel.py` | the Sound tile (the four sound modes), a notification's feedback (feedbackd); the modes as feedbackd's profile and strength, which event a notification gives (pure) |
+| `duoshell/haptics.py`, `duoshell/hapticsmodel.py` | the four sound modes (Settings), a notification's feedback (feedbackd); the modes as feedbackd's profile and strength, which event a notification gives (pure) |
 | `duoshell/svgicon.py` | symbolic icons from the icon theme for plain cairo (the lock screen, the glance strip): the SVG path data read and filled; only paths, arcs and transforms refused (the caller falls back), `tests/test_svgicon.py` |
 | `duoshell/emergencymodel.py` | emergency calls from the lock screen and the SIM PIN dialog: the numbers, the keypad, the lock's layout, the lock-shell wire (pure) |
 | `duoshell/dnd.py`, `duoshell/dndmodel.py` | do not disturb: the switch, Calls' ringer silenced through feedbackd's per-app profile; the exceptions (repeated callers, contacts) and their file (pure) |
@@ -764,25 +560,24 @@ for `pen_input = all`.
 | `duoshell/location.py`, `duoshell/locationmodel.py` | geoclue's agent: the Location switch, the question for a sandboxed app; the switch and the answers (pure) |
 | `duoshell/proximity.py`, `duoshell/proximitymodel.py`, `tests/fake_call.py` | the proximity sensor during calls (ModemManager's calls, callaudiod's speaker, iio-sensor-proxy); which panels go dark, the far delay (pure); a fake call and sensor on the session bus |
 | `duoshell/screensaver.py`, `duoshell/screensavermodel.py` | org.freedesktop.ScreenSaver: apps' "keep the screen on" as duo-wc's idle hold, the portal started; the inhibitors, their holders, GetActive (pure) |
-| `duo-shell-helper` | root actions for the quick menu (sudoers rule for this file only) |
+| `duo-shell-helper` | root actions for duo-wc's shade and the services (sudoers rule for this file only) |
 | `lock/gen-protocols.py` | generates the ext-session-lock / viewporter bindings at install |
 | `portals.conf` | xdg-desktop-portal: the GTK backend (dark libadwaita apps); ScreenCast and Screenshot from xdg-desktop-portal-wlr (`shell/duo-screencast`, docs/SCREENCAST.md) |
 | `duoshell/status.py` | battery, WiFi (pure parsing + readers) |
-| `duoshell/apps.py` | installed apps, search matching (pure) |
+| `duoshell/apps.py` | installed apps, search matching (pure); the app index and the apps watched |
 | `duoshell/dbus.py` | BlueZ and the on-screen keyboard (sm.puri.OSK0) over D-Bus |
 | `duoshell/oskpolicy.py` | what the keyboard button does (pure) |
 | `duoshell/wc.py` | duo-wc's control socket: requests and the event stream |
 | `duoshell/trust.py` | the session's trust factory: trusted control and Wayland connections, non-dumpable (docs/hardware/security.md) |
 | `duoshell/i18n.py` | gettext domain `duo-shell` |
 | `duoshell/style.css` | the look: one dark theme, one accent (Adwaita blue), rounded cards, Cantarell, one spacing scale, spring-like motion (black where nothing is: AMOLED) |
-| `duoshell/home.py`, `duoshell/homemodel.py` | the home screen; its pages as data (pure) |
-| `duoshell/wallpaper.py`, `duoshell/wallpaperview.py`, `duoshell/wallpicture.py`, `duoshell/bing.py`, `duo-wallpaper-bing`, `systemd/` | the wallpaper (choice, geometry, decoding; the watcher that hands the picture to the home screens; the home screen's widget that cuts its part as it draws); the Bing parsing / retention (pure) and the daily fetch + its user service and timer |
+| `duoshell/wallpaper.py`, `duoshell/bing.py`, `duo-wallpaper-bing`, `systemd/` | the lock screen's wallpaper (choice, geometry, decoding); the Bing parsing / retention (pure) and the daily fetch + its user service and timer |
 | `duoshell/weather.py` | the weather widget's data (libgweather, GNOME Weather's place) |
 | `duoshell/confirm.py` | the force-close question |
 | `po/duo-shell.pot`, `po/update-pot.py` | translation template and its generator |
 | `90_duo2-os.gschema.override` | GNOME defaults: on-screen keyboard on, dark |
 | `tests/` | unit tests (`python3 -m unittest discover -s tests`) |
-| `tests/run-gtk.sh`, `tests/gtk.Dockerfile`, `tests/gtk_quick_tiles.py` | the quick menu's tiles under GTK 4 + the shell's CSS (Debian trixie, broadway, in a container): every tile with each of its status lines, English and a Hungarian sample, at 538 px; no line cut short or over two lines, tiles >= 48 px; the long press (the tile under it and its page, a greyed tile too, none without a page, the click that ends it swallowed); pictures to `/tmp/duo-shell-gtk` |
+| `tests/run-gtk.sh`, `tests/gtk.Dockerfile`, `tests/gtk_desk.py` | a desk's taskbar and app menu under GTK 4 + the shell's CSS (Debian trixie, broadway, in a container) |
 
 ## Install and run
 
@@ -842,28 +637,15 @@ through evemu clones of the touchscreens (`compositor/duo-wc/tools/touch.py`):
 
 ## Wallpaper
 
-The home screen (both panels) and the lock screen show a picture (scaled to
-cover, 28 % black over it for the clock and the widgets, a little more on the
-lock screen) or, by default, the dark gradient look. The choice is
+The lock screen shows a picture (scaled to
+cover, darkened under the clock) or, by default, the dark gradient look. The choice is
 `~/.config/duo-shell/wallpaper.conf` (`key = value`, written by Duo
 Settings > Wallpaper): `source = default | file`, `file = /path`,
 `mode = same | span`, `bing = on | off`, `bing_market`, `dim` (per cent).
 `same` shows the picture on each panel; `span` lays one picture over the box
 around both panels, the hinge gap inside it (`wallpaper.source_rect`, from
 duo-wc's `get_outputs`, so the picture is continuous over the gap and follows
-`set_hinge_gap`, poses and rotation). The shell watches the file and the Bing
-directory (Gio file monitor) and decodes the picture once, in a thread
-(GdkPixbuf, at most 4096 px on its longer side), into one Gdk.Texture for
-both home screens; each draws its own part of it as it draws
-(`wallpicture.py`, a Gtk.Widget: `wallpaper.draw_rect` from duo-wc's
-layout, the GPU scales, trilinear). A rotation or a pose needs no new cut: a
-home screen given a new size asks duo-wc for the layout before its first
-frame at that size, so that frame already shows the right part (it used to
-be cut per panel 400 ms after the change, and the new cut popped in after
-duo-wc's turn animation, the owner, 2026-11-07); the state event's layout
-changes (hinge gap) redraw it. duo-lock reads the file when it locks and
-draws the same crop with cairo (`render_panel`). Nothing restarts, duo-wc is
-untouched.
+`set_hinge_gap`, poses and rotation).
 
 **Bing image of the day** (`bing = on`): `duo-wallpaper-bing`, a systemd
 **user** service run by a daily timer (`duo-wallpaper-bing.timer`: 04:00 plus up
@@ -884,13 +666,11 @@ never part of the repo or the image.
 Built-in pictures: Debian's `gnome-backgrounds` (the dark variants, in
 `/usr/share/backgrounds/gnome`; JPEG XL through `libjxl-gdk-pixbuf`), free
 licences: CC BY-SA 3.0 (Jakub Steiner; Amber by David Lapshin; see
-`/usr/share/doc/gnome-backgrounds/copyright`). The app grid's search entry
-is not focusable until it is tapped (opening the grid no longer flashes the
-keyboard up).
+`/usr/share/doc/gnome-backgrounds/copyright`).
 
 ## Opening the alarms from a clock (2026-11-08)
 
-A tap on the status bar's clock or on the home screen's clock and date opens
+A tap on the status bar's clock opens
 GNOME Clocks on its **Alarms** page, on that panel (`alarmsmodel.py`,
 `Shell.open_alarms`). Clocks 48 has no option, D-Bus method or exported
 action for a page (its "set-page" / Alt+2 is a widget action, not on the

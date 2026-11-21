@@ -74,7 +74,8 @@ OpenDuo's own parts are Debian packages built from this repository
 | Package | What |
 |---|---|
 | `openduo-duo-wc` | the dual-screen compositor (arm64) |
-| `openduo-duo-shell` | status bars, app grid, quick menu, lock screen |
+| `openduo-duo-shell` | the shell's services: notifications, lock screen, calls, SIM PIN |
+| `openduo-duo-folio` | Folio, the shell: the Journal, Today, the status bar |
 | `openduo-duo-apps` | how the preinstalled apps fit the phone |
 | `openduo-duo-settings` | Duo Settings |
 | `openduo-duo-screencast` | screen sharing and screenshots through the portal |

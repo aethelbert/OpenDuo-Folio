@@ -29,7 +29,7 @@ sudo pacman -S --needed squeekboard foot     # optional: on-screen keyboard, a t
 scripts/sim/duo-sim                 # builds duo-wc with the simulator, then runs it
 scripts/sim/duo-sim --no-build      # without the cargo build
 scripts/sim/duo-sim --sim-scale 0.4 # a smaller window (0.25..1; default 0.5)
-scripts/sim/duo-sim --shell folio    # the Folio shell (shell/duo-folio) instead of the classic one
+scripts/sim/duo-sim --shell services # duo-shell's services alone, without Folio (the default)
 scripts/sim/duo-sim --fresh         # start from an empty profile
 ```
 

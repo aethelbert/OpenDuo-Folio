@@ -88,7 +88,7 @@ class Taskbar(Gtk.Window):
         self.tray.set_child(tray_box)
         self.tray.set_can_focus(False)
         self.tray.update_property([Gtk.AccessibleProperty.LABEL], [_("Quick settings")])
-        self.tray.connect("clicked", lambda _b: shell.toggle_quick(self.monitor))
+        self.tray.connect("clicked", lambda _b: shell.open_shade(None))
 
         self.toast = Gtk.Label()
         self.toast.add_css_class("toast")

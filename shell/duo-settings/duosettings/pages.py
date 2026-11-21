@@ -2190,34 +2190,6 @@ class WallpaperPage(Page):
             self.caption.set_subtitle(copyright_)
 
 
-class HomePage(Page):
-    """The home screen and the app drawer (duo-shell's launcher.conf)."""
-
-    icon = "view-app-grid-symbolic"
-    title = _("Home & apps")
-
-    def build(self):
-        g = self.group(
-            _("App drawer"), _("Swipe up twice from the bottom edge, or the apps button.")
-        )
-        self.view = combo_row(
-            _("Show apps as"),
-            [_("Grid"), _("List (A to Z)")],
-            on_select=self.set_view,
-            subtitle=_("The list has a letter index at its right edge"),
-        )
-        g.add(self.view)
-
-    def shown(self):
-        select_quietly(self.view, system.DRAWER_VIEWS.index(system.drawer_view()))
-
-    def set_view(self, i):
-        try:
-            system.set_drawer_view(system.DRAWER_VIEWS[i])
-        except OSError:
-            self.toast(_("Could not save the setting"))
-
-
 from .aboutpage import AboutPage  # noqa: E402
 from .androidpage import AndroidPage  # noqa: E402
 from .appearancepage import AppearancePage  # noqa: E402
@@ -2251,7 +2223,6 @@ PAGES = [
     PrivacyPage,
     AndroidPage,
     WallpaperPage,
-    HomePage,
     DockPage,
     DateTimePage,
     RegionPage,

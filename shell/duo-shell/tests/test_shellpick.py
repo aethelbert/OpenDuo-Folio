@@ -1,5 +1,5 @@
-"""Which shell the session's `duo-shell` becomes: Folio only on request, never when it keeps
-failing (pure)."""
+"""Which shell the session's `duo-shell` becomes: Folio whenever it is installed, the shell's
+services alone for a while when Folio keeps failing (pure)."""
 
 import os
 import sys
@@ -12,31 +12,30 @@ from duoshell import shellpick  # noqa: E402
 
 
 class Decide(unittest.TestCase):
-    def test_classic_unless_asked_for(self):
-        self.assertEqual(shellpick.decide(False, True, [], 1000.0), (False, []))
-        self.assertEqual(shellpick.decide(True, False, [], 1000.0), (False, []))
-
-    def test_folio_when_asked_for_and_installed_records_the_start(self):
-        use, records = shellpick.decide(True, True, [], 1000.0)
+    def test_folio_whenever_installed_records_the_start(self):
+        use, records = shellpick.decide(True, [], 1000.0)
         self.assertTrue(use)
         self.assertEqual(records, ["1000.0"])
 
-    def test_three_starts_in_three_minutes_fall_back_for_good(self):
+    def test_not_installed_the_services_alone(self):
+        self.assertEqual(shellpick.decide(False, [], 1000.0), (False, []))
+
+    def test_three_starts_in_three_minutes_rest_then_folio_again(self):
         records = ["900.0", "950.0", "1000.0"]
-        use, records = shellpick.decide(True, True, records, 1010.0)
+        use, records = shellpick.decide(True, records, 1010.0)
         self.assertFalse(use)
-        self.assertIn(shellpick.FALLBACK, records)
-        # sticky: even much later, until the records are gone (a reboot clears /run)
-        use, _ = shellpick.decide(True, True, records, 99999.0)
-        self.assertFalse(use)
+        self.assertEqual(records, ["900.0", "950.0", "1000.0"])
+        # the services-only shell steps aside after RETRY_S: Folio gets its turn again
+        use, _ = shellpick.decide(True, records, 1000.0 + shellpick.RETRY_S)
+        self.assertTrue(use)
 
     def test_old_starts_do_not_count(self):
-        use, records = shellpick.decide(True, True, ["1.0", "2.0", "3.0"], 5000.0)
+        use, records = shellpick.decide(True, ["1.0", "2.0", "3.0"], 5000.0)
         self.assertTrue(use)
         self.assertEqual(records, ["5000.0"])  # the old ones are forgotten
 
     def test_garbage_in_the_records_is_ignored(self):
-        use, records = shellpick.decide(True, True, ["x", "", "1e999999"], 1000.0)
+        use, records = shellpick.decide(True, ["x", "", "1e999999", "fallback"], 1000.0)
         self.assertTrue(use)
         self.assertEqual(records, ["1000.0"])
 
@@ -46,14 +45,25 @@ class Files(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "folio-starts")
             self.assertEqual(shellpick.read_records(path), [])
-            shellpick.write_records(path, ["1.0", shellpick.FALLBACK])
-            self.assertEqual(shellpick.read_records(path), ["1.0", shellpick.FALLBACK])
+            shellpick.write_records(path, ["1.0", "2.0"])
+            self.assertEqual(shellpick.read_records(path), ["1.0", "2.0"])
 
     def test_choose_never_raises(self):
         # an unwritable record file must not stop the shell from starting
-        self.assertEqual(
-            shellpick.choose(flag="/nonexistent/flag", folio="/nonexistent/folio"), None
-        )
+        self.assertEqual(shellpick.choose(folio="/nonexistent/folio"), None)
+
+
+class Retry(unittest.TestCase):
+    def test_the_launcher_says_how_long_the_services_run_alone(self):
+        # main.py reads it with GTK loaded: tested where GTK is (the stdlib part here)
+        try:
+            from duoshell.main import retry_folio_s
+        except (ImportError, ValueError):
+            self.skipTest("GTK 4 not here")
+        self.assertEqual(retry_folio_s("600"), 600)
+        self.assertIsNone(retry_folio_s(None))
+        self.assertIsNone(retry_folio_s("0"))
+        self.assertIsNone(retry_folio_s("soon"))
 
 
 if __name__ == "__main__":

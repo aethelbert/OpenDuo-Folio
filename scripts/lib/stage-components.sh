@@ -18,7 +18,7 @@
 # touch component is staged without it (the runtime from the owner's phone
 # brings its own).
 #
-# Image components (no argument: all of these): duo-wc duo-shell duo-apps
+# Image components (no argument: all of these): duo-wc duo-shell duo-folio duo-apps
 # duo-settings duo-screencast battery power telephony plymouth android maint
 # hotspot firewall homecrypt devmode sensors stock. Package-only components
 # (named explicitly): touch nibfair.
@@ -29,7 +29,7 @@ OUT=${1:?usage: stage-components.sh OUTDIR [COMPONENT...]}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 shift
-IMAGE_COMPONENTS="duo-wc duo-shell duo-apps duo-settings duo-screencast battery power telephony plymouth
+IMAGE_COMPONENTS="duo-wc duo-shell duo-folio duo-apps duo-settings duo-screencast battery power telephony plymouth
 android maint hotspot firewall homecrypt devmode sensors stock"
 # shellcheck disable=SC2086  # the list is split into words on purpose
 [ $# -gt 0 ] || set -- $IMAGE_COMPONENTS
@@ -66,6 +66,15 @@ for c in "$@"; do
             "$S/portals.conf" "$S/org.duo2os.Shell.conf" "$S/lock/gen-protocols.py" "$S/install-files.sh" "$d/"
         cp -a "$S"/duoshell/*.py "$S"/duoshell/*.css "$d/duoshell/"
         cp -a "$S/icons" "$d/"
+        ;;
+    duo-folio)
+        # Folio, OpenDuo's shell (the session's duo-shell becomes it); folio-keep is a
+        # developer's tool for the time before Folio was in the packages: not staged
+        mkdir -p "$d/duofolio"
+        F=$R/shell/duo-folio
+        cp -a "$F/duo-folio" "$F/duo-folio-theme" "$F/duo-folio-journal" "$F/org.duo2os.Journal.desktop" \
+            "$F/install-files.sh" "$d/"
+        cp -a "$F"/duofolio/*.py "$d/duofolio/"
         ;;
     duo-apps | duo-settings | duo-screencast)
         tree "$R/shell/$c" "$d"

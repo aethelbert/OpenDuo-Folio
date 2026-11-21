@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -sE
-"""duo-shell: duo2-os's status bars and app grid (GTK4 + gtk4-layer-shell).
+"""duo-shell: OpenDuo's shell services; with duo-folio installed it becomes Folio (GTK4 +
+gtk4-layer-shell).
 
 libgtk4-layer-shell has to be loaded before GTK (and its libwayland-client)
 is, so it is loaded here, before anything imports Gtk.
@@ -18,16 +19,20 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-# With /etc/duo2/folio and duo-folio installed this process becomes Folio (duoshell/shellpick.py):
-# the session, its pid file and the trusted connection stay as they are.
+# With duo-folio installed this process becomes Folio, OpenDuo's shell (duoshell/shellpick.py):
+# the session, its pid file and the trusted connection stay as they are. Without it (or while
+# Folio keeps failing) the shell's services run alone.
 from duoshell import shellpick  # noqa: E402
 
 _folio = shellpick.choose()
 if _folio:
     try:
         os.execv(_folio, [_folio, *sys.argv[1:]])
-    except OSError as e:  # carry on as the classic shell
+    except OSError as e:  # carry on with the services alone
         print("duo-shell: cannot start %s: %s" % (_folio, e), file=sys.stderr, flush=True)
+elif shellpick.installed():
+    # Folio failed again and again: the services alone for a while, then Folio again (main.py).
+    os.environ["DUO_SHELL_RETRY_FOLIO_S"] = str(shellpick.RETRY_S)
 
 from duoshell import trust  # noqa: E402
 

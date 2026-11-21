@@ -128,6 +128,7 @@ class Manifest(unittest.TestCase):
         installers = {
             "duo-wc": "compositor/duo-wc",
             "duo-shell": "shell/duo-shell",
+            "duo-folio": "shell/duo-folio",
             "duo-apps": "shell/duo-apps",
             "duo-settings": "shell/duo-settings",
             "duo-screencast": "shell/duo-screencast",

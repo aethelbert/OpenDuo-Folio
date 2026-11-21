@@ -122,6 +122,20 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   touches (the pull across the hinge, a tile, the brightness, notifications
   with their buttons, dismiss, back, push up); not tried side by side, on
   one screen, or with many notifications.
+  Folio is the only shell now. OpenDuo's classic status bars, home screen,
+  app grid, quick menu, phone dock and its home wallpaper are removed from
+  duo-shell, which keeps the services Folio runs on (notifications, the lock
+  screen, calls, the SIM PIN, the volume keys, the peek and glance strips, a
+  desk's taskbar); Duo Settings' Home & apps page (the app grid's grid or
+  list) goes with them. The session's duo-shell becomes Folio whenever it is
+  installed (no flag file); if Folio fails three times in three minutes the
+  services run alone for ten minutes and Folio is tried again. Folio is an
+  image component and a package (`openduo-duo-folio`, in the whole-system
+  package) and applies its look for the apps at its first start. The pen's
+  button, a desk's tray and the administrator's remote bring duo-wc's shade
+  instead of the quick menu. `duo-sim` runs Folio by default. Tried on the
+  phone: Folio started on the trimmed duo-shell, notifications and the shade.
+  The image build and the packages were not built.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
   screen not tried on the phone yet. The Journal's ink keeps every pen

@@ -242,8 +242,8 @@ def render_panel(path, name, panels, mode, scale, cache=None):
 
 def decode(path, max_side=4096):
     """The whole picture as a GdkPixbuf, at most `max_side` px on its longer
-    side (the home screens cut their parts from it as they draw,
-    wallpicture.py), or None when the file cannot be read."""
+    side (the lock screen cuts its parts from it), or None when the file
+    cannot be read."""
     import gi
 
     gi.require_version("GdkPixbuf", "2.0")

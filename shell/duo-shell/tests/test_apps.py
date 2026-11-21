@@ -52,5 +52,23 @@ class AndroidLabels(unittest.TestCase):
         )
 
 
+class ShortNames(unittest.TestCase):
+    def test_the_shorter_name_under_an_icon(self):
+        self.assertEqual(apps.short_name("Firefox ESR", "Firefox ESR Web Browser"), "Firefox ESR")
+        self.assertEqual(apps.short_name("Text Editor", "Text Editor"), "Text Editor")
+        self.assertEqual(apps.short_name(None, "Files"), "Files")
+        self.assertEqual(apps.short_name("  ", "Files"), "Files")
+        self.assertEqual(apps.short_name(None, None), "")
+        self.assertEqual(
+            apps.short_name("Chromium Web Browser", "Chromium Web Browser", "Web Browser"),
+            "Chromium",
+        )
+        self.assertEqual(
+            apps.short_name("Firefox ESR", "Firefox ESR Web Browser", "Web Browser"), "Firefox ESR"
+        )
+        # A name that is only the generic name stays.
+        self.assertEqual(apps.short_name("Web Browser", None, "Web Browser"), "Web Browser")
+
+
 if __name__ == "__main__":
     unittest.main()

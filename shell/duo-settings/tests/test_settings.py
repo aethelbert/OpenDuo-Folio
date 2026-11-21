@@ -319,22 +319,6 @@ class System(unittest.TestCase):
             (lockstore.OK, lockstore.WRONG, lockstore.INVALID, lockstore.WAIT, lockstore.NO_PIN),
         )
 
-    def test_drawer_view_matches_the_shell(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "duo-shell", "launcher.conf")
-            self.assertEqual(system.drawer_view(path), "grid")
-            system.set_drawer_view("list", path)
-            self.assertEqual(system.drawer_view(path), "list")
-            shell_dir = os.path.join(os.path.dirname(HERE), "..", "duo-shell")
-            sys.path.insert(0, os.path.abspath(shell_dir))
-            try:
-                from duoshell import launchermodel
-            except ImportError:
-                self.skipTest("duo-shell not next to duo-settings")
-            self.assertEqual(launchermodel.read_view(path), "list")
-            launchermodel.write_view("grid", path)
-            self.assertEqual(system.drawer_view(path), "grid")
-
     def test_scale_and_idle(self):
         self.assertEqual(system.normalise_scale(2.5), "2.5")
         self.assertEqual(system.normalise_scale("2.6"), "2.5")

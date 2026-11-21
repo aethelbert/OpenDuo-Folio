@@ -1,12 +1,12 @@
-"""duo-shell: the status bars, app grid, quick menu, notifications, dock
-and volume keys of duo2-os, one process.
-
-One status bar per panel (GDK monitor = duo-wc output, by connector name);
-an app grid, a quick menu, a notification banner and a dock per panel, made
-when first needed. Everything the bars show is read here, on timers that
-stop while the screen is dark (duo-wc's event stream says when), so the
-shell costs nothing while the phone sleeps. The notification daemon
-(org.freedesktop.Notifications) lives here too.
+"""duo-shell: OpenDuo's shell services, one process: notifications (the
+org.freedesktop.Notifications daemon), the lock screen, calls, the SIM PIN,
+the volume keys, the peek and glance strips, a desk's taskbar, the questions
+duo-wc asks. The panels' bars and home screens are Folio's (shell/duo-folio,
+whose shell is this class with its panels: make_bar, make_home); the dock, the
+app drawer and the notification shade are duo-wc's own. Run alone (Folio not
+installed) it keeps these services with no bars or homes. What the bars show
+is read here, on timers that stop while the screen is dark (duo-wc's event
+stream says when), so the shell costs nothing while the phone sleeps.
 """
 
 import os
@@ -29,10 +29,8 @@ from . import (  # noqa: E402
     deskmodel,
     displaymodel,
     dockmodel,
-    homemodel,
     keyboardmodel,
     laptopkeys,
-    launchermodel,
     lockpad,
     lockstore,
     lockwatch,
@@ -47,22 +45,16 @@ from . import (  # noqa: E402
     wc,
 )  # noqa: E402
 from .androidstart import AndroidStart  # noqa: E402
-from .bar import StatusBar  # noqa: E402
 from .chargerwatch import ChargerWatch  # noqa: E402
 from .confirm import ConfirmSheet  # noqa: E402
 from .dbus import Bluetooth, Keyboard  # noqa: E402
 from .deskmenu import DeskMenu  # noqa: E402
 from .displayprompt import DisplayPrompt  # noqa: E402
-from .dock import Dock, app_index  # noqa: E402
-from .home import HomeScreen  # noqa: E402
-from .launcher import AppGrid, watch_apps  # noqa: E402
 from .notifications import NotificationCenter  # noqa: E402
-from .quickmenu import QuickMenu  # noqa: E402
 from .safetimer import keep_running  # noqa: E402
 from .simpin import SimPinDialog  # noqa: E402
 from .taskbar import Taskbar  # noqa: E402
 from .volumeosd import VolumeKeys, VolumeOsd  # noqa: E402
-from .wallpaperview import WallpaperWatch  # noqa: E402
 from .weather import Weather  # noqa: E402
 
 APP_ID = "org.duo2os.Shell"
@@ -74,13 +66,47 @@ def log(*args):
     print("duo-shell:", *args, flush=True)
 
 
+class NoBar:
+    """No status bar: duo-shell run alone (Folio draws the bars)."""
+
+    def __init__(self, monitor):
+        self.monitor = monitor
+
+    def update(self, _state):
+        pass
+
+    def present(self):
+        pass
+
+    def get_visible(self):
+        return False
+
+    def set_visible(self, _visible):
+        pass
+
+    def destroy(self):
+        pass
+
+
+class NoHome(NoBar):
+    """No home screen: duo-shell run alone (Folio draws the homes)."""
+
+    editing = False
+
+    def populate(self):
+        pass
+
+    def update_widgets(self):
+        pass
+
+    def set_desk(self, _desk):
+        pass
+
+
 class Shell:
     def __init__(self, app):
         self.app = app
         self.bars = {}
-        self.grids = {}
-        self.quicks = {}
-        self.docks = {}
         self.overview_labels = {}
         # Laptop mode's key labels, by panel (laptopkeys).
         self.laptop_keys = {}
@@ -103,7 +129,6 @@ class Shell:
             "bluetooth": None,
             "keyboard": False,
             "osk_output": None,
-            "grid_open_on": None,
             "overview": False,
             "notifications": [],
         }
@@ -138,11 +163,9 @@ class Shell:
         self.pen_battery = PenBattery(self)
         self.bluetooth = Bluetooth(self.bluetooth_changed, self.pen_battery_changed)
         self.keyboard = Keyboard(self.keyboard_changed)
-        self.apps_monitor = watch_apps(self.apps_changed)
+        self.apps_monitor = apps.watch_apps(self.apps_changed)
+        # A desk's taskbar keeps its pinned apps (dockmodel; the phone's dock is duo-wc's).
         self.pinned = dockmodel.load_pinned(dockmodel.config_path(), set(self.app_index()[0]))
-        self.home_layout = homemodel.load(
-            homemodel.config_path(), ["DSI-1", "DSI-2"], set(self.app_index()[0])
-        )
         self.weather = None
         self.weather = Weather(self.weather_changed)
         self.notifications = NotificationCenter(app, self, self.notifications_changed)
@@ -174,7 +197,7 @@ class Shell:
 
         self.ring_keys = RingKeys()
         # The mobile network (ModemManager): the bar's signal and operator,
-        # the quick menu's data tile, the SIM PIN dialog.
+        # duo-wc's shade reads the data itself, the SIM PIN dialog.
         self.sim_dialogs = {}
         self.sim_later = False
         self.state["mobile"] = {"present": False}
@@ -195,25 +218,22 @@ class Shell:
         except (ImportError, ValueError) as e:
             log("no ModemManager GI (%s): no mobile network in the shell" % e)
 
-        self.wallpaper = None
         self.sync_monitors()
-        self.wallpaper = WallpaperWatch(self)
-        self.wallpaper.apply()
         self.read_battery()
         self.read_wifi()
         self.start_timers()
 
-        # Vibration: the quick menu's switch, notifications vibrate (haptics.py).
+        # Vibration: Settings' switch, notifications vibrate (haptics.py).
         self.haptics = None
         try:
             from .haptics import Haptics
 
-            self.haptics = Haptics(self.refresh_quicks)
+            self.haptics = Haptics(self.refresh)
         except (ImportError, ValueError) as e:
             log("no haptics (%s)" % e)
 
         # Do not disturb: the switch, Calls' ringer silenced (dnd.py); the
-        # bar's icon and the quick menu's tile follow it.
+        # bar's icon follows it.
         self.dnd = None
         try:
             from .dnd import Dnd
@@ -229,7 +249,7 @@ class Shell:
         try:
             from .location import LocationAgent
 
-            self.location = LocationAgent(self, self.refresh_quicks, self.location_use_changed)
+            self.location = LocationAgent(self, self.refresh, self.location_use_changed)
         except (ImportError, ValueError) as e:
             log("no location agent (%s)" % e)
 
@@ -277,13 +297,13 @@ class Shell:
             log("no screen saver service (%s)" % e)
 
         # The administrator's remote (root only, on the system bus): the
-        # quick menu opened and closed without a touch (shellbus.py).
+        # shade opened and closed without a touch (shellbus.py; duo-wc's shade).
         self.shellbus = None
         try:
             from .shellbus import ShellBus
 
             self.shellbus = ShellBus(
-                self.open_quick, self.close_quicks, lambda: list(self.bars), log
+                self.open_shade, self.close_shade, lambda: list(self.bars), log
             )
         except (ImportError, ValueError, GLib.Error) as e:
             log("no system bus remote (%s)" % e)
@@ -317,9 +337,6 @@ class Shell:
                 log("panel gone: %s" % name)
                 self.bars.pop(name).destroy()
                 for table in (
-                    self.grids,
-                    self.quicks,
-                    self.docks,
                     self.overview_labels,
                     self.laptop_keys,
                     self.taskbars,
@@ -344,13 +361,9 @@ class Shell:
                 bar.update(self.state)
                 bar.present()
             if name not in self.homes:
-                if name not in self.home_layout:
-                    self.home_layout[name] = [[]]
                 home = self.make_home(monitor)
                 self.homes[name] = home
                 home.present()
-                if self.wallpaper is not None:
-                    self.wallpaper.schedule(100)
             # The peek / glance surface, made now and kept: showing it is a
             # redraw (ambient.py), so the strip is there as the phone opens.
             self.ambient_for(name)
@@ -359,68 +372,19 @@ class Shell:
         return False
 
     def make_bar(self, monitor):
-        """A panel's status bar (a shell with another look overrides this and make_home)."""
-        return StatusBar(self.app, self, monitor)
+        """A panel's status bar: Folio's (duofolio.app); alone, none."""
+        return NoBar(monitor)
 
     def make_home(self, monitor):
-        return HomeScreen(self.app, self, monitor)
-
-    # -- the home screen -------------------------------------------------------------
-
-    def set_home_layout(self, layout):
-        """A new home layout (home.py, the app grid's "Add to home screen"):
-        saved, and every home screen shows it."""
-        self.home_layout = layout
-        try:
-            homemodel.save(homemodel.config_path(), layout)
-        except OSError as e:
-            log("home: cannot save the layout: %s" % e)
-        for home in self.homes.values():
-            home.populate()
-
-    def add_to_home(self, desktop_id, name):
-        self.set_home_layout(homemodel.add(self.home_layout, name, desktop_id))
+        """A panel's home screen: Folio's; alone, none."""
+        return NoHome(monitor)
 
     def weather_changed(self):
         for home in getattr(self, "homes", {}).values():
             home.update_widgets()
 
-    def end_home_editing(self, name):
-        home = self.homes.get(name)
-        if home is not None and home.editing:
-            home.set_editing(False)
-            return True
-        return False
-
-    def grid_for(self, monitor):
-        name = monitor.get_connector()
-        grid = self.grids.get(name)
-        if grid is None:
-            grid = AppGrid(self.app, self, monitor)
-            self.grids[name] = grid
-        return grid
-
-    def toggle_grid(self, monitor):
-        self.grid_for(monitor).toggle()
-
-    def open_grid_on(self, name):
-        bar = self.bars.get(name)
-        if bar is None:
-            return
-        grid = self.grid_for(bar.monitor)
-        if not grid.get_visible() or grid.has_css_class("closing"):
-            grid.open_grid()
-
-    def grid_changed(self):
-        open_on = [n for n, g in self.grids.items() if g.get_visible()]
-        self.state["grid_open_on"] = open_on[0] if open_on else None
-        self.refresh()
-        self.sync_docks()
-
     def apps_changed(self):
         self._app_index = None
-        for grid in self.grids.values():
-            grid.populate()
         self.refresh_docks(force=True)
         for home in self.homes.values():
             home.populate()
@@ -474,51 +438,28 @@ class Shell:
             self.volume_osds[name] = osd
         return osd
 
-    # -- quick menu ----------------------------------------------------------------
+    # -- the notification shade (duo-wc's own: compositor/duo-wc/src/shadestate.rs) -
 
-    def quick_for(self, name):
-        monitor = self.monitor_named(name)
-        if monitor is None:
-            return None
-        quick = self.quicks.get(name)
-        if quick is None:
-            quick = QuickMenu(self.app, self, monitor)
-            self.quicks[name] = quick
-        return quick
+    def open_shade(self, name):
+        try:
+            wc.request("shade", action="open", output=name)
+        except (OSError, RuntimeError, ValueError) as e:
+            log("shade: %s" % e)
 
-    def open_quick(self, name):
-        quick = self.quick_for(name)
-        if quick is not None and (not quick.get_visible() or quick.closing is not None):
-            quick.open_menu()
-
-    def close_quicks(self):
-        for quick in self.quicks.values():
-            quick.close_menu()
-
-    def toggle_quick(self, monitor):
-        quick = self.quick_for(monitor.get_connector())
-        if quick is not None:
-            quick.toggle()
-
-    def quick_changed(self):
-        pass
+    def close_shade(self):
+        try:
+            wc.request("shade", action="close")
+        except (OSError, RuntimeError, ValueError) as e:
+            log("shade: %s" % e)
 
     def location_use_changed(self):
         self.state["location_in_use"] = bool(self.location is not None and self.location.in_use)
         self.refresh()
 
-    def refresh_quicks(self):
-        for quick in self.quicks.values():
-            if quick.get_visible():
-                quick.refresh()
-
     def notifications_changed(self):
         self.state["notifications"] = self.notifications.store.bar_icons()
         self.lock_notes_changed()
         self.refresh()
-        for quick in self.quicks.values():
-            if quick.get_visible():
-                quick.refresh_notifications()
 
     def toggle_overview(self):
         try:
@@ -530,18 +471,8 @@ class Shell:
 
     def app_index(self):
         if self._app_index is None:
-            self._app_index = app_index()
+            self._app_index = apps.app_index()
         return self._app_index
-
-    def dock_for(self, name):
-        monitor = self.monitor_named(name)
-        if monitor is None:
-            return None
-        dock = self.docks.get(name)
-        if dock is None:
-            dock = Dock(self.app, self, monitor)
-            self.docks[name] = dock
-        return dock
 
     def toggle_pin(self, desktop_id):
         self.pinned = dockmodel.toggle_pin(self.pinned, desktop_id)
@@ -553,39 +484,25 @@ class Shell:
         return desktop_id in self.pinned
 
     def refresh_docks(self, force=False):
-        for dock in self.docks.values():
-            if dock.get_visible():
-                dock.populate(force)
         for taskbar in self.taskbars.values():
             if taskbar.get_visible():
                 taskbar.populate(force)
 
-    def dock_used(self, dock):
-        if dock.mode == "peek":
-            dock.hide_dock()
-
     def dock_wanted(self, st, name):
-        return dockmodel.wanted(st, name)
+        """A desk's taskbar ("taskbar"), or nothing: the phone's dock is duo-wc's."""
+        want = dockmodel.wanted(st, name)
+        return want if want == "taskbar" else None
 
     def sync_docks(self):
-        """Which docks show, from duo-wc's state (dockmodel.wanted): the dock
-        on every panel the overview is on; a peeking dock goes when its
-        panel goes dark or a fullscreen window (a video) comes to its front."""
+        """A desk's taskbar (taskbar.py), from duo-wc's state (dockmodel.wanted)."""
         st = self.wc_state or {}
         for name in self.bars:
-            dock = self.docks.get(name)
             want = self.dock_wanted(st, name)
-            grid = self.grids.get(name)
-            if want == "home" and grid is not None and grid.get_visible():
-                want = None  # the app grid covers the home screen
             sim = self.sim_dialogs.get(name)
             if sim is not None and sim.get_visible():
                 want = None  # the SIM PIN dialog is over everything
             taskbar = self.taskbars.get(name)
             if want == "taskbar":
-                # A desk: its own taskbar (taskbar.py), not the phone's dock.
-                if dock is not None and dock.mode is not None:
-                    dock.hide_dock()
                 taskbar = self.taskbar_for(name)
                 if taskbar is not None and not taskbar.get_visible():
                     log("taskbar on %s" % name)
@@ -599,18 +516,6 @@ class Shell:
                 menu = self.desk_menus.get(name)
                 if menu is not None:
                     menu.close_menu()
-            if want is not None:
-                dock = self.dock_for(name)
-                if dock.mode != want:
-                    dock.show_dock(want)
-            elif dock is not None and dock.mode in ("taskbar", "overview", "home"):
-                dock.hide_dock()
-            elif dock is not None and dock.mode == "peek" and not dockmodel.may_peek(st, name):
-                dock.hide_dock()
-            elif (
-                dock is not None and sim is not None and sim.get_visible() and dock.mode is not None
-            ):
-                dock.hide_dock()
 
     # -- the overview's card labels ---------------------------------------------------
 
@@ -668,11 +573,7 @@ class Shell:
             elif bar.get_visible():
                 log("status bar on %s: away (a desk)" % name)
                 bar.set_visible(False)
-            if desk:
-                grid = self.grids.get(name)
-                if grid is not None and grid.get_visible():
-                    grid.close_grid()
-            else:
+            if not desk:
                 menu = self.desk_menus.get(name)
                 if menu is not None:
                     menu.close_menu()
@@ -702,9 +603,6 @@ class Shell:
         menu = self.desk_menu_for(name)
         if menu is None:
             return
-        quick = self.quicks.get(name)
-        if quick is not None and quick.get_visible():
-            quick.close_menu()
         menu.toggle()
 
     def desk_menu_changed(self):
@@ -757,7 +655,7 @@ class Shell:
 
     def sync_display_prompt(self):
         """The question about a display plugged in (displaymodel.asking), on
-        the panel in use; gone once answered (here, in the quick menu, by
+        the panel in use; gone once answered (here, in Settings, by
         duoctl) or unplugged."""
         st = self.wc_state or {}
         display = displaymodel.asking(st)
@@ -898,7 +796,7 @@ class Shell:
         (or `output`), unless the screen is off, the session is locked (the
         lock screen first: duo-wc shows nothing of the shell over it) or the
         user said "Not now" since the screen came on (`force`: the bar's or
-        the quick menu's SIM tap)."""
+        the shade's SIM tap)."""
         from . import mobilemodel
 
         request = mobilemodel.pin_request(self.state.get("mobile"))
@@ -945,7 +843,6 @@ class Shell:
                 taskbar.update(self.state)
         for home in self.homes.values():
             home.update_widgets()
-        self.refresh_quicks()
         if any(v.shown for v in self.ambient_views.values()):
             self.sync_ambient()  # the clock, the battery
 
@@ -1111,12 +1008,7 @@ class Shell:
                         ):  # a force-close question
                             sheet.close_sheet()
                 if st.get("overview"):
-                    # The overview covers the panels: a grid or a quick menu
-                    # would sit under it.
-                    for grid in self.grids.values():
-                        grid.close_grid()
-                    for quick in self.quicks.values():
-                        quick.close_menu()
+                    # The overview covers the panels: a desk's app menu would sit under it.
                     for menu in self.desk_menus.values():
                         menu.close_menu()
                 self.refresh()
@@ -1132,18 +1024,10 @@ class Shell:
                 # A display plugged, unplugged, or switched (desk / mirror).
                 self.sync_desks()
                 self.sync_display_prompt()
-                self.refresh_quicks()
             if any(c in changed for c in ("overview", "windows", "power")):
                 self.sync_overview_labels()
             if "windows" in changed:
                 self.refresh_docks()
-            if any(c in changed for c in ("pose", "hinge_gap", "overview")):
-                self.refresh_quicks()
-            if any(c in changed for c in ("pose", "hinge_gap", "rotation")) and self.wallpaper:
-                # The home screens cut their part of the picture as they
-                # draw: the layout is all they need (and a new size fetches
-                # it by itself, before its first frame).
-                self.wallpaper.layout_changed()
             if "posture" in changed:
                 self.posture_changed(st)
             if self.proximity is not None and any(
@@ -1206,9 +1090,6 @@ class Shell:
                 return
             log("power key twice: flashlight %s" % ("on" if value else "off"))
             torchmodel.write(led, value)
-            for quick in self.quicks.values():
-                if quick.get_visible():
-                    quick.refresh()
         elif action == "camera":
 
             def installed(desktop_id):
@@ -1235,73 +1116,31 @@ class Shell:
                 log("cannot start %s: %s" % (desktop_id, e.message))
 
     def edge_swipe(self, message):
-        """duo-wc's edge gestures (see the README's gesture map)."""
+        """duo-wc's edge gestures (see the README's gesture map): the shade, the dock and the
+        app drawer are duo-wc's own; back reaches the shell's surfaces, a long swipe on a desk
+        its app menu."""
         edge = message.get("edge")
         kind = message.get("kind", "long")
         output = message.get("output")
-        quick = self.quicks.get(output)
-        shade = quick is not None and quick.get_visible()
-        if edge == "top":
-            log("swipe down on %s: quick menu" % output)
-            self.open_quick(output)
-            return
         if edge in ("left", "right"):
             if message.get("to") in ("shell", "none"):
                 self.back_on(output)
             return
-        if edge != "bottom":
-            return
-        if shade:
-            # The quick menu is pulled down: a swipe up closes it.
-            log("swipe up (%s) on %s: quick menu closes" % (kind, output))
-            quick.close_menu()
-            return
-        if kind == "hold":
-            return  # duo-wc opened its task overview (the docks follow its state)
-        if kind == "home":
-            # duo-wc set the panel's windows aside: the home screen shows.
-            grid = self.grids.get(output)
-            if grid is not None:
-                grid.close_grid()
-            log("swipe up (long) on %s: home" % output)
-            return
-        if kind == "short":
-            if not dockmodel.may_peek(self.wc_state, output):
-                log("swipe up (short) on %s: no dock over a fullscreen window" % output)
-                return
-            dock = self.dock_for(output)
-            if dock is not None and dock.mode is None:
-                log("swipe up (short) on %s: dock" % output)
-                dock.show_dock("peek")
+        if edge != "bottom" or kind in ("hold", "home", "short"):
             return
         if deskmodel.is_desk(self.wc_state, output):
-            # A desk has the app menu, not the phone's app grid.
             log("swipe up (%s) on %s: the desk's app menu" % (kind, output))
             self.toggle_desk_menu(output)
-            return
-        # A long swipe on a panel that shows home already: the app grid.
-        log("swipe up (%s) on %s: app grid" % (kind, output))
-        self.open_grid_on(output)
 
     def window_front(self, message):
         """A window came to the front by itself (a new one, an app's
-        activation): the app grid and the quick menu on its panels make
-        way. They are layer surfaces above the windows, and a window that
-        opened on a panel with the grid open sat under it (the owner,
-        2026-11-12: Text Editor under the app grid)."""
-        for output in launchermodel.front_outputs(message):
+        activation): a desk's app menu there makes way (a layer surface above
+        the windows, the window would sit under it)."""
+        for output in deskmodel.front_outputs(message):
             menu = self.desk_menus.get(output)
             if menu is not None and menu.get_visible():
                 log("window %s in front on %s: app menu closes" % (message.get("window"), output))
                 menu.close_menu()
-            grid = self.grids.get(output)
-            if grid is not None and grid.get_visible():
-                log("window %s in front on %s: app grid closes" % (message.get("window"), output))
-                grid.close_grid()
-            quick = self.quicks.get(output)
-            if quick is not None and quick.get_visible():
-                log("window %s in front on %s: quick menu closes" % (message.get("window"), output))
-                quick.close_menu()
 
     def ask_force_close(self, message):
         """An overview card's force-close button: ask first (unsaved data is
@@ -1336,22 +1175,15 @@ class Shell:
         sheet.ask_action(message.get("id"), message.get("action"), message.get("detail"))
 
     def back_on(self, output):
-        """Back on a panel where a shell surface is up: the topmost closes
-        (the SIM PIN dialog: "Not now"; the quick menu, the app grid, the
-        home screen's edit mode)."""
+        """Back on a panel where a shell surface is up: the SIM PIN dialog's
+        "Not now"; a desk's app menu closes."""
         sim = self.sim_dialogs.get(output)
         if sim is not None and sim.get_visible():
             self.sim_prompt_later()
             return
-        quick = self.quicks.get(output)
-        if quick is not None and quick.get_visible():
-            quick.close_menu()
-            return
-        grid = self.grids.get(output)
-        if grid is not None and grid.get_visible():
-            grid.close_grid()
-            return
-        self.end_home_editing(output)
+        menu = self.desk_menus.get(output)
+        if menu is not None and menu.get_visible():
+            menu.close_menu()
 
     def wake_for_call(self):
         """A call rings in: the screen lights by itself (Calls' window, or
@@ -1544,11 +1376,6 @@ class Shell:
         else:
             log("screen off: timers stopped")
             self.stop_timers()
-            for quick in self.quicks.values():
-                quick.close_menu()
-            for dock in self.docks.values():
-                if dock.mode == "peek":
-                    dock.hide_dock()
             for banner in self.notifications.banners.values():
                 banner.hide_banner()
             for osd in self.volume_osds.values():
@@ -1679,7 +1506,7 @@ def start_lock(channel=None):
 
 
 def main(argv=None):
-    # Children (the apps the grid starts) must not inherit the layer-shell
+    # Children (the apps the shell starts) must not inherit the layer-shell
     # preload, if the wrapper used one, nor the trusted Wayland connection's
     # number (GTK has the display open by now: see trust.py).
     os.environ.pop("LD_PRELOAD", None)
@@ -1699,6 +1526,22 @@ def main(argv=None):
         if "shell" not in holder:
             application.hold()
             holder["shell"] = Shell(application)
+            retry = retry_folio_s(os.environ.pop("DUO_SHELL_RETRY_FOLIO_S", None))
+            if retry:
+                # Folio kept failing (shellpick): these services alone for a while, then the
+                # session starts duo-shell again and Folio gets its turn.
+                log("Folio failed again and again: the services alone, Folio again in %d s" % retry)
+                GLib.timeout_add_seconds(retry, lambda: application.quit() and False)
 
     app.connect("activate", activate)
     return app.run(argv if argv is not None else sys.argv[:1])
+
+
+def retry_folio_s(value):
+    """The seconds the services run alone before Folio is tried again (the launcher's
+    DUO_SHELL_RETRY_FOLIO_S), or None."""
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None

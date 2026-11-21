@@ -124,3 +124,15 @@ def tray_battery(battery):
     reads it): "57%" or "" when unknown."""
     percent = (battery or (None, None))[0]
     return "" if percent is None else "%d%%" % percent
+
+
+def front_outputs(message):
+    """The panels a `window_front` event from duo-wc names (a window came
+    to the front there by itself: a new window, an app's activation): a
+    desk's app menu there makes way, or the window would sit under it (a
+    layer surface above the windows). Anything that is not a list of panel
+    names: none."""
+    outputs = message.get("outputs") if isinstance(message, dict) else None
+    if not isinstance(outputs, list):
+        return []
+    return [o for o in outputs if isinstance(o, str) and o]

@@ -1,20 +1,20 @@
 """Which shell the session's `duo-shell` becomes.
 
-The session starts `duo-shell` and starts it again when it exits. With the flag file
-/etc/duo2/folio and duo-folio installed it becomes Folio (shell/duo-folio) instead, so the
-session script is untouched. Folio that keeps failing falls back to this shell for good (until
-reboot): three starts within three minutes. Removing the flag file is the way back. Stdlib only:
-this runs before anything else is loaded and must never stop the shell from starting.
+The session starts `duo-shell` and starts it again when it exits. With duo-folio installed it
+becomes Folio (shell/duo-folio), OpenDuo's shell. Folio that keeps failing (three starts within
+three minutes) gives way to this shell's services alone (notifications, the lock screen, calls),
+which step aside after RETRY_S so Folio is tried again. Stdlib only: this runs before anything
+else is loaded and must never stop the shell from starting.
 """
 
 import os
 import time
 
-FLAG = "/etc/duo2/folio"
 FOLIO = "/usr/local/bin/duo-folio"
 WINDOW_S = 180
 MAX_STARTS = 3
-FALLBACK = "fallback"
+# The services alone run this long before Folio is tried again (main.py exits then).
+RETRY_S = 600
 
 
 def _starts(records, now):
@@ -29,15 +29,13 @@ def _starts(records, now):
     return out
 
 
-def decide(flag: bool, installed: bool, records: list[str], now: float):
+def decide(installed: bool, records: list[str], now: float):
     """(use Folio?, the records to keep). Pure."""
-    if not (flag and installed):
-        return False, list(records)
-    if FALLBACK in records:
+    if not installed:
         return False, list(records)
     recent = _starts(records, now)
     if len(recent) >= MAX_STARTS:
-        return False, [*(repr(t) for t in recent), FALLBACK]
+        return False, [repr(t) for t in recent]
     return True, [*(repr(t) for t in recent), repr(now)]
 
 
@@ -54,18 +52,19 @@ def write_records(path: str, records: list[str]) -> None:
         f.write("\n".join(records) + "\n")
 
 
-def choose(flag: str = FLAG, folio: str = FOLIO, now: float | None = None):
+def installed(folio: str = FOLIO) -> bool:
+    return os.access(folio, os.X_OK)
+
+
+def choose(folio: str = FOLIO, now: float | None = None):
     """The path of duo-folio to exec instead of this shell, or None. Never raises."""
     try:
         runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
         path = os.path.join(runtime, "folio-starts")
         use, records = decide(
-            os.path.exists(flag),
-            os.access(folio, os.X_OK),
-            read_records(path),
-            time.time() if now is None else now,
+            installed(folio), read_records(path), time.time() if now is None else now
         )
-        if os.path.exists(flag) or records:
+        if records:
             try:
                 write_records(path, records)
             except OSError:

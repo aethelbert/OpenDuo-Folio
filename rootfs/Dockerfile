@@ -41,7 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-gi python3-gi-cairo python3-cairo python3-cffi-backend python3-pywayland \
         gir1.2-gtk-4.0 gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 gir1.2-graphene-1.0 \
-        gir1.2-pango-1.0 gir1.2-gdkpixbuf-2.0 libjxl-gdk-pixbuf gnome-backgrounds squeekboard phosh-osk-stub libpresage-data hunspell-hu dconf-gsettings-backend dconf-cli adwaita-icon-theme \
+        gir1.2-pango-1.0 gir1.2-gdkpixbuf-2.0 libjxl-gdk-pixbuf gnome-backgrounds fonts-manrope squeekboard phosh-osk-stub libpresage-data hunspell-hu dconf-gsettings-backend dconf-cli adwaita-icon-theme \
         dbus-daemon dbus-user-session at-spi2-core libglib2.0-bin librsvg2-common libnotify-bin wayland-protocols \
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr grim gnome-text-editor wayland-utils \
         alsa-utils alsa-ucm-conf pipewire pipewire-pulse pipewire-alsa wireplumber \
