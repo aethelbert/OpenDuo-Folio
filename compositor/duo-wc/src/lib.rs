@@ -16,6 +16,7 @@ pub mod cli;
 pub mod config;
 pub mod desk;
 pub mod dialog;
+pub mod dockmodel;
 pub mod dockprefs;
 pub mod drawer;
 pub mod events;
