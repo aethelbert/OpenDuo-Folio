@@ -19,6 +19,7 @@ pub mod dialog;
 pub mod dockmodel;
 pub mod dockprefs;
 pub mod drawer;
+pub mod drawermodel;
 pub mod events;
 pub mod extout;
 pub mod fkeys;
