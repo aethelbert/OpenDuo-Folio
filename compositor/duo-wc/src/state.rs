@@ -540,6 +540,8 @@ pub struct DuoWc {
     pub handle_gfx: crate::fx::Gfx,
     /// The strips kept clear for the handle at the panels' bottoms (crate::handle), per output.
     pub handle_rooms: Vec<(String, i32)>,
+    /// The colour of the app beside each panel's handle strip (crate::tint), per output.
+    pub handle_tints: Vec<(String, [u8; 3])>,
     /// Edge swipes are recognised (the config's `edge_swipe`).
     pub edge_swipe: bool,
     /// Touches held at an edge, by seat slot.
@@ -1842,6 +1844,7 @@ impl DuoWc {
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
         let handle_plan = self.handle_plan(&output.name());
+        let handle_fill = self.handle_fill(&output.name());
         let folio_glass = self.folio_shell();
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;
         // The pointer's cursor, in front of everything (crate::pointer).
@@ -1858,6 +1861,7 @@ impl DuoWc {
             &mut device.renderer,
             &output.name(),
             &handle_plan,
+            handle_fill,
             scale_h,
         );
         osk.extend(self.osk.elements(&mut device.renderer, output));
@@ -2200,15 +2204,26 @@ impl DuoWc {
             self.zone_of(output, true, false)
         } else {
             let mut zone = layer_map_for_output(output).non_exclusive_zone();
-            // Folio's keyboard (duo-wc's own, crate::fkstate) takes its room off the bottom, the
-            // handle's strip (crate::handle) at least.
-            let room = self.osk_room(&output.name()).max(self.handle_room(&output.name()));
+            // Folio's keyboard (duo-wc's own, crate::fkstate) takes its room off the bottom.
+            let room = self.osk_room(&output.name());
             if room > 0 {
                 let size = self.space.output_geometry(output).map(|g| g.size.h).unwrap_or(0);
                 let bottom = size - room;
                 if zone.loc.y + zone.size.h > bottom {
                     zone.size.h = (bottom - zone.loc.y).max(0);
                 }
+            }
+            // The handle's strip along the absolute bottom (crate::handle), kept clear.
+            let handle = self.handle_room(&output.name());
+            if handle > 0 {
+                let size = self.space.output_geometry(output).map(|g| (g.size.w, g.size.h)).unwrap_or((0, 0));
+                let (x, y, w, h) = crate::handle::clear_of(
+                    (zone.loc.x, zone.loc.y, zone.size.w, zone.size.h),
+                    size,
+                    self.home_edge(&output.name()),
+                    handle,
+                );
+                zone = Rectangle::new((x, y).into(), (w, h).into());
             }
             zone
         }
@@ -2298,7 +2313,18 @@ impl DuoWc {
             .collect();
         // Folio's keyboard drawn by duo-wc keeps its room as a bar would (the
         // shell's room strip did; spanning windows shrink above it too).
-        let room = self.osk_room(&output.name()).max(self.handle_room(&output.name()));
+        let room = self.osk_room(&output.name());
+        let handle = self.handle_room(&output.name());
+        if bars && handle > 0 {
+            // the handle's strip along the absolute bottom (crate::handle), as a bar's
+            let edge = match self.home_edge(&output.name()) {
+                crate::gesture::Edge::Bottom => crate::layout::ZoneEdge::Bottom,
+                crate::gesture::Edge::Top => crate::layout::ZoneEdge::Top,
+                crate::gesture::Edge::Left => crate::layout::ZoneEdge::Left,
+                crate::gesture::Edge::Right => crate::layout::ZoneEdge::Right,
+            };
+            zones.push((edge, handle));
+        }
         if bars && room > 0 {
             zones.push((crate::layout::ZoneEdge::Bottom, room));
         }

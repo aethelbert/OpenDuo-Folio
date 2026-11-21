@@ -310,7 +310,12 @@ pub fn view(
     let whole = Rect::new(s.x, s.y, s.w, s.h);
     // the handle's strip under a docked keyboard stays see-through: the handle is drawn over
     // nothing (no ground, no blur: the owner found the glass there slow)
-    let ground = Rect::new(s.x, s.y, s.w, (s.h - s.nav).max(0.0));
+    let ground = Rect::new(
+        s.x + s.side_nav.0,
+        s.y,
+        (s.w - s.side_nav.0 - s.side_nav.1).max(0.0),
+        (s.h - s.nav).max(0.0),
+    );
     v.ground = ground;
     let c = content(s);
     let (x0, y0, w) = (c.x, c.y, c.w);
@@ -720,6 +725,19 @@ mod tests {
         assert!(v.hits.iter().any(|(r, h)| *h == Hit::Button(Button::Hide) && r.y < s.y + s.h - s.nav));
         assert_ne!(v.hit(s.x + s.w - 20.0, s.y + s.h - 4.0), Some(Hit::Button(Button::Hide)));
         assert!(v.laid.iter().all(|k| k.y + k.h <= s.y + s.h - s.nav + 1e-9));
+    }
+
+    #[test]
+    fn the_handle_strip_at_a_side_is_see_through_too() {
+        // stacked: the handle runs down the right side (the absolute bottom); no ground there
+        let (s, _) = crate::fkplace::surfaces_with(&stacked(), None, Mode::Full, &base(), |_| {
+            crate::fkplace::Nav::Right
+        });
+        let s = &s[0];
+        let theme = Theme::default();
+        let v = render(s, &state(&[], Adjust::No, false, &theme, &us), opts());
+        assert_eq!(v.ground.x + v.ground.w, s.x + s.w - crate::fkplace::NAV_H);
+        assert_eq!(v.ground.y + v.ground.h, s.y + s.h);
     }
 
     #[test]

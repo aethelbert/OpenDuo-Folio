@@ -337,6 +337,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         shade: Default::default(),
         handle_gfx: Default::default(),
         handle_rooms: Vec::new(),
+        handle_tints: Vec::new(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),

@@ -414,8 +414,6 @@ pub enum Release {
     Drop,
     /// Nothing: the card goes back.
     SnapBack,
-    /// Folio: flicked towards the hinge: the window goes to the other panel.
-    MoveAcross,
 }
 
 /// The verdict when a finger lets go of a card: `drag` is what the finger
@@ -447,8 +445,8 @@ pub fn release(drag: Drag, dx: f64, dy: f64, thumb_h: f64) -> Release {
 //
 // Each panel shows its windows as one column of large cards that scrolls ALONG the hinge
 // (vertically with the panels side by side, sideways when they are stacked). Across it, a card
-// swiped AWAY from the hinge closes its window, and one flicked TOWARDS the hinge goes to the
-// other panel. A tap opens; held still first, a card is carried as before (the span band).
+// swiped to either side closes its window. A tap opens; held still first, a card is carried to a
+// screen, the other screen or across both (the span band), as a window by its handle.
 
 /// The way a panel's column scrolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,12 +459,6 @@ pub enum Axis {
 
 /// A card's share of its panel's width across the column.
 pub const COLUMN_SHARE: f64 = 0.78;
-/// A flick towards the hinge: at least this far (px) ...
-pub const FLICK_DISTANCE: f64 = 40.0;
-/// ... within this long (s), or this share of the card's width however slow.
-pub const FLICK_SECONDS: f64 = 0.35;
-/// See [`FLICK_SECONDS`].
-pub const FLICK_SHARE: f64 = 0.45;
 
 /// The column's axis for a panel whose other panel lies `toward`.
 pub fn axis_for(toward: Option<Dir>) -> Axis {
@@ -637,16 +629,11 @@ pub fn classify_folio(dx: f64, dy: f64, axis: Axis) -> Drag {
     }
 }
 
-/// The verdict for a card let go after `(dx, dy)` in `seconds` (Folio): away from the hinge
-/// far enough closes it, a flick towards it moves it across, else it goes back.
-pub fn release_folio(
-    drag: Drag,
-    dx: f64,
-    dy: f64,
-    seconds: f64,
-    toward: Option<Dir>,
-    card_w: f64,
-) -> Release {
+/// The verdict for a card let go after `(dx, dy)` (Folio): swiped across its column far enough,
+/// to either side, closes it (the owner, 2026-11-21: stacked and side by side, left or right;
+/// until then a flick towards the hinge moved the window across, which a held card's carry does
+/// now); else it goes back.
+pub fn release_folio(drag: Drag, dx: f64, dy: f64, toward: Option<Dir>, card_w: f64) -> Release {
     match drag {
         Drag::Pending => Release::Activate,
         Drag::Scroll => Release::SnapBack,
@@ -659,22 +646,12 @@ pub fn release_folio(
         }
         Drag::Dismiss => {
             let needed = CLOSE_DISTANCE.min(card_w * CLOSE_SHARE);
-            let (ix, iy) = inward(toward);
-            if toward.is_none() {
-                // One panel: no hinge to flick to; either way across closes.
-                let away = match axis_for(None) {
-                    Axis::Vertical => dx.abs(),
-                    Axis::Horizontal => dy.abs(),
-                };
-                return if away >= needed { Release::Close } else { Release::SnapBack };
-            }
-            let towards = dx * ix + dy * iy;
-            if -towards >= needed {
+            let across = match axis_for(toward) {
+                Axis::Vertical => dx.abs(),
+                Axis::Horizontal => dy.abs(),
+            };
+            if across >= needed {
                 Release::Close
-            } else if (towards >= FLICK_DISTANCE && seconds <= FLICK_SECONDS)
-                || towards >= card_w * FLICK_SHARE
-            {
-                Release::MoveAcross
             } else {
                 Release::SnapBack
             }
@@ -843,23 +820,20 @@ mod tests {
     }
 
     #[test]
-    fn folio_away_closes_a_flick_in_moves_across() {
-        let right = Some(Dir::Right); // the left panel: the hinge is to the right
+    fn folio_a_swipe_left_or_right_closes() {
+        // the owner: stacked or side by side, a card swiped to the left or the right closes;
+        // nothing is flicked across any more (a card is held and carried for that)
         let w = 420.0;
-        assert_eq!(release_folio(Drag::Dismiss, -160.0, 0.0, 0.4, right, w), Release::Close);
-        assert_eq!(release_folio(Drag::Dismiss, -40.0, 0.0, 0.4, right, w), Release::SnapBack);
-        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.15, right, w), Release::MoveAcross); // quick
-        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.9, right, w), Release::SnapBack); // slow, short
-        assert_eq!(release_folio(Drag::Dismiss, 200.0, 0.0, 0.9, right, w), Release::MoveAcross); // far
-                                                                                                  // the right panel mirrors it
-        let left = Some(Dir::Left);
-        assert_eq!(release_folio(Drag::Dismiss, 160.0, 0.0, 0.4, left, w), Release::Close);
-        assert_eq!(release_folio(Drag::Dismiss, -60.0, 0.0, 0.15, left, w), Release::MoveAcross);
-        // no other panel: nowhere to move, away still closes
-        assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, 0.15, None, w), Release::SnapBack);
-        assert_eq!(release_folio(Drag::Pending, 0.0, 0.0, 0.1, right, w), Release::Activate);
-        assert_eq!(release_folio(Drag::Scroll, 0.0, 300.0, 0.3, right, w), Release::SnapBack);
-        assert_eq!(release_folio(Drag::Lifted, 50.0, 40.0, 1.0, right, w), Release::Drop);
+        for toward in [Some(Dir::Right), Some(Dir::Left), None] {
+            assert_eq!(release_folio(Drag::Dismiss, -160.0, 0.0, toward, w), Release::Close, "{toward:?}");
+            assert_eq!(release_folio(Drag::Dismiss, 160.0, 0.0, toward, w), Release::Close, "{toward:?}");
+            assert_eq!(release_folio(Drag::Dismiss, 60.0, 0.0, toward, w), Release::SnapBack, "{toward:?}");
+            assert_eq!(release_folio(Drag::Dismiss, -40.0, 0.0, toward, w), Release::SnapBack, "{toward:?}");
+        }
+        assert_eq!(release_folio(Drag::Pending, 0.0, 0.0, Some(Dir::Right), w), Release::Activate);
+        assert_eq!(release_folio(Drag::Scroll, 0.0, 300.0, Some(Dir::Right), w), Release::SnapBack);
+        // held, then carried: dropped where the finger lets go
+        assert_eq!(release_folio(Drag::Lifted, 50.0, 40.0, Some(Dir::Right), w), Release::Drop);
     }
 
     const PANEL: (f64, f64) = (538.0, 757.0);

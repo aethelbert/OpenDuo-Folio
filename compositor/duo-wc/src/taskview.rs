@@ -94,10 +94,8 @@ pub struct CardTouch {
     /// The carried card's picture (global), on springs: under the finger,
     /// or across the hinge ahead of it when the other panel is the target.
     pub ghost: Option<crate::spring::RectSpring>,
-    /// Folio: the panel's column scroll when it went down, and when it went down (a flick).
+    /// Folio: the panel's column scroll when it went down.
     pub scroll0: f64,
-    /// See `scroll0`.
-    pub t0: Instant,
 }
 
 impl CardTouch {
@@ -504,7 +502,7 @@ impl DuoWc {
     }
 
     /// Where the hinge is from `output` for Folio's swipes on its cards: side by side
-    /// towards the other lit panel (outwards closes, a flick inwards moves the app over),
+    /// towards the other lit panel (the column's axis: a swipe across it, either way, closes),
     /// stacked none (one column over both: sideways closes).
     fn folio_toward(&self, output: &Output) -> Option<Dir> {
         match self.folio_mode() {
@@ -522,7 +520,7 @@ impl DuoWc {
         }
     }
 
-    /// The panel a card flicked towards the hinge goes to (Folio: the other lit panel).
+    /// The panel a card's move button sends its window to (Folio: the other lit panel).
     fn move_target(&self, output: &Output) -> Option<Output> {
         match self.folio_mode() {
             Some(FolioMode::One(_)) => self.overview_lit().into_iter().find(|o| o != output),
@@ -1236,7 +1234,6 @@ impl DuoWc {
                 arrived: None,
                 ghost: None,
                 scroll0: self.taskview.scroll.get(&self.scroll_key(output)).copied().unwrap_or(0.0),
-                t0: Instant::now(),
             },
         );
         if matches!(hit, Hit::Card(_)) {
@@ -1632,16 +1629,11 @@ impl DuoWc {
                 let card_global = card.thumb.offset(geometry.loc.x as f64, geometry.loc.y as f64);
                 let verdict = if self.overview_folio(&output) {
                     let toward = self.folio_toward(&output);
-                    let seconds = touch.t0.elapsed().as_secs_f64();
-                    overview::release_folio(touch.drag, dx, dy, seconds, toward, card.thumb.w)
+                    overview::release_folio(touch.drag, dx, dy, toward, card.thumb.w)
                 } else {
                     overview::release(touch.drag, dx, dy, card.thumb.h)
                 };
                 match verdict {
-                    Release::MoveAcross => {
-                        info!(id, "overview: a card flicked towards the hinge: to the other panel");
-                        self.overview_move_across(&window, &output);
-                    }
                     Release::Activate => {
                         self.overview_switch_to(&window, &output);
                         // The window grows out of its card into its place.
@@ -1692,12 +1684,24 @@ impl DuoWc {
         match target {
             None => {}
             Some(Target::Panel(name)) => {
-                if placement == Placement::Output(name.clone()) && !in_split {
+                let folio = self.folio_mode().is_some();
+                let moved = placement != Placement::Output(name.clone()) || in_split;
+                if moved {
+                    self.set_placement(window, Placement::Output(name.clone()));
+                }
+                if folio {
+                    // Folio (the owner): as a window carried by its handle, it opens on the
+                    // screen it was dropped on, the overview closes
+                    if let Some(output) = self.output_by_name(&name) {
+                        self.overview_switch_to(window, &output);
+                    }
+                    return;
+                }
+                if !moved {
                     return;
                 }
                 // Moved (or out of its split): the overview stays open, the
                 // card shows up in that panel's grid.
-                self.set_placement(window, Placement::Output(name));
                 self.refresh_keyboard_focus();
             }
             Some(Target::Half(name, side)) => {

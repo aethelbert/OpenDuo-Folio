@@ -77,14 +77,15 @@ pub fn dominant_colour(pixels: &[u8]) -> Option<[u8; 3]> {
     Some([(sum[0] / count) as u8, (sum[1] / count) as u8, (sum[2] / count) as u8])
 }
 
-/// Render the scene off-screen and read back only `strip` (buffer px, the output upright):
-/// RGBA pixels. The status bar's tint samples the top of the app under it this way.
-pub fn capture_strip(
+/// Strips of what `output` shows now (its scene rendered off screen once, each strip read
+/// from it; an empty result for a strip that could not be read): RGBA rows, physical px in the
+/// output's upright frame.
+pub fn capture_strips(
     renderer: &mut GlesRenderer,
     output: &Output,
     elements: &[Element],
-    strip: Rectangle<i32, BufferCoords>,
-) -> Result<Vec<u8>> {
+    strips: &[Rectangle<i32, BufferCoords>],
+) -> Result<Vec<Vec<u8>>> {
     let mode = output.current_mode().context("the output has no mode")?;
     let size = output.current_transform().transform_size(mode.size);
     let scale = output.current_scale().fractional_scale();
@@ -97,12 +98,16 @@ pub fn capture_strip(
     damage
         .render_output(renderer, &mut framebuffer, 0, elements, crate::backend::BACKGROUND)
         .map_err(|err| anyhow::anyhow!("failed to render the scene: {err}"))?;
-    let mapping = renderer
-        .copy_framebuffer(&framebuffer, strip, Fourcc::Abgr8888)
-        .map_err(|err| anyhow::anyhow!("failed to read the strip: {err}"))?;
-    let pixels =
-        renderer.map_texture(&mapping).map_err(|err| anyhow::anyhow!("failed to map the strip: {err}"))?;
-    Ok(pixels.to_vec())
+    let mut out = Vec::with_capacity(strips.len());
+    for strip in strips {
+        let pixels = renderer
+            .copy_framebuffer(&framebuffer, *strip, Fourcc::Abgr8888)
+            .ok()
+            .and_then(|mapping| renderer.map_texture(&mapping).ok().map(|p| p.to_vec()))
+            .unwrap_or_default();
+        out.push(pixels);
+    }
+    Ok(out)
 }
 
 /// Write RGBA pixels out as a PNG (fast compression: the picture is for

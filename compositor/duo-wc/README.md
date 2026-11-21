@@ -1177,26 +1177,28 @@ the files kept their `dock` names.
   Adwaita theme (what it inherits, hicolor, pixmaps), SVG through resvg (0.50, no text or images
   inside SVGs), PNG through the png crate, drawn on a thread of their own into
   `~/.cache/duo-wc/icons` and handed back to the event loop; a quiet placeholder until then.
-- **Opening.** The swipe up from the bottom of the screen as the phone is held
-  (`handle::home_edge`: the panel's own bottom in every posture; stacked, only the lower panel's,
-  the upper one's faces the hinge) pulls the drawer in with the finger on the home screen. Over an
-  app: held sideways (stacked, or one screen turned: `handle::bottom_opens_drawer`) the swipe
-  always pulls the drawer (the owner: never back, always the drawer); upright it carries the app
-  (home, the other screen) and a short carry let go with nothing targeted opens the drawer
-  (`windrag::swipe_carry_shows_dock`). Held still, the swipe opens the overview in every posture.
-  A tap beside it, a launch, back, a window opening or a change of the panels' layout puts it
-  away.
-- **The drawer** is a sheet on the screen swiped on (`drawermodel::sheet`), from its bottom, below
-  Folio's bar, never the whole screen; its own grid stacked and side by side. **Favourites** come
+- **Opening.** The swipe from the absolute bottom (`handle::home_edge`, `absolute_bottom`: the
+  phone's hardware bottom, which stacked as the owner holds it, or one screen sideways, is a side;
+  the owner's words: the drawer "opens relative up from the absolute bottom and closes relative
+  down towards the absolute bottom") pulls the drawer in with the finger on the home screen. Over
+  an app: held sideways (stacked, or one screen turned: `handle::bottom_opens_drawer`) the swipe
+  always pulls the drawer, never back; upright it carries the app (home, the other screen) and a
+  short carry let go with nothing targeted opens the drawer (`windrag::swipe_carry_shows_dock`).
+  Held still, the swipe opens the overview in every posture. A tap beside it, a launch, back, a
+  window opening or a change of the panels' layout puts it away. (For an hour on 2026-11-21 the
+  swipe and the drawer were moved to the screen's bottom as held; the owner put them back.)
+- **The drawer** is a sheet on the screen swiped on (`drawermodel::sheet`), along the absolute
+  bottom and coming in from it (stacked: the height of the panel at its right), below Folio's bar,
+  never the whole screen; its own grid stacked and side by side. **Favourites** come
   first, their last row ended with gaps and a thin line under them, then every app (`slots`);
   with a search, only what matches. Its search field brings Folio's keyboard; the keys go into the
   search, not an app.
 - **Touches** while it is up are its own (after the keyboard's): a tap starts the app (or brings
   its window forward), a hold opens the icon's menu (Add to favourites or Remove from favourites,
   Hide), the grid scrolls and rests on whole rows.
-- **Closing with a swipe.** A finger on the open drawer going down (back towards the edge it came
-  in from) carries it away with the finger (a grid scrolled down scrolls back first); let go, it
-  settles on the drawers' rules (`carry_axes`, `carried`).
+- **Closing with a swipe.** A finger on the open drawer going back towards the absolute bottom
+  carries it away with the finger (a grid scrolled down scrolls back first, for a bottom edge);
+  let go, it settles on the drawers' rules (`carry_axes`, `carried`, `slide_depth`).
 - **Starting an app**: `/usr/local/lib/duo-wc/duo-wc-launch` (`dist/duo-wc-launch`) reads the
   session's environment and the image's app settings (`/etc/environment.d/*duo2*.conf`) and runs
   `gio launch`; duo-wc gives it an XDG activation token and its launch hint for the panel.
@@ -1204,20 +1206,24 @@ the files kept their `dock` names.
   icon size, labels, shape, hidden apps), written by the drawer and by Duo Settings > App drawer,
   read again when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) opens
   and closes the drawer for testing.
-- **The handle** (`handle.rs`): a thin pill (139 x 4 px) in a 14 px strip at that bottom, while an
-  app is open (stacked: on the lower panel for an app on either). The windows keep clear of the
-  strip, as KDE's panel keeps a maximized window clear of it (`handle_room`, taken off the bottom
-  like the keyboard's room; a fullscreen window still covers it and hides the handle): the pill is
-  drawn over what is behind the windows, a plain rounded box, no glass. Under a docked keyboard
-  the strip stays see-through too (no ground, no blur: the owner found the glass there slow), and
-  the keyboard's put-away button moved into its toolbar.
+- **The handle** (`handle.rs`): a thin pill (139 x 4 px) in a 14 px strip along the absolute
+  bottom, while an app is open (stacked: down the right of both panels, split across the hinge for
+  an app over both). The windows keep clear of the strip, as KDE's panel keeps a maximized window
+  clear of it (`handle_room`, `clear_of`, and as a bar's zone for spanning windows; a fullscreen
+  window still covers it and hides the handle). The strip takes the colour of the window beside
+  it, as the status bar does (`tint.rs` samples 4 px of the window just inside the strip once a
+  second, in the same off-screen render as the bar's strip; the pill dark on a light app, light on
+  a dark one: `pill_on`); with no app colour it stays see-through, a plain pill over what is
+  behind the windows (no glass). Under a docked keyboard its strip, at the bottom or down a side,
+  stays see-through too (no ground, no blur: the owner found the glass there slow), and the
+  keyboard's put-away button moved into its toolbar.
 
 Tried on the phone (2026-11-21, stacked, synthetic touches): the swipe from the absolute bottom
-opening the drawer on the home screen and over Files on the lower panel, the favourites row and
-its line, a favourite added and removed through the hold menu (the file followed), a swipe down
-closing the drawer, swipe and hold opening the overview, Files ending above the handle's strip
-with the thin pill under it, the strip under the keyboard see-through. Not tried: side by side,
-one screen held sideways, the Settings page on the phone.
+(the right edge) opening the drawer there on the home screen, the favourites row and its line, a
+favourite added and removed through the hold menu (the file followed), a swipe back towards the
+edge closing it, swipe and hold opening the overview, Files ending short of the handle's strip with
+the strip in Files' colour and a light pill on it. Not tried: side by side, one screen held
+sideways, the strip under a light app, the Settings page on the phone.
 
 ## Folio's look: corners and colours
 

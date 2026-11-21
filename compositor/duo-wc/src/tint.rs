@@ -1,7 +1,9 @@
 //! The status bar takes the colour of the app open under it (Folio): once a second duo-wc
 //! samples a thin strip just below the bar on each lit panel that has an app in front (the app's
-//! own header, [`crate::screenshot::capture_strip`], its dominant colour), and tells the shell
-//! when it changes: `{"event":"top_colour","output":..,"rgb":[r,g,b]}`, or `"rgb":null` when
+//! own header, [`crate::screenshot::capture_strips`], its dominant colour), and tells the shell
+//! when it changes. The handle's strip along the absolute bottom takes the colour of the window
+//! beside it the same way (the owner: "as the top notification bar does"; drawn by duo-wc,
+//! crate::handle), sampled in the same render. The shell is told: `{"event":"top_colour","output":..,"rgb":[r,g,b]}`, or `"rgb":null` when
 //! no app is in front there (the home: the bar goes back to its own colours). Only where Folio's
 //! bar is mapped; never while the overview, a drawer or a carried window is on the panel (the
 //! strip would be that), then the last colour stays.
@@ -46,12 +48,34 @@ pub fn start(state: &mut DuoWc) {
     }
 }
 
+/// Where to sample the window beside the handle's strip along `edge` of a panel of `size`
+/// (physical px, the panel's upright frame) at `scale`: 4 px just inside the window's area,
+/// over the middle 80 % of the edge. (x, y, w, h)
+pub fn handle_sample(edge: crate::gesture::Edge, size: (i32, i32), scale: f64) -> (i32, i32, i32, i32) {
+    use crate::gesture::Edge;
+    let (w, h) = size;
+    let inside = ((crate::handle::ROOM + 3.0) * scale).round() as i32 + 4;
+    match edge {
+        Edge::Right => (w - inside, h / 10, 4, h - 2 * (h / 10)),
+        Edge::Left => (inside - 4, h / 10, 4, h - 2 * (h / 10)),
+        Edge::Bottom => (w / 10, h - inside, w - 2 * (w / 10), 4),
+        Edge::Top => (w / 10, inside - 4, w - 2 * (w / 10), 4),
+    }
+}
+
 impl DuoWc {
-    /// Sample every lit Folio panel and tell the shell what changed.
+    /// Sample every lit Folio panel: the status bar's strip (the shell is told what changed)
+    /// and the strip beside the handle (duo-wc draws the handle's strip in that colour).
     pub fn sample_top_colours(&mut self) {
         let names: Vec<String> = self.outputs.iter().map(|o| o.name()).collect();
+        let mut handle_changed = false;
         for name in names {
-            if !self.is_lit(&name) || !self.layer_shown(&name, &[BAR]) {
+            if !self.is_lit(&name) {
+                continue;
+            }
+            let bar = self.layer_shown(&name, &[BAR]);
+            let handle = name.starts_with("DSI") && self.handle_room(&name) > 0;
+            if !bar && !handle {
                 continue;
             }
             let Some(output) = self.output_by_name(&name) else {
@@ -60,6 +84,8 @@ impl DuoWc {
             let now = Instant::now();
             let busy = self.taskview.open
                 || self.carry.drag.is_some()
+                || self.dock_up()
+                || self.shade_open()
                 || crate::drawer::with(|d| d.get(&name, crate::drawer::APPS).is_some_and(|x| x.visible(now)))
                 || crate::drawer::with(|d| {
                     d.get(&name, crate::drawer::SHADE).is_some_and(|x| x.visible(now))
@@ -67,35 +93,84 @@ impl DuoWc {
             if busy || self.lock.locked {
                 continue;
             }
-            let colour = if self.topmost_on(&output).is_some() { self.sample_strip(&output) } else { None };
-            let before = TOLD.with(|t| t.borrow().get(&name).copied().flatten());
-            let first = TOLD.with(|t| !t.borrow().contains_key(&name));
-            if first || changed(before, colour) {
-                TOLD.with(|t| t.borrow_mut().insert(name.clone(), colour));
-                crate::ipc::broadcast(
-                    self,
-                    &serde_json::json!({ "event": "top_colour", "output": name, "rgb": colour }),
-                );
+            let app = self.topmost_on(&output).is_some();
+            let (top, side) = if app { self.sample_strips(&output, bar, handle) } else { (None, None) };
+            if bar {
+                let before = TOLD.with(|t| t.borrow().get(&name).copied().flatten());
+                let first = TOLD.with(|t| !t.borrow().contains_key(&name));
+                if first || changed(before, top) {
+                    TOLD.with(|t| t.borrow_mut().insert(name.clone(), top));
+                    crate::ipc::broadcast(
+                        self,
+                        &serde_json::json!({ "event": "top_colour", "output": name, "rgb": top }),
+                    );
+                }
             }
+            if handle {
+                let before = self.handle_tints.iter().find(|(o, _)| *o == name).map(|(_, c)| *c);
+                if changed(before, side) {
+                    self.handle_tints.retain(|(o, _)| *o != name);
+                    if let Some(c) = side {
+                        self.handle_tints.push((name.clone(), c));
+                    }
+                    handle_changed = true;
+                }
+            }
+        }
+        if handle_changed {
+            self.queue_redraw_all();
         }
     }
 
-    /// The dominant colour of a strip 4 px high just below the bar, over the middle 80 % of
-    /// the panel: the top of the app in front.
-    fn sample_strip(&mut self, output: &smithay::output::Output) -> Option<[u8; 3]> {
-        let mode = output.current_mode()?;
+    /// The dominant colours of the strips wanted on `output` (one render of its scene): `top`,
+    /// 4 px high just below the bar over the middle 80 % of the panel (the top of the app in
+    /// front); `handle`, the window beside the handle's strip ([`handle_sample`]).
+    fn sample_strips(
+        &mut self,
+        output: &smithay::output::Output,
+        top: bool,
+        handle: bool,
+    ) -> (Option<[u8; 3]>, Option<[u8; 3]>) {
+        let Some(mode) = output.current_mode() else {
+            return (None, None);
+        };
         let size = output.current_transform().transform_size(mode.size);
         let scale = output.current_scale().fractional_scale();
-        let y = ((self.top_inset(output) + 3.0) * scale).round() as i32;
-        if y + 4 > size.h {
-            return None;
+        let mut rects: Vec<Rectangle<i32, smithay::utils::Buffer>> = Vec::new();
+        let mut top_at = None;
+        if top {
+            let y = ((self.top_inset(output) + 3.0) * scale).round() as i32;
+            if y + 4 <= size.h {
+                let x = size.w / 10;
+                top_at = Some(rects.len());
+                rects.push(Rectangle::new((x, y).into(), (size.w - 2 * x, 4).into()));
+            }
         }
-        let x = size.w / 10;
-        let strip = Rectangle::new((x, y).into(), (size.w - 2 * x, 4).into());
-        let elements = self.shown_elements(output).ok()?;
-        let device = self.tty.device.as_mut()?;
-        let pixels = crate::screenshot::capture_strip(&mut device.renderer, output, &elements, strip).ok()?;
-        crate::screenshot::dominant_colour(&pixels)
+        let mut side_at = None;
+        if handle {
+            let (x, y, w, h) = handle_sample(self.home_edge(&output.name()), (size.w, size.h), scale);
+            if x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= size.w && y + h <= size.h {
+                side_at = Some(rects.len());
+                rects.push(Rectangle::new((x, y).into(), (w, h).into()));
+            }
+        }
+        if rects.is_empty() {
+            return (None, None);
+        }
+        let Ok(elements) = self.shown_elements(output) else {
+            return (None, None);
+        };
+        let Some(device) = self.tty.device.as_mut() else {
+            return (None, None);
+        };
+        let Ok(pixels) = crate::screenshot::capture_strips(&mut device.renderer, output, &elements, &rects)
+        else {
+            return (None, None);
+        };
+        let colour = |i: Option<usize>| {
+            i.and_then(|i| pixels.get(i)).and_then(|p| crate::screenshot::dominant_colour(p))
+        };
+        (colour(top_at), colour(side_at))
     }
 }
 
@@ -110,5 +185,20 @@ mod tests {
         assert!(changed(Some([1, 2, 3]), None));
         assert!(!changed(Some([100, 100, 100]), Some([104, 98, 100])));
         assert!(changed(Some([100, 100, 100]), Some([100, 120, 100])));
+    }
+
+    #[test]
+    fn the_handle_s_colour_is_the_window_beside_its_strip() {
+        use crate::gesture::Edge;
+        // stacked (the absolute bottom at the right): a thin strip just inside the window, left
+        // of the handle's strip, down the middle of the panel; physical px at scale 2.5
+        let (x, y, w, h) = handle_sample(Edge::Right, (1892, 1344), 2.5);
+        let room = (crate::handle::ROOM * 2.5).round() as i32;
+        assert!(x + w <= 1892 - room && x >= 1892 - room - 20, "{x} {w}");
+        assert!(y >= 100 && y + h <= 1344 - 100);
+        // at the bottom: above the strip, across the middle
+        let (x, y, w, h) = handle_sample(Edge::Bottom, (1344, 1892), 2.5);
+        assert!(y + h <= 1892 - room && y >= 1892 - room - 20);
+        assert!(x >= 100 && x + w <= 1344 - 100);
     }
 }

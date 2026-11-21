@@ -732,6 +732,13 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         .map(|s| s.output.name())
         .map(|n| state.handle_plan(&n))
         .unwrap_or_default();
+    let handle_fill = state
+        .tty
+        .surfaces()
+        .iter()
+        .find(|s| s.crtc == crtc)
+        .map(|s| s.output.name())
+        .and_then(|n| state.handle_fill(&n));
     // An ambient screen shows over a lock (only the shell's strip, on black).
     let locked = if ambient { None } else { locked };
     // A spanning window is paced (frame callbacks, presentation feedback) by
@@ -867,6 +874,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             &mut device.renderer,
             &output.name(),
             &handle_plan,
+            handle_fill,
             scale_h,
         );
         osk.extend(state.osk.elements(&mut device.renderer, &output));

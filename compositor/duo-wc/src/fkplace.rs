@@ -194,6 +194,9 @@ pub struct Surface {
     pub floating: bool,
     /// The handle's strip at the bottom of the background (0: none).
     pub nav: f64,
+    /// The handle's strip down the background's left or right side (stacked: the absolute
+    /// bottom is a side), (left, right); see-through, as `nav`.
+    pub side_nav: (f64, f64),
     /// The keys' distance from the background's left and right edges.
     pub inset: (f64, f64),
     /// The keys lifted this far above the handle's strip.
@@ -241,6 +244,15 @@ pub enum Nav {
     Right,
     /// None at the keyboard's edges.
     None,
+}
+
+/// The handle's strip down a side, (left, right).
+fn side_room(nav: Nav) -> (f64, f64) {
+    match nav {
+        Nav::Left => (NAV_H, 0.0),
+        Nav::Right => (0.0, NAV_H),
+        Nav::Bottom | Nav::None => (0.0, 0.0),
+    }
 }
 
 fn nav_room(nav: Nav, inset: (f64, f64)) -> (f64, (f64, f64)) {
@@ -292,6 +304,7 @@ pub fn surfaces_with(
             block_w: 0.0,
             floating: true,
             nav: 0.0,
+            side_nav: (0.0, 0.0),
             inset: (0.0, 0.0),
             lift: 0.0,
             hide: true,
@@ -312,6 +325,7 @@ pub fn surfaces_with(
                 let left = i == 0;
                 let inset = if left { (t.left.round(), 0.0) } else { (0.0, t.right.round()) };
                 let (nav, inset) = nav_room(nav_of(&p.name), inset);
+                let side_nav = side_room(nav_of(&p.name));
                 let content = height(t, p.h, nav + lift);
                 let h = content + nav + lift;
                 let room_w = p.w - inset.0 - inset.1;
@@ -325,6 +339,7 @@ pub fn surfaces_with(
                     block_w: (p.w * clamp(t.half, lo, hi)).round().min(room_w).max(40.0),
                     floating: false,
                     nav,
+                    side_nav,
                     inset,
                     lift,
                     hide: left,
@@ -334,6 +349,7 @@ pub fn surfaces_with(
             .collect()
     } else {
         let (nav, inset) = nav_room(nav_of(&here.name), (t.left.round(), t.right.round()));
+        let side_nav = side_room(nav_of(&here.name));
         let content = height(t, here.h, nav + lift);
         let h = content + nav + lift;
         let room_w = (here.w - inset.0 - inset.1).max(1.0);
@@ -352,6 +368,7 @@ pub fn surfaces_with(
             },
             floating: false,
             nav,
+            side_nav,
             inset,
             lift,
             hide: true,

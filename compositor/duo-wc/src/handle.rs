@@ -1,9 +1,11 @@
-//! The handle: Folio's swipe-up cue, drawn by duo-wc at the bottom of the
-//! screen as the phone is held, wherever its hardware bottom is (the owner,
-//! 2026-11-21: held stacked or one screen sideways, the swipe from the
-//! absolute bottom opens the app drawer; it is never back). Stacked, only the
-//! lower panel's bottom: the upper one's faces the hinge. The home swipe and
-//! the drawer start there too (crate::input's edge roles, crate::dockstate).
+//! The handle: Folio's swipe-up cue, drawn by duo-wc at the device's
+//! absolute bottom, its hardware bottom ([`absolute_bottom`]: its bottom held
+//! side by side), whichever way the phone is held: along the bottom of both
+//! panels side by side, down their right edge stacked as the owner holds it.
+//! The home swipe and the app drawer start there (crate::input's edge roles,
+//! crate::dockstate): the drawer comes in from it and goes back towards it,
+//! and held stacked or one screen sideways the swipe there always brings the
+//! drawer, never back (the owner, 2026-11-21).
 //!
 //! The windows keep clear of its strip ([`ROOM`], [`DuoWc::handle_room`]), as
 //! KDE's panel keeps a maximized window clear of it: the pill is drawn over
@@ -63,40 +65,83 @@ fn extent(p: &Panel) -> (f64, f64) {
     }
 }
 
-/// Whether another of `others` lies right below `r` (stacked: `r`'s bottom
-/// faces the hinge, not the device's bottom).
-pub fn faces_hinge(r: Rect, others: &[Rect]) -> bool {
+/// Whether another of `others` lies right across `edge` of `r` (that edge
+/// faces the hinge, not the device's outside).
+pub fn faces_hinge(r: Rect, edge: Edge, others: &[Rect]) -> bool {
+    const NEAR: f64 = 40.0;
     others.iter().any(|o| {
-        *o != r && (o.y - (r.y + r.h)).abs() < 40.0 && o.x < r.x + r.w - 1.0 && o.x + o.w > r.x + 1.0
+        let overlap_x = o.x < r.x + r.w - 1.0 && o.x + o.w > r.x + 1.0;
+        let overlap_y = o.y < r.y + r.h - 1.0 && o.y + o.h > r.y + 1.0;
+        *o != r
+            && match edge {
+                Edge::Bottom => overlap_x && (o.y - (r.y + r.h)).abs() < NEAR,
+                Edge::Top => overlap_x && (r.y - (o.y + o.h)).abs() < NEAR,
+                Edge::Right => overlap_y && (o.x - (r.x + r.w)).abs() < NEAR,
+                Edge::Left => overlap_y && (r.x - (o.x + o.w)).abs() < NEAR,
+            }
     })
 }
 
-/// Whether the swipe up from the bottom of the panel at `r` always opens the
-/// app drawer, over an app too (the owner: held stacked or one screen
-/// sideways, "it should always show the app drawer"); upright, over an app it
-/// carries the app (home, the other screen) as before. Held still, both open
-/// the overview.
+/// The absolute bottom of a panel turned `rotation`: the phone's hardware
+/// bottom (stacked as the owner holds it, the right; one screen sideways, a
+/// side; upright the bottom, upside down its own bottom too: the top keeps
+/// the shade).
+pub fn absolute_bottom(rotation: crate::rotation::Rotation) -> Edge {
+    match crate::gesture::hardware_bottom(rotation) {
+        Edge::Top => Edge::Bottom,
+        e => e,
+    }
+}
+
+/// Whether the swipe from the absolute bottom of the panel at `r` always
+/// opens the app drawer, over an app too: held stacked or one screen sideways
+/// (the panel wider than tall: its absolute bottom is a side), "it should
+/// always show the app drawer"; upright, over an app it carries the app
+/// (home, the other screen) as before. Held still, both open the overview.
 pub fn bottom_opens_drawer(r: Rect) -> bool {
     r.w > r.h
 }
 
-/// The strip kept clear for the handle at the bottom of the panel at `r`,
-/// with the other lit panels at `others`: [`ROOM`], none where its bottom
-/// faces the hinge.
-pub fn room_for(r: Rect, others: &[Rect]) -> f64 {
-    if faces_hinge(r, others) {
+/// The strip kept clear for the handle along `edge` (the absolute bottom) of
+/// the panel at `r`, with the other lit panels at `others`: [`ROOM`], none
+/// where that edge faces the hinge.
+pub fn room_for(r: Rect, edge: Edge, others: &[Rect]) -> f64 {
+    if faces_hinge(r, edge, others) {
         0.0
     } else {
         ROOM
     }
 }
 
+/// A window area `zone` ((x, y, w, h), output-local) of an output of `size`
+/// kept clear of a `room` px strip along its `edge`.
+pub fn clear_of(zone: (i32, i32, i32, i32), size: (i32, i32), edge: Edge, room: i32) -> (i32, i32, i32, i32) {
+    let (mut x, mut y, mut w, mut h) = zone;
+    match edge {
+        Edge::Bottom => h = h.min(size.1 - room - y).max(0),
+        Edge::Right => w = w.min(size.0 - room - x).max(0),
+        Edge::Top => {
+            if y < room {
+                h = (h - (room - y)).max(0);
+                y = room;
+            }
+        }
+        Edge::Left => {
+            if x < room {
+                w = (w - (room - x)).max(0);
+                x = room;
+            }
+        }
+    }
+    (x, y, w, h)
+}
+
 /// Where the handle's pieces go: (output, output-local rectangle). `spanned`:
 /// an app covers both panels; `gap`: the hinge's width (logical px).
 pub fn pieces(panels: &[Panel], spanned: bool, gap: f64) -> Vec<(String, Rect)> {
     let rects: Vec<Rect> = panels.iter().map(|p| p.rect).collect();
-    // stacked: only the device's bottom (the lower panel), for whatever is open over either
-    let below: Vec<&Panel> = panels.iter().filter(|p| !faces_hinge(p.rect, &rects)).collect();
+    // a panel whose handle edge faces the hinge has none: the other one's, for whatever is open
+    let below: Vec<&Panel> = panels.iter().filter(|p| !faces_hinge(p.rect, p.edge, &rects)).collect();
     if below.len() < panels.len() {
         let any = spanned || panels.iter().any(|p| p.app);
         return below
@@ -137,17 +182,48 @@ pub fn pieces(panels: &[Panel], spanned: bool, gap: f64) -> Vec<(String, Rect)> 
         .collect()
 }
 
-/// The handle's elements on an output: its pieces there, in the shell's
-/// handle colour (Mist at three quarters).
+/// The strip along `edge` of a panel of `size` (output-local): the whole
+/// edge, [`ROOM`] deep.
+pub fn strip_rect(edge: Edge, size: (f64, f64)) -> Rect {
+    let (w, h) = size;
+    match edge {
+        Edge::Bottom => Rect::new(0.0, h - ROOM, w, ROOM),
+        Edge::Top => Rect::new(0.0, 0.0, w, ROOM),
+        Edge::Right => Rect::new(w - ROOM, 0.0, ROOM, h),
+        Edge::Left => Rect::new(0.0, 0.0, ROOM, h),
+    }
+}
+
+/// The pill's colour and opacity on a strip of the app's colour `rgb`: dark
+/// on a light app, light on a dark one (as the status bar's text on the app's
+/// colour); without one, the interface's muted colour.
+pub fn pill_on(rgb: Option<[u8; 3]>) -> ([f32; 4], f32) {
+    match rgb {
+        Some([r, g, b]) => {
+            let luma = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.0;
+            if luma > 0.55 {
+                ([0.0, 0.0, 0.0, 1.0], 0.5)
+            } else {
+                ([1.0, 1.0, 1.0, 1.0], 0.7)
+            }
+        }
+        None => (crate::look::rgba(crate::look::palette().muted, 1.0), 0.75),
+    }
+}
+
+/// The handle's elements on an output, front first: its pieces there, then
+/// its strip in the colour of the app beside it (`fill`, the strip and the
+/// colour; none: see-through, what is behind the windows shows).
 pub fn elements(
     gfx: &mut crate::fx::Gfx,
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     output: &str,
     rects: &[Rect],
+    fill: Option<(Rect, [u8; 3])>,
     scale: f64,
 ) -> Vec<Element> {
-    let muted = crate::look::rgba(crate::look::palette().muted, 1.0);
-    rects
+    let (pill, alpha) = pill_on(fill.map(|(_, rgb)| rgb));
+    let mut out: Vec<Element> = rects
         .iter()
         .enumerate()
         .map(|(i, r)| {
@@ -157,7 +233,7 @@ pub fn elements(
                 crate::fx::RoundedBox {
                     rect: *r,
                     radius: PILL.1 / 2.0,
-                    fill: crate::fx::premul(muted, 0.75),
+                    fill: crate::fx::premul(pill, alpha),
                     edge: [0.0; 4],
                     border: 0.0,
                     soft: 0.0,
@@ -166,19 +242,40 @@ pub fn elements(
                 scale,
             )
         })
-        .collect()
+        .collect();
+    if let (Some((strip, rgb)), false) = (fill, rects.is_empty()) {
+        let c = [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0, 1.0];
+        out.push(gfx.rounded(
+            renderer,
+            &format!("handle/{output}/strip"),
+            crate::fx::RoundedBox {
+                rect: strip,
+                radius: 0.0,
+                fill: c,
+                edge: [0.0; 4],
+                border: 0.0,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
+    out
 }
 
 impl crate::state::DuoWc {
-    /// The edge of `output` where the handle is and the home swipe and the
-    /// app drawer start: its bottom as the phone is held, whichever way that
-    /// is (side by side the hardware bottom too; stacked or one screen held
-    /// sideways, where the hardware bottom is a side, the owner wanted the
-    /// screen's bottom: a swipe from the absolute bottom opens the drawer).
-    /// Stacked, the upper panel's bottom faces the hinge and does nothing
-    /// (crate::gesture::roles' `facing`).
-    pub fn home_edge(&self, _output: &str) -> Edge {
-        Edge::Bottom
+    /// The edge of `output` at its absolute bottom ([`absolute_bottom`]): where
+    /// the handle is, the home swipe starts and the app drawer comes in from (a
+    /// panel's own bottom on an external display).
+    pub fn home_edge(&self, output: &str) -> Edge {
+        if !output.starts_with("DSI") {
+            return Edge::Bottom;
+        }
+        let rotation = self
+            .output_by_name(output)
+            .map(|o| crate::rotation::Rotation::from_transform(o.current_transform()))
+            .unwrap_or_default();
+        absolute_bottom(rotation)
     }
 
     /// The other lit panels' places, and `output`'s.
@@ -213,7 +310,8 @@ impl crate::state::DuoWc {
             .iter()
             .filter_map(|n| {
                 let (mine, all) = self.handle_rects(n);
-                let room = mine.filter(|_| folio).map(|r| room_for(r, &all)).unwrap_or(0.0);
+                let edge = self.home_edge(n);
+                let room = mine.filter(|_| folio).map(|r| room_for(r, edge, &all)).unwrap_or(0.0);
                 (room > 0.0).then(|| (n.clone(), room.round() as i32))
             })
             .collect();
@@ -223,14 +321,26 @@ impl crate::state::DuoWc {
         }
     }
 
-    /// Whether the swipe up from `output`'s bottom always opens the drawer
+    /// Whether the swipe from `output`'s absolute bottom always opens the drawer
     /// ([`bottom_opens_drawer`]).
     pub fn bottom_swipe_opens_drawer(&self, output: &str) -> bool {
         self.handle_rects(output).0.is_some_and(bottom_opens_drawer)
     }
 
-    /// The strip kept clear for the handle at the bottom of `output`
-    /// (logical px; 0: none).
+    /// The handle's strip on `output` and the colour of the app beside it
+    /// (sampled once a second, crate::tint), while the handle shows there.
+    pub fn handle_fill(&self, output: &str) -> Option<(Rect, [u8; 3])> {
+        if self.handle_room(output) <= 0 {
+            return None;
+        }
+        let rgb = self.handle_tints.iter().find(|(o, _)| o == output).map(|(_, c)| *c)?;
+        let (mine, _) = self.handle_rects(output);
+        let r = mine?;
+        Some((strip_rect(self.home_edge(output), (r.w, r.h)), rgb))
+    }
+
+    /// The strip kept clear for the handle along the absolute bottom of
+    /// `output` (logical px; 0: none).
     pub fn handle_room(&self, output: &str) -> i32 {
         self.handle_rooms.iter().find(|(o, _)| o == output).map(|(_, r)| *r).unwrap_or(0)
     }
@@ -306,22 +416,35 @@ mod tests {
     }
 
     #[test]
-    fn stacked_only_the_lower_panel_has_it_at_the_bottom() {
-        // stacked: the upper panel's bottom faces the hinge; the device's bottom is the lower one's
-        let upper = panel("DSI-2", 0.0, 0.0, 757.0, 538.0, Edge::Bottom, true);
-        let lower = panel("DSI-1", 0.0, 538.0, 757.0, 538.0, Edge::Bottom, false);
-        for (up_app, low_app, spanned) in [(true, false, false), (false, true, false), (false, false, true)] {
-            let p = pieces(
-                &[Panel { app: low_app, ..lower.clone() }, Panel { app: up_app, ..upper.clone() }],
-                spanned,
-                26.0,
-            );
-            assert_eq!(p.len(), 1, "{up_app} {low_app} {spanned}");
-            assert_eq!(p[0].0, "DSI-1");
-            assert_eq!(p[0].1, Rect::new(378.5 - PILL.0 / 2.0, 538.0 - INSET - PILL.1 / 2.0, PILL.0, PILL.1));
-        }
-        // nothing open: none
-        assert!(pieces(&[lower.clone(), Panel { app: false, ..upper.clone() }], false, 26.0).is_empty());
+    fn stacked_it_runs_down_the_absolute_bottom_split_across_the_hinge() {
+        // stacked as the owner holds it: both panels turned 270, their right edges the
+        // phone's hardware (absolute) bottom
+        let upper = panel("DSI-2", 0.0, 0.0, 757.0, 538.0, Edge::Right, true);
+        let lower = panel("DSI-1", 0.0, 538.0, 757.0, 538.0, Edge::Right, true);
+        let p = pieces(&[lower.clone(), upper.clone()], false, 26.0);
+        assert_eq!(p.len(), 2);
+        let (a, b) = (&p[0], &p[1]);
+        assert_eq!((a.0.as_str(), b.0.as_str()), ("DSI-2", "DSI-1"));
+        let half = (PILL.0 - 26.0) / 2.0;
+        // the upper half ends at the hinge, the lower one starts there
+        assert_eq!(a.1, Rect::new(757.0 - INSET - PILL.1 / 2.0, 538.0 - half, PILL.1, half));
+        assert_eq!(b.1, Rect::new(757.0 - INSET - PILL.1 / 2.0, 0.0, PILL.1, half));
+        // an app on one of them: its own panel's edge
+        let one = pieces(&[Panel { app: false, ..lower }, upper], false, 26.0);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].0, "DSI-2");
+    }
+
+    #[test]
+    fn the_drawer_and_its_swipe_are_at_the_absolute_bottom() {
+        use crate::rotation::Rotation;
+        // the phone's hardware bottom, whichever way it is held: stacked as the owner holds it
+        // (turned 270) and one screen sideways, a side
+        assert_eq!(absolute_bottom(Rotation::R270), Edge::Right);
+        assert_eq!(absolute_bottom(Rotation::R90), Edge::Left);
+        // upright the bottom (upside down too: the top keeps the shade)
+        assert_eq!(absolute_bottom(Rotation::R0), Edge::Bottom);
+        assert_eq!(absolute_bottom(Rotation::R180), Edge::Bottom);
     }
 
     #[test]
@@ -333,19 +456,27 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_keep_clear_of_its_strip_but_not_at_the_hinge() {
+    fn the_windows_keep_clear_of_its_strip_on_its_edge() {
         let upper = Rect::new(0.0, 0.0, 757.0, 538.0);
         let lower = Rect::new(0.0, 538.0, 757.0, 538.0);
-        assert_eq!(room_for(lower, &[upper, lower]), ROOM);
-        assert_eq!(room_for(upper, &[upper, lower]), 0.0);
-        // side by side, one screen: both have it
+        // stacked: the absolute bottom is each panel's right side, kept clear on both
+        assert_eq!(room_for(lower, Edge::Right, &[upper, lower]), ROOM);
+        assert_eq!(room_for(upper, Edge::Right, &[upper, lower]), ROOM);
+        // a bottom that faces the hinge has none
+        assert_eq!(room_for(upper, Edge::Bottom, &[upper, lower]), 0.0);
+        // side by side, one screen: at the bottom
         let left = Rect::new(0.0, 0.0, 538.0, 757.0);
         let right = Rect::new(538.0, 0.0, 538.0, 757.0);
-        assert_eq!(room_for(left, &[left, right]), ROOM);
-        assert_eq!(room_for(right, &[left, right]), ROOM);
-        assert_eq!(room_for(upper, &[upper]), ROOM);
+        assert_eq!(room_for(left, Edge::Bottom, &[left, right]), ROOM);
+        assert_eq!(room_for(right, Edge::Bottom, &[left, right]), ROOM);
         // thin: the pill is a thin line in a narrow strip
         const { assert!(PILL.1 <= 4.0 && ROOM <= 16.0) };
+        // the strip off the window's area on that edge
+        let zone = (0, 0, 757, 538);
+        assert_eq!(clear_of(zone, (757, 538), Edge::Right, 14), (0, 0, 743, 538));
+        assert_eq!(clear_of(zone, (757, 538), Edge::Left, 14), (14, 0, 743, 538));
+        assert_eq!(clear_of(zone, (757, 538), Edge::Bottom, 14), (0, 0, 757, 524));
+        assert_eq!(clear_of((0, 48, 538, 709), (538, 757), Edge::Bottom, 14), (0, 48, 538, 695));
     }
 
     #[test]
@@ -359,6 +490,22 @@ mod tests {
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].1.x + p[0].1.w, 538.0); // to the left panel's inner edge
         assert_eq!(p[1].1.x, 0.0); // from the right panel's inner edge
+    }
+
+    #[test]
+    fn its_strip_takes_the_apps_colour_the_pill_stays_seen() {
+        // the strip along the absolute bottom, the whole edge, ROOM deep
+        assert_eq!(strip_rect(Edge::Right, (757.0, 538.0)), Rect::new(757.0 - ROOM, 0.0, ROOM, 538.0));
+        assert_eq!(strip_rect(Edge::Left, (757.0, 538.0)), Rect::new(0.0, 0.0, ROOM, 538.0));
+        assert_eq!(strip_rect(Edge::Bottom, (538.0, 757.0)), Rect::new(0.0, 757.0 - ROOM, 538.0, ROOM));
+        // the pill dark on a light app, light on a dark one, as the status bar's text
+        let (dark, _) = pill_on(Some([0xF6, 0xF5, 0xF4]));
+        let (light, _) = pill_on(Some([0x1E, 0x1E, 0x1E]));
+        assert!(dark[0] < 0.5 && light[0] > 0.5, "{dark:?} {light:?}");
+        // no app colour: the interface's muted colour
+        let (none, alpha) = pill_on(None);
+        assert_eq!([none[0], none[1], none[2]], crate::look::palette().muted);
+        assert!(alpha > 0.0);
     }
 
     #[test]

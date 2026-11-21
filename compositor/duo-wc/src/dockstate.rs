@@ -59,7 +59,7 @@ pub struct Panel {
     pub name: String,
     /// Where it is.
     pub rect: Rect,
-    /// The edge the drawer comes in from ([`DuoWc::home_edge`]).
+    /// The edge the drawer comes in from, the absolute bottom ([`DuoWc::home_edge`]).
     pub edge: Edge,
 }
 
@@ -237,17 +237,10 @@ pub fn starts_closing(toward: f64, across: f64, free: bool) -> bool {
     free && toward > SLOP && toward > across.abs()
 }
 
-/// The directions a finger carries the open drawer away in, first tried first: back towards the
-/// edge it came in from (the opening pull backwards), and, when that edge is a side (a panel
-/// whose bottom is not its own: an external display turned), down as well (the owner: "swiping
-/// down on the app drawer should close it").
+/// The direction a finger carries the open drawer away in: back towards the edge it came in
+/// from, the absolute bottom (the owner: it closes "relative down towards the absolute bottom").
 pub fn carry_axes(edge: Edge) -> Vec<(f64, f64)> {
-    let back = away(edge);
-    if edge.is_side() {
-        vec![back, (0.0, 1.0)]
-    } else {
-        vec![back]
-    }
+    vec![away(edge)]
 }
 
 /// Whether the drawer's grid lets a carry along `axis` go first: the grid scrolls up and down
@@ -284,6 +277,20 @@ pub fn slots(favourites: &[String], all: &[String], columns: usize) -> (Vec<Opti
     let count = out.len();
     out.extend(all.iter().filter(|a| !favourites.contains(a)).cloned().map(Some));
     (out, count)
+}
+
+/// How far the sheet slides from fully in to just out of a panel of `size` through `edge`
+/// (the sheet may sit along another side: stacked it runs the height at the right, coming up
+/// from the bottom).
+pub fn slide_depth(l: &Layout, edge: Edge, size: (f64, f64)) -> f64 {
+    let w = &l.window;
+    let d = match edge {
+        Edge::Bottom => size.1 - w.y,
+        Edge::Top => w.y + w.h,
+        Edge::Right => size.0 - w.x,
+        Edge::Left => w.x + w.w,
+    };
+    d.max(1.0)
 }
 
 /// Whether a shell surface in the overlay layer (drawn in front of the drawer) puts the drawer
@@ -785,6 +792,7 @@ impl DuoWc {
                 let top =
                     if self.layer_shown(&p.name, &["duo-folio-bar"]) { drawermodel::TOP_BAR } else { 0.0 };
                 let local = Rect::new(0.0, 0.0, p.rect.w, p.rect.h);
+                // along the absolute bottom, coming in from it
                 let l = drawermodel::sheet(local, p.edge, grid, prefs.icon_size.px(), prefs.labels, top);
                 let space = drawermodel::space(&[(p.name.clone(), local)], 0.0);
                 let matched: Vec<String> = drawermodel::search(&apps.list, &prefs.hidden, query)
@@ -849,8 +857,7 @@ impl DuoWc {
                     );
                     // the sheet slides in from the edge the swipe came from, over the content
                     let (sx, sy) = away(*edge);
-                    let depth = if edge.is_side() { l.window.w } else { l.window.h };
-                    let doff = (1.0 - open_value.min(1.0)) * (depth + drawermodel::SHEET_SIDE);
+                    let doff = (1.0 - open_value.min(1.0)) * slide_depth(l, *edge, (p.rect.w, p.rect.h));
                     let (mut frame, mut grid) = (v.frame, v.grid);
                     placeholder(&mut grid);
                     shifted(&mut frame, sx * doff, sy * doff);
@@ -1050,13 +1057,13 @@ impl DuoWc {
             if !starts_closing(toward, across, carry_free(axis, scroll, max)) {
                 return None;
             }
-            // back towards its edge: the sheet at the finger; down off a side edge: half the
-            // sheet's height takes it all the way (it slides out sideways meanwhile)
-            let depth = if axis == away(edge) {
-                (if edge.is_side() { l.window.w } else { l.window.h }) + drawermodel::SHEET_SIDE
-            } else {
-                l.window.h * 0.5
-            };
+            // back towards its edge: the sheet follows the finger
+            let panel = self
+                .output_by_name(&t.output)
+                .and_then(|o| self.space.output_geometry(&o))
+                .map(|g| (g.size.w as f64, g.size.h as f64))
+                .unwrap_or((l.window.x + l.window.w, l.window.y + l.window.h));
+            let depth = slide_depth(l, edge, panel);
             Some(Carry { axis, depth: depth.max(1.0) })
         })
     }
@@ -1284,11 +1291,12 @@ mod tests {
     }
 
     #[test]
-    fn a_drawer_from_a_side_also_goes_on_a_swipe_down() {
+    fn the_drawer_goes_back_towards_the_absolute_bottom_only() {
+        // the owner: it closes "relative down towards the absolute bottom", the edge it came from
         assert_eq!(carry_axes(Edge::Bottom), vec![(0.0, 1.0)]);
         assert_eq!(carry_axes(Edge::Top), vec![(0.0, -1.0)]);
-        assert_eq!(carry_axes(Edge::Right), vec![(1.0, 0.0), (0.0, 1.0)]);
-        assert_eq!(carry_axes(Edge::Left), vec![(-1.0, 0.0), (0.0, 1.0)]);
+        assert_eq!(carry_axes(Edge::Right), vec![(1.0, 0.0)]);
+        assert_eq!(carry_axes(Edge::Left), vec![(-1.0, 0.0)]);
     }
 
     #[test]
@@ -1298,6 +1306,20 @@ mod tests {
         assert!(carry_free((0.0, -1.0), 500.0, 500.0));
         assert!(!carry_free((0.0, -1.0), 0.0, 500.0));
         assert!(carry_free((1.0, 0.0), 120.0, 500.0));
+    }
+
+    #[test]
+    fn a_sheet_slides_all_the_way_out_through_its_edge() {
+        // stacked: the sheet runs the panel's height at the right (the absolute bottom) and
+        // slides in from there
+        let panel = Rect::new(0.0, 0.0, 757.0, 538.0);
+        let l = drawermodel::sheet(panel, Edge::Right, crate::dockprefs::STACKED, 48.0, true, 0.0);
+        let d = slide_depth(&l, Edge::Right, (757.0, 538.0));
+        // shifted right that far its left side is at the panel's right edge: out of sight
+        assert!((l.window.x + d - 757.0).abs() < 1e-9, "{d}");
+        // a bottom sheet from the bottom: as deep as it is
+        let b = drawermodel::sheet(panel, Edge::Bottom, crate::dockprefs::STACKED, 48.0, true, 0.0);
+        assert!((slide_depth(&b, Edge::Bottom, (757.0, 538.0)) - b.window.h).abs() < 1e-9);
     }
 
     #[test]

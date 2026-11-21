@@ -29,22 +29,30 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
 - **Swipe up over an app** picks it up (it shrinks under the finger, duo-wc's carry): let go over
   the other screen to move it, in the central band at the hinge to span it, higher up on its own
   screen to send it home, short to put it back (and the app drawer comes up); a quick flick towards the
-  other screen moves it. Over the home screen the swipe pulls the app drawer in; held stacked or
-  one screen sideways the swipe always brings the drawer, over an app too.
+  other screen moves it. The swipe starts at the absolute bottom: the phone's hardware bottom,
+  which stacked or one screen sideways is a side (stacked as the owner holds it, the right). Over
+  the home screen it pulls the app drawer in; held stacked or one screen sideways it always brings
+  the drawer, over an app too.
 - **The app drawer** (2026-11-21) is duo-wc's own, drawn and driven in Rust
   (`compositor/duo-wc/src/dockstate.rs`, compositor/duo-wc/README.md "Folio's app drawer and
-  the handle"): a swipe up from the bottom of the screen opens it (held stacked or one screen
-  sideways, over an app too; upright, over an app the swipe carries the app and a short one opens
-  the drawer), a sheet from the bottom, never the whole screen. The favourites come first with a
-  line under them (hold an icon: Add to favourites, Remove from favourites, Hide); search with
-  Folio's keyboard; a swipe down puts it away. The dock it once had is gone: its pinned apps are
-  the favourites. Settings > App drawer sets the grids, the icon size, names and shape, and the
-  hidden apps. The handle is a thin pill in a 14 px strip the windows keep clear of. Tried on the
-  phone stacked with synthetic touches; not side by side or one screen sideways.
+  the handle"): a swipe from the absolute bottom opens it (held stacked or one screen sideways,
+  over an app too; upright, over an app the swipe carries the app and a short one opens the
+  drawer), a sheet coming in from that edge, never the whole screen; a swipe back towards it puts
+  it away. The favourites come first with a line under them (hold an icon: Add to favourites,
+  Remove from favourites, Hide); search with Folio's keyboard. The dock it once had is gone: its
+  pinned apps are the favourites. Settings > App drawer sets the grids, the icon size, names and
+  shape, and the hidden apps. The handle is a thin pill in a 14 px strip along the absolute bottom
+  that the windows keep clear of, filled with the colour of the app beside it (as the status bar
+  is). Tried on the phone stacked with synthetic touches; not side by side or one screen
+  sideways.
 - **Swipe up and pause (600 ms)**: multitasking, one scrolling column of cards per screen (along
-  the hinge); a card swiped away from the hinge closes, flicked towards it moves across.
+  the hinge; stacked one column over both); a card swiped left or right closes (the owner,
+  2026-11-21: stacked and side by side, either way). Held still, a card is picked up: dropped on
+  a screen it opens there and multitasking closes, dropped in the central band it spans, as a
+  window carried by its handle. Tried on the phone stacked (a card held and dropped on the upper
+  screen, a card swiped away); side by side not tried.
 - The tuning numbers: `compositor/duo-wc/src/drawer.rs` (OPEN_SHARE, FLING),
-  `windrag.rs` (SWIPE_HOME_SHARE, FLICK_SPEED), `overview.rs` (COLUMN_SHARE, FLICK_*),
+  `windrag.rs` (SWIPE_HOME_SHARE, FLICK_SPEED), `overview.rs` (COLUMN_SHARE, CLOSE_DISTANCE, LIFT_MS),
   `gesture.rs` (HOLD_MS), and Folio's span band in install.sh.
 
 The Folio look for every app: `duo-folio-theme apply|remove` (GTK 4 / libadwaita, GTK 3, Qt

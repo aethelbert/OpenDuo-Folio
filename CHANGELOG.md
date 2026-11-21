@@ -173,18 +173,23 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   side, the Paper preset on the phone, a colour picked by hand on the phone.
   The dock is gone (the owner): its pinned apps are the app drawer's
   favourites, first in the grid with a line under them (hold an icon: Add
-  to favourites, Remove from favourites, Hide). The swipe up from the bottom
-  of the screen as the phone is held opens the drawer in every posture
-  (stacked, only the lower panel's bottom); held stacked or one screen
-  sideways it always does, over an app too (swipe and hold still opens the
-  overview; upright, over an app the swipe still carries it). Settings >
-  Dock & apps is Settings > App drawer. The handle is thinner (4 px) in a
-  14 px strip the windows keep clear of (like KDE's panel), drawn over what
-  is behind them with no glass; under a docked keyboard the strip is
-  see-through (the blurred band there was slow) and the keyboard's
-  put-away button moved to its toolbar. A sliver of the drawer's blur that
-  stayed at the bottom after it closed is gone. Tried on the phone stacked
-  (synthetic touches); not side by side or one screen sideways.
+  to favourites, Remove from favourites, Hide). The swipe from the absolute
+  bottom (the phone's hardware bottom: stacked, the right edge) opens the
+  drawer, which comes in from that edge and goes back towards it; held
+  stacked or one screen sideways it always does, over an app too, never
+  back (swipe and hold still opens the overview; upright, over an app the
+  swipe still carries it). Settings > Dock & apps is Settings > App drawer.
+  The handle is thinner (4 px) in a 14 px strip along the absolute bottom
+  that the windows keep clear of (like KDE's panel), filled with the colour
+  of the app beside it as the status bar is (see-through without one, no
+  glass); under a docked keyboard the strip is see-through (the blurred
+  band there was slow) and the keyboard's put-away button moved to its
+  toolbar. A sliver of the drawer's blur that stayed after it closed is
+  gone. Multitasking: a card swiped left or right closes, stacked and side
+  by side (no more flick across the hinge); a card held still and dropped
+  on a screen opens there, in the central band it spans. Tried on the
+  phone stacked (synthetic touches); not side by side or one screen
+  sideways.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
