@@ -3,7 +3,9 @@
 They travel as one line over the call card's channel (calls.LockChannel: a socketpair the shell
 passes to duo-lock), {"notes": [{"app", "summary"}, ...]}, newest first, sent again whenever
 the list changes. Only the app and the summary (who wrote, what happened), never the body: a
-message's text stays off the lock screen, as Android's "hide sensitive content" does. Passing
+message's text stays off the lock screen, as Android's "hide sensitive content" does; with a PIN
+only the app (a summary may hold a one-time code or a mail's subject, and a PIN lock is meant to
+keep those private; a swipe lock opens for anyone, so the summary hides nothing there). Passing
 (transient) notifications are left out. At most MAX_NOTES, each cut short, so a line stays far
 inside duo-lock's buffer.
 
@@ -22,13 +24,15 @@ def _cut(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def message(notes):
-    """The shell's line for `notes` (notifystore notifications, newest first)."""
+def message(notes, summaries=True):
+    """The shell's line for `notes` (notifystore notifications, newest first); `summaries`
+    False (a PIN lock): the apps only."""
     out = []
     for n in notes:
         if n.transient:
             continue
-        out.append({"app": _cut(n.app_name, MAX_APP), "summary": _cut(n.summary, MAX_SUMMARY)})
+        summary = _cut(n.summary, MAX_SUMMARY) if summaries else ""
+        out.append({"app": _cut(n.app_name, MAX_APP), "summary": summary})
         if len(out) == MAX_NOTES:
             break
     return {"notes": out}

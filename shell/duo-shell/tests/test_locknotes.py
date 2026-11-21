@@ -31,6 +31,14 @@ class Message(unittest.TestCase):
         line = json.dumps(locknotes.message(store_with("Ana").newest_first()))
         self.assertNotIn("the message text", line)
 
+    def test_a_pin_lock_shows_only_the_app(self):
+        # a PIN keeps the phone private: what a notification says (a code, a subject) stays off
+        line = json.dumps(
+            locknotes.message(store_with("Your code is 123456").newest_first(), False)
+        )
+        self.assertNotIn("123456", line)
+        self.assertEqual(json.loads(line), {"notes": [{"app": "Chats", "summary": ""}]})
+
     def test_at_most_four_and_cut_short(self):
         notes = store_with(*["x" * 300 for _ in range(9)], app="a" * 100).newest_first()
         msg = locknotes.message(notes)

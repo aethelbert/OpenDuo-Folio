@@ -971,14 +971,22 @@ bar, or the PIN dots and keypad; the emergency button; the call card) to
 the other one, whose keys and buttons are the only ones that take a touch;
 a swipe up still unlocks on either. The notifications show too, newest
 first, as cards of the app and the summary (never the body: a message's
-text stays off the lock screen): under the hint's panel's top on a swipe
-lock, under the date on a PIN lock (its keypad fills the other panel). One
+text stays off the lock screen; with a PIN the app alone, as a summary may
+hold a one-time code or a mail's subject): under the hint's panel's top on
+a swipe lock, under the date on a PIN lock (its keypad fills the other
+panel). One
 lit panel has it all (a PIN lock's notifications have no room there). The
 shell sends them over the call card's socketpair (`locknotes.py`:
 `{"notes": [{"app", "summary"}]}`, at most four, cut short), which it now
 opens without a modem too. The classic look is as it was. Drawn offline
-with cairo (stacked and side by side, swipe and PIN); not tried on the
-phone yet.
+with cairo (stacked and side by side, swipe and PIN). **Tried on the phone**
+(2026-11-21, swipe lock, locked by `duoctl set_posture closed`): stacked,
+the clock on the upper panel, a notification's card and the one hint on
+the lower; side by side, the clock left, the hint right; a tap on the
+clock's panel does nothing, a swipe up on either panel unlocks. Not tried:
+a PIN lock, a call while locked. (duo-posed puts its own posture back at
+once, so a closed phone cannot be faked for the glance: that needs the
+phone really folded.)
 
 **When it locks**: when the phone is **folded closed** (duo-wc's state says
 `posture: closed`, from duo-posed; `lock_on_close` in the lock's policy, on

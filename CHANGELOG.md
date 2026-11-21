@@ -34,9 +34,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   (shell/duo-folio/README.md). Folio's lock screen is one display over both
   panels: the clock and the date once (the upper panel stacked, the left
   one side by side), the way to unlock once on the other panel, and the
-  notifications (the app and the summary, never the body) with it on a
-  swipe lock or under the date on a PIN lock (drawn offline; not tried on
-  the phone). Folio's own app menu and
+  notifications (the app and the summary, never the body; with a PIN the
+  app alone) with it on a swipe lock or under the date on a PIN lock
+  (tried on the phone with a swipe lock, stacked and side by side; a PIN
+  lock only drawn offline). Folio's own app menu and
   shade are drawers that duo-wc moves with the finger (`drawer.rs`: drawn
   where the finger pulls them every frame, settled on a spring); tried on the
   phone with synthetic swipes and in the simulator; the owner reports they
@@ -89,9 +90,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and lights by itself for a new notification and when the charger goes in
   (kernel uevents, no polling). The Journal's Clear page asks first, and a
   cleared page's ink can be brought back, also after a restart. Installed
-  on the phone and running; the double press, the closed phone's glance,
-  the charger and the lock screen are not tried there yet (they need the
-  owner's hands), the Journal's clear only in the GTK test.
+  on the phone and running; the double press, the closed phone's glance
+  and the charger are not tried there yet (they need the owner's hands:
+  duo-posed corrects a faked "closed" at once), the Journal's clear only in
+  the GTK test.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
   screen not tried on the phone yet. The Journal's ink keeps every pen

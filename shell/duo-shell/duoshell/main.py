@@ -1416,11 +1416,14 @@ class Shell:
         return proc
 
     def lock_notes_changed(self):
-        """The notifications the lock screen shows (locknotes.py: the app and the summary)."""
+        """The notifications the lock screen shows (locknotes.py: the app and the summary; the
+        app only with a PIN)."""
         if getattr(self, "lock_channel", None) is not None:
             from . import locknotes
 
-            self.lock_channel.send(locknotes.message(self.notifications.store.newest_first()))
+            summaries = not lockstore.has_pin(lockstore.read_policy())
+            notes = self.notifications.store.newest_first()
+            self.lock_channel.send(locknotes.message(notes, summaries))
 
     def open_alarms(self, output):
         """A tap on a clock: GNOME Clocks on its Alarms page, on `output`

@@ -444,6 +444,8 @@ class LockClient:
                 )
             ):
                 key = ("em", "open")
+        else:
+            key = None  # Folio: the clock's panel takes no key; a swipe up there still unlocks
         self.pressed[tid] = (panel, key, x, y)
         self.started = getattr(self, "started", {})
         self.started[tid] = (x, y)
@@ -683,12 +685,17 @@ class LockClient:
             rounded(ctx, x, y, cw, card_h, 14)
             ctx.set_source_rgba(1, 1, 1, 0.07)
             ctx.fill()
-            ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-            ctx.set_source_rgba(0.95, 0.953, 0.96, 0.6)
-            fit_left(ctx, note["app"], x + 16, y + 22, 12, cw - 32)
-            ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-            ctx.set_source_rgb(0.95, 0.953, 0.96)
-            fit_left(ctx, note["summary"], x + 16, y + 44, 16, cw - 32)
+            if note["summary"]:
+                ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                ctx.set_source_rgba(0.95, 0.953, 0.96, 0.6)
+                fit_left(ctx, note["app"], x + 16, y + 22, 12, cw - 32)
+                ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+                ctx.set_source_rgb(0.95, 0.953, 0.96)
+                fit_left(ctx, note["summary"], x + 16, y + 44, 16, cw - 32)
+            else:  # a PIN lock: the app alone (locknotes.py)
+                ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                ctx.set_source_rgb(0.95, 0.953, 0.96)
+                fit_left(ctx, note["app"], x + 16, y + card_h / 2 + 6, 16, cw - 32)
             y += card_h + gap
 
     def paint_unlock_parts(self, ctx, w, h, panel, held):
