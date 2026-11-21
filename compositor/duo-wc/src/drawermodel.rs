@@ -14,6 +14,9 @@ use crate::dockprefs::Grid;
 use crate::gesture::Edge;
 use crate::overview::Rect;
 
+/// Folio's status bar along the top of the screen (shell/duo-folio tokens.BAR_HEIGHT): the
+/// drawer stays below it.
+pub const TOP_BAR: f64 = 48.0;
 /// The window's margin from the panels' edges (and the dock's band).
 pub const MARGIN: f64 = 16.0;
 /// The window never covers more than this share of either dimension.
@@ -134,6 +137,8 @@ pub fn layout(space: &Space, on: &str, grid: Grid, icon: f64, labels: bool, dock
     // the dock's band, then the margin
     let band = crate::dockmodel::FROM_EDGE + crate::dockmodel::THICK;
     let mut area = full;
+    area.y += TOP_BAR;
+    area.h -= TOP_BAR;
     match dock_edge {
         Edge::Right => area.w -= band,
         Edge::Left => {
@@ -441,6 +446,17 @@ mod tests {
         assert!(l.window.y + l.window.h <= 757.0 - crate::dockmodel::FROM_EDGE - crate::dockmodel::THICK);
         assert!((l.window.x + l.window.w / 2.0 - (panel.x + panel.w / 2.0)).abs() < 1.0, "centred");
         assert_eq!(l.columns, 4);
+    }
+
+    #[test]
+    fn the_status_bar_stays_clear() {
+        // Folio's bar along the top (of the upper panel stacked, of both side by side)
+        for (s, on, edge) in [(stacked(), "DSI-1", Edge::Right), (side(), "DSI-2", Edge::Bottom)] {
+            for rows in [3, 8, 12] {
+                let l = layout(&s, on, Grid { columns: 5, rows }, 48.0, true, edge);
+                assert!(l.window.y >= TOP_BAR + MARGIN - 0.01, "{l:?}");
+            }
+        }
     }
 
     #[test]

@@ -37,7 +37,8 @@ const SETTLE: Params = Params::SNAPPY;
 /// The drawer a swipe from `edge` pulls in.
 pub fn for_edge(edge: Edge) -> Option<&'static str> {
     match edge {
-        Edge::Bottom => Some(APPS),
+        // Folio's app drawer is duo-wc's own now (crate::dockstate): no shell surface to pull
+        Edge::Bottom => None,
         Edge::Top => Some(SHADE),
         Edge::Left | Edge::Right => None,
     }
@@ -505,7 +506,7 @@ mod tests {
 
     #[test]
     fn edges_and_names() {
-        assert_eq!(for_edge(Edge::Bottom), Some(APPS));
+        assert_eq!(for_edge(Edge::Bottom), None); // the dock's (crate::dockstate)
         assert_eq!(for_edge(Edge::Top), Some(SHADE));
         assert_eq!(for_edge(Edge::Left), None);
         assert_eq!(for_edge(Edge::Right), None);

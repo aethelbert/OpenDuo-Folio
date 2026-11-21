@@ -347,6 +347,8 @@ pub struct SwipeTouch {
     pub drawer_partners: Vec<String>,
     /// It carries the panel's front window (Folio: a swipe up over an app).
     pub carry: bool,
+    /// It pulls Folio's dock, then its app drawer (the home screen: crate::dockstate).
+    pub dock: bool,
 }
 
 /// The data of a window, which every mapped window has.

@@ -230,6 +230,11 @@ impl Dock {
             })
     }
 
+    /// Whether this finger is the dock's.
+    pub fn touching(&self, slot: u32) -> bool {
+        self.touches.contains_key(&slot)
+    }
+
     /// The search field takes the keyboard's keys.
     pub fn typing(&self) -> bool {
         self.drawer.as_ref().is_some_and(|d| d.typing && d.open.to > 0.5)
@@ -451,6 +456,17 @@ impl DuoWc {
         self.dock.touches.clear();
         info!(why, "dock put away");
         self.queue_redraw_all();
+    }
+
+    /// A back swipe: the menu, then the drawer, then the dock goes.
+    pub fn dock_back(&mut self) {
+        if self.dock.menu.take().is_some() {
+            self.queue_redraw_all();
+        } else if self.dock.drawer.as_ref().is_some_and(|d| d.open.to > 0.5) {
+            self.drawer_close("back");
+        } else {
+            self.dock_hide("back");
+        }
     }
 
     /// Whether the dock or the drawer is up.

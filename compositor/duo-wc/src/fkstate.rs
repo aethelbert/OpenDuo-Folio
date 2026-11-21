@@ -200,6 +200,10 @@ impl DuoWc {
         {
             return None;
         }
+        // the drawer's search field (crate::dockstate) wants it on the drawer's panel
+        if let Some(output) = self.dock_typing_output() {
+            return Some(output);
+        }
         let output = self.text_input_output()?;
         let now = std::time::Instant::now();
         let drawer =
@@ -684,6 +688,12 @@ impl DuoWc {
     }
 
     fn osk_type(&mut self, events: &[(u32, bool)], time: u32) {
+        if self.dock_typing() {
+            // into the drawer's search field, not an app
+            let labels = self.osk_label();
+            self.dock_keys(events, &|code, shift| labels.get(&(code, shift)).cloned());
+            return;
+        }
         for &(code, pressed) in events {
             let state = if pressed { KeyState::Pressed } else { KeyState::Released };
             crate::input::key_input(self, Keycode::new(code + 8), state, time);
@@ -692,6 +702,9 @@ impl DuoWc {
 
     /// The word being typed follows the key that typed (for the suggestions).
     fn osk_track(&mut self, key: &Key) {
+        if self.dock_typing() {
+            return; // the drawer's search: no suggestions
+        }
         if self.osk_sensitive() {
             self.osk_words_changed();
             return;

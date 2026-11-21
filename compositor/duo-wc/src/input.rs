@@ -367,6 +367,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.pending_focus.clear();
             state.osk_keys.clear();
             state.osk_touch_cancel();
+            state.dock_touch_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
@@ -545,11 +546,23 @@ pub(crate) fn touch_down(
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
     }
+    // Folio's dock and app drawer (duo-wc's own): while up, every other touch is theirs.
+    if !state.lock.locked && state.dock_touch_down(slot_id, &output, location, time) {
+        return;
+    }
     begin_touch(state, slot_id, &output, location, time);
 }
 
 /// A touch point moves (`fx`, `fy` as in [`touch_down`]).
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
+    if state.dock.touching(slot_id) {
+        if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
+            if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+                state.dock_touch_motion(slot_id, at);
+            }
+        }
+        return;
+    }
     if state.osk_touch_motion(slot_id, fx, fy) {
         return;
     }
@@ -620,10 +633,14 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         }
         state.note_activity();
         let mut pulled = None;
+        let mut dock = None;
         let restart = match state.swipes.get_mut(&slot_id) {
             Some(touch) => {
                 let moved = touch.swipe.moved(location.x, location.y) && !touch.done;
                 touch.furthest = touch.furthest.max(touch.swipe.travel());
+                if touch.dock && !touch.done {
+                    dock = Some((touch.output.clone(), touch.swipe.travel(), touch.panel_h));
+                }
                 if let (Some(ns), false) = (touch.drawer, touch.done) {
                     let share = touch.swipe.travel() / touch.panel_h.max(1.0);
                     let shown = if touch.drawer_closing { 1.0 - share } else { share };
@@ -636,6 +653,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             }
             None => false,
         };
+        if let Some((output, travel, panel_h)) = dock {
+            state.dock_pull(&output, travel, panel_h);
+        }
         if let Some((panels, ns, shown)) = pulled {
             // The drawer follows the finger, this very frame (and its partners with it).
             drag_drawers(&panels, ns, shown);
@@ -742,12 +762,11 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // Folio (its drawers are there): a swipe up over an app picks the app up (carry
                 // it to the other panel, onto the hinge to span, up to go home); over the home
                 // screen it pulls the app menu.
-                let carry_window = (edge == crate::gesture::Edge::Bottom
-                    && !drawer_closing
-                    && open_now.is_none()
-                    && state.layer_shown(&held.output, &[crate::drawer::APPS]))
-                .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
-                .flatten();
+                let folio = state.folio_shell();
+                let carry_window =
+                    (edge == crate::gesture::Edge::Bottom && !drawer_closing && open_now.is_none() && folio)
+                        .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
+                        .flatten();
                 let drawer = open_other.filter(|_| drawer_closing).or_else(|| {
                     crate::drawer::for_edge(edge)
                         .filter(|_| again.is_none() && carry_window.is_none())
@@ -756,6 +775,16 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 let drawer_partners = drawer
                     .map(|ns| drawer_partners(state, &held.output, ns, drawer_closing))
                     .unwrap_or_default();
+                // Folio's home screen: the swipe pulls the dock, then the drawer (crate::dockstate)
+                let dock_pull = folio
+                    && edge == crate::gesture::Edge::Bottom
+                    && carry_window.is_none()
+                    && drawer.is_none()
+                    && open_now.is_none()
+                    && panel_h > 0.0;
+                if dock_pull {
+                    state.dock_pull(&held.output, swipe.travel(), panel_h);
+                }
                 state.swipes.insert(
                     slot_id,
                     SwipeTouch {
@@ -772,6 +801,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         drawer_closing,
                         drawer_partners: drawer_partners.clone(),
                         carry: carry_window.is_some(),
+                        dock: dock_pull,
                     },
                 );
                 if let Some(ns) = drawer {
@@ -870,6 +900,9 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
     if state.osk_touch_up(slot_id, time) {
         return;
     }
+    if state.dock_touch_up(slot_id, time) {
+        return;
+    }
     if state.trackpad_up(slot_id, time) || state.laptop_touch_up(slot_id, time) {
         return;
     }
@@ -906,7 +939,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
                 // A flick towards the other panel wins over home (drag_up moves it across).
                 let flicked = state.carry_flicked_across().is_some();
                 let home = !flicked
-                    && target.is_some_and(|t| {
+                    && target.as_ref().is_some_and(|t| {
                         crate::windrag::swipe_carry_goes_home(
                             t.as_ref(),
                             &touch.output,
@@ -914,10 +947,23 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
                             touch.panel_h,
                         )
                     });
+                let dock = !home
+                    && target.as_ref().is_some_and(|t| {
+                        crate::windrag::swipe_carry_shows_dock(
+                            t.as_ref(),
+                            &touch.output,
+                            touch.swipe.travel(),
+                            touch.panel_h,
+                            flicked,
+                        )
+                    });
                 if home {
                     state.carry_home(&touch.output);
                 } else {
                     state.drag_up(slot_id, time);
+                }
+                if dock {
+                    state.dock_show(&touch.output);
                 }
             }
         }
@@ -962,6 +1008,8 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
                 });
             }
             release_drawers(state, &panels, ns);
+        } else if touch.dock && !touch.done {
+            state.dock_release(&touch.output, touch.panel_h);
         } else if !touch.done {
             swipe_finished(state, &touch, touch.swipe.lifted(touch.panel_h));
         }
@@ -1111,6 +1159,11 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
             } else {
                 state.active_output = Some(touch.output.clone());
             }
+        }
+        SwipeKind::Back if state.dock_up() => {
+            // Folio's drawer goes first, then its dock (crate::dockstate)
+            state.dock_back();
+            to = Some("dock");
         }
         SwipeKind::Back => to = Some(go_back(state, &touch.output)),
         _ => {}

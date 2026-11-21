@@ -75,6 +75,24 @@ pub fn swipe_carry_goes_home(target: Option<&Target>, own: &str, travel: f64, pa
     over_own && travel >= SWIPE_HOME_SHARE * panel_h
 }
 
+/// Whether a window carried up from the bottom edge and let go brings Folio's dock up
+/// (pure): let go over its own panel (no target, or that panel) before
+/// [`SWIPE_HOME_SHARE`], not flicked across: the window goes back, and the dock comes.
+pub fn swipe_carry_shows_dock(
+    target: Option<&Target>,
+    own: &str,
+    travel: f64,
+    panel_h: f64,
+    flicked: bool,
+) -> bool {
+    let over_own = match target {
+        None => true,
+        Some(Target::Panel(name)) => name == own,
+        Some(_) => false,
+    };
+    !flicked && over_own && travel < SWIPE_HOME_SHARE * panel_h
+}
+
 /// A carried window flicked towards the other panel faster than this (px/s along the line
 /// between the panels) goes there, wherever the finger lifts (Folio, the owner).
 pub const FLICK_SPEED: f64 = 900.0;
@@ -1321,6 +1339,17 @@ mod tests {
         assert!(!flicked_across((0.0, -2000.0), right)); // straight up (home), not across
         assert!(flicked_across((0.0, -1500.0), (0.0, -1.0))); // stacked: the other one above
         assert!(!flicked_across((1500.0, 0.0), (0.0, 0.0))); // no other panel
+    }
+
+    #[test]
+    fn a_short_carry_over_its_own_panel_shows_the_dock() {
+        let own = "DSI-1";
+        assert!(swipe_carry_shows_dock(None, own, 100.0, 800.0, false));
+        assert!(swipe_carry_shows_dock(Some(&Target::Panel(own.into())), own, 100.0, 800.0, false));
+        assert!(!swipe_carry_shows_dock(None, own, 200.0, 800.0, false)); // far enough: home
+        assert!(!swipe_carry_shows_dock(Some(&Target::Panel("DSI-2".into())), own, 100.0, 800.0, false)); // moved
+        assert!(!swipe_carry_shows_dock(Some(&Target::Span), own, 100.0, 800.0, false)); // spanned
+        assert!(!swipe_carry_shows_dock(None, own, 100.0, 800.0, true)); // flicked across
     }
 
     #[test]
