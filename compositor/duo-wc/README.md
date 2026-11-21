@@ -949,8 +949,10 @@ notifications, dock, lock screen client, the overview's card labels) is
   `closed`, the flashlight; open in any posture, the camera) and the shell
   does it. For the torch a closed, dark phone shows the glance; for the
   camera the panels come on (a locked phone opens it behind the lock: the
-  owner unlocks first, there is no camera over the lock screen). **Not
-  tried on the phone yet** (it needs a finger on the key).
+  owner unlocks first, there is no camera over the lock screen). **Tried
+  on the phone** (2026-11-21, the owner's finger, phone folded closed): the
+  flashlight on, then off, each time with the glance lit. The camera on an
+  open phone is not tried yet.
 - **Poses** (`pose.rs`, pure; `duoctl set_pose`):
   - `dual`: two separate panels (the start).
   - `single DSI-1|DSI-2`: the other panel off, its windows moved onto the one
@@ -1040,7 +1042,9 @@ notifications, dock, lock screen client, the overview's card labels) is
     the shell asks for it when a notification arrives and when the charger
     is plugged in; duo-wc lights the glance only when the phone is
     `closed`, dark and showing no ambient screen yet (an open phone is left
-    as it is). Not tried on the phone yet;
+    as it is). On the phone: the charger plugged into an open phone was seen
+    and nothing lit, as it should; a closed phone lighting by itself is not
+    tried yet;
   - **glance ruler** (`duoctl ambient glance-ruler`): the same, for 30 s,
     with the shell's numbered bands from the hinge-side edge inwards (to
     find the visible sliver). The peek lights `peek_panels` (DSI-2 since

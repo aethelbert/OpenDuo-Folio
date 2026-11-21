@@ -89,11 +89,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   notification). A closed phone's spine glance shows notification icons
   and lights by itself for a new notification and when the charger goes in
   (kernel uevents, no polling). The Journal's Clear page asks first, and a
-  cleared page's ink can be brought back, also after a restart. Installed
-  on the phone and running; the double press, the closed phone's glance
-  and the charger are not tried there yet (they need the owner's hands:
-  duo-posed corrects a faked "closed" at once), the Journal's clear only in
-  the GTK test.
+  cleared page's ink can be brought back, also after a restart. Tried on
+  the phone by the owner: the double press on a closed phone (flashlight
+  on and off), the glance on a press, the peek, the lock on folding and the
+  charger being seen. Not tried there yet: the camera on an open phone, a
+  closed phone's glance lighting by itself; the Journal's clear only in the
+  GTK test.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
   screen not tried on the phone yet. The Journal's ink keeps every pen

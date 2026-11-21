@@ -163,8 +163,8 @@ layouts Hungarian + English, completion on).
   as Adwaita has no flashlight; **the power key pressed twice** on a closed
   phone switches it too, and on an open phone starts the camera app,
   GNOME Snapshot or else Cheese, or says in a notification that there is
-  none: `powerdouble.py`, duo-wc's `power_double` event, 2026-11-21, not
-  tried with a finger on the key yet),
+  none: `powerdouble.py`, duo-wc's `power_double` event, 2026-11-21; the
+  flashlight on and off tried on the phone, the camera not yet),
   **Panels** (both / left only / right only:
   duo-posed's `panels`, the user's choice over the sensors, through the
   helper; the pose changes at once), **Auto-rotate** (duo-posed's `auto_rotate` in
@@ -461,8 +461,9 @@ layouts Hungarian + English, completion on).
   unless critical, nor a ringing call: `notifystore.lights_glance`) and when
   the charger goes in (`chargerwatch.py`: the kernel's power_supply uevents
   off a netlink socket in the main loop, no polling): the shell asks duo-wc
-  for `ambient glance-closed`, which does nothing on an open phone. Not
-  tried on a closed phone yet. Both lines carry
+  for `ambient glance-closed`, which does nothing on an open phone. On the
+  phone the charger was seen going in (open: nothing lit); a closed phone
+  lighting by itself is not tried yet. Both lines carry
   the weekday and the full date after the clock (2026-11-08), in the
   session's LC_TIME language and its own word order (`timefmt.full_dates`:
   "Sunday 8 November 2026" in en_GB, "Sonntag, 8. November 2026" in
