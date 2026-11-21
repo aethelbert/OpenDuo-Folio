@@ -124,3 +124,5 @@ if [ -n \"\$pid\" ] && sudo kill -0 \"\$pid\" 2>/dev/null; then
 fi"
 duo2_user "systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user start duo-wallpaper-bing.timer 2>/dev/null || true"
+# Folio's build kept through night updates (shell/duo-folio/folio-keep): this install is it now.
+duo2_ssh "if [ -x /usr/local/sbin/folio-keep ]; then sudo /usr/local/sbin/folio-keep save; fi"

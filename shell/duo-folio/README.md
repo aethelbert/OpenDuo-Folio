@@ -101,6 +101,19 @@ calls, SIM PIN), the real app menu, open-apps view, shade, window handle,
 spanning by drag, keyboard, single-screen layouts, postures, laptop mode,
 handwriting recognition, calendar data, export or sync of the Journal.
 
+## Kept through the night updates
+
+Until Folio ships in OpenDuo's packages, the phone's automatic night update installs the
+official duo-wc, duo-shell and duo-settings over this branch's (2026-11-21: the classic shell
+came back). `./install.sh keep` installs `folio-keep` (/usr/local/sbin) and a drop-in for
+`duo2-updates-auto.service` (`folio-keep.conf`, ExecStopPost): it snapshots what is installed
+(with the package versions it replaced) and, after an update that changed one of those
+packages, puts the snapshot back and restarts the session (duo-wc keeps a lock across its
+restart). The development installers of duo-wc, duo-shell and duo-settings refresh the
+snapshot. Updates started by hand (Settings > Updates) are not covered. Tested with
+`tests/test_folio_keep.py` (a temporary root); on the phone: installed, not yet seen after a
+real night update.
+
 ## Where data lives
 
 - `$XDG_DATA_HOME/duo-folio/journal/page-NNNN.json` (and

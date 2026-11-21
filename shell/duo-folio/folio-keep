@@ -1,0 +1,80 @@
+#!/bin/sh
+# Keep Folio's development build on the phone through OpenDuo's automatic night updates,
+# until Folio ships in the packages (the owner's choice, 2026-11-21: updates stay on, Folio
+# comes back by itself). An update installs the official duo-wc, duo-shell and duo-settings
+# over the branch's; afterwards this puts the branch's back and restarts the session (duo-wc
+# keeps a lock across its restart, so a locked phone stays locked).
+#
+#   folio-keep save      snapshot what is installed now, with the package versions it replaced
+#                        (the development installers run it after each install)
+#   folio-keep restore   after an update (duo2-updates-auto.service's ExecStopPost): if one of
+#                        those packages changed version, the snapshot goes back and the
+#                        session restarts; otherwise nothing (a newer development install
+#                        since the snapshot is left alone)
+#
+# As root. FOLIO_KEEP_ROOT prefixes every path (the tests).
+set -eu
+R=${FOLIO_KEEP_ROOT:-}
+keep=$R/usr/local/lib/folio-keep
+trees="duo-shell duo-settings duo-wc"
+bins="duo-wc duoctl"
+packages="openduo-duo-wc openduo-duo-shell openduo-duo-settings"
+
+versions() {
+    for p in $packages; do
+        printf '%s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null || true)"
+    done
+}
+
+case ${1:-} in
+save)
+    rm -rf "$keep.new"
+    mkdir -p "$keep.new/lib" "$keep.new/bin"
+    for t in $trees; do
+        if [ -d "$R/usr/local/lib/$t" ]; then
+            cp -a "$R/usr/local/lib/$t" "$keep.new/lib/$t"
+        fi
+    done
+    for b in $bins; do
+        if [ -e "$R/usr/local/bin/$b" ]; then
+            cp -a "$R/usr/local/bin/$b" "$keep.new/bin/$b"
+        fi
+    done
+    versions >"$keep.new/versions"
+    rm -rf "$keep.old"
+    if [ -d "$keep" ]; then
+        mv "$keep" "$keep.old"
+    fi
+    mv "$keep.new" "$keep"
+    rm -rf "$keep.old"
+    ;;
+restore)
+    [ -f "$keep/versions" ] || exit 0
+    if [ "$(versions)" = "$(cat "$keep/versions")" ]; then
+        exit 0 # no package of ours changed: nothing to undo
+    fi
+    for t in $trees; do
+        [ -d "$keep/lib/$t" ] || continue
+        rm -rf "$R/usr/local/lib/$t.new" "$R/usr/local/lib/$t.old"
+        cp -a "$keep/lib/$t" "$R/usr/local/lib/$t.new"
+        if [ -d "$R/usr/local/lib/$t" ]; then
+            mv "$R/usr/local/lib/$t" "$R/usr/local/lib/$t.old"
+        fi
+        mv "$R/usr/local/lib/$t.new" "$R/usr/local/lib/$t"
+        rm -rf "$R/usr/local/lib/$t.old"
+    done
+    for b in $bins; do
+        [ -e "$keep/bin/$b" ] || continue
+        cp -a "$keep/bin/$b" "$R/usr/local/bin/$b.new"
+        mv -f "$R/usr/local/bin/$b.new" "$R/usr/local/bin/$b"
+    done
+    # the versions now installed are the ones put aside (the next night has nothing to undo)
+    versions >"$keep/versions"
+    logger -t folio-keep "an update replaced Folio's build: put back, the session restarts"
+    systemctl restart duo-wc.service
+    ;;
+*)
+    echo "usage: folio-keep save|restore" >&2
+    exit 2
+    ;;
+esac

@@ -103,3 +103,5 @@ fi
 rm -rf $stage
 /usr/local/bin/duo-wc --version
 systemctl is-active duo-wc.service || true"
+# Folio's build kept through night updates (shell/duo-folio/folio-keep): this install is it now.
+duo2_ssh "if [ -x /usr/local/sbin/folio-keep ]; then sudo /usr/local/sbin/folio-keep save; fi"

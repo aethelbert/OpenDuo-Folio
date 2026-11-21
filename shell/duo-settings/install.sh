@@ -31,3 +31,5 @@ rm -f $stage.stamp
 sudo sh $stage/install-files.sh $DUO2_USER
 sudo systemctl daemon-reload
 rm -rf $stage"
+# Folio's build kept through night updates (shell/duo-folio/folio-keep): this install is it now.
+duo2_ssh "if [ -x /usr/local/sbin/folio-keep ]; then sudo /usr/local/sbin/folio-keep save; fi"

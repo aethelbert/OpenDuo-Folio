@@ -8,6 +8,9 @@
 #   ./install.sh disable    back to duo-shell (removes the flag file, duo-folio-theme remove),
 #                           shell restarted
 #   ./install.sh status     what is installed and enabled
+#   ./install.sh keep       keep this build through OpenDuo's automatic night updates: folio-keep
+#                           puts it back after an update replaced it (and restarts the session);
+#                           the other components' installers then refresh its snapshot
 #
 # On the phone: /usr/local/lib/duo-folio/{duo-folio,duofolio/}, /usr/local/bin/duo-folio.
 # The session is not touched: it starts `duo-shell`, which becomes duo-folio while the flag
@@ -89,11 +92,23 @@ sudo sed -i "/^# Folio: span band/,/^snap_pad_to = 0.8\$/d" /etc/duo-wc/duo-wc.c
     duo2_user "duo-folio-theme remove"
     restart_shell
     ;;
+keep)
+    stage=$(duo2_stage duo-folio-keep)
+    duo2_ssh "rm -rf $stage && mkdir -p $stage"
+    duo2_scp "$here/folio-keep" "$here/folio-keep.conf" "$DUO2_HOST:$stage/"
+    duo2_ssh "set -eu
+sudo install -m 0755 $stage/folio-keep /usr/local/sbin/folio-keep
+sudo install -D -m 0644 $stage/folio-keep.conf /etc/systemd/system/duo2-updates-auto.service.d/folio-keep.conf
+sudo systemctl daemon-reload
+sudo /usr/local/sbin/folio-keep save
+rm -rf $stage
+echo 'folio-keep: installed; the snapshot is what is installed now'"
+    ;;
 status)
     duo2_ssh 'ls -l /usr/local/bin/duo-folio /etc/duo2/folio 2>&1 | sed "s/ [^ ]* [^ ]* / /" ; cat /run/duo-wc/folio-starts 2>/dev/null || true'
     ;;
 *)
-    echo "usage: $0 [install|enable|disable|status]" >&2
+    echo "usage: $0 [install|enable|disable|status|keep]" >&2
     exit 2
     ;;
 esac
