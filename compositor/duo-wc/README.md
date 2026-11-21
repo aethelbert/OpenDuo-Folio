@@ -1192,6 +1192,45 @@ with the keyboard, back closing the drawer then the dock. Not tried: side by sid
 menu, moving icons, scrolling, the frame times while the dock follows the finger (duo-wc logs
 frame timings only during rotations).
 
+## Folio's notification shade (2026-11-21)
+
+With Folio as the shell duo-wc draws and drives the notification shade itself (`shadestate.rs`,
+with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`; mockup board 9). The design:
+`docs/superpowers/specs/2026-11-21-folio-shade-rust-design.md`.
+
+- **Pulling.** A swipe down from the top edge brings it with the finger and lets it settle on the
+  drawers' rules. Stacked it is one sheet over both panels: the upper panel's share first, then
+  the lower's; a finger let go near the hinge is picked up by a finger on the lower panel's top
+  within 300 ms (the two digitizers see two touches). Side by side both panels come down
+  together. A second pull on one panel turns its notes to every setting.
+- **Faces.** Two panels: the notes (date, quick icons, notifications, what plays) on one, every
+  setting (the time, the gear, brightness, tiles; four across on a wide panel) on the other,
+  stacked the settings above. One panel: the notes first.
+- **Readings** are duo-wc's own, read on a thread every 3 s while the screen is lit and Folio is
+  the shell (slower ones every 15 s or when the shade comes): rfkill, the backlight and
+  `/etc/duo2/brightness.conf`, the battery, the torch LED, the rotation and pen settings, the Wi-Fi
+  name from wpa_supplicant's socket, Do not disturb (gsettings), mobile data (mmcli), the player
+  (busctl on the session bus). **Switches** go through `duo-shell-helper` (sudo -n), gsettings,
+  the torch LED and MPRIS; a tile shows the new state at once and is read back after.
+- **Touches** while it is down are its own, except a pull from the top edge (the second pull) and
+  a back swipe: tiles and quick icons, the brightness slider (sent at most every 120 ms and on the
+  lift), scrolling the notes (cut at the list's edges), a card opens its notification, x dismisses
+  it, its buttons, Clear all, the gear opens Settings, play and pause; a tap below the cards, a push
+  up (judged on the panel under the finger) or back puts it away.
+- **Notifications** come from OpenDuo's notification service (Folio's `shadefeed.py`) with the
+  trusted `set_notifications` request (at most 50, three buttons each). What is tapped goes to
+  trusted subscribers only, as `{"event":"shade_action","action":"open"|"action"|"dismiss"|
+  "clear"|"pen"|"sim",...}`. Notification icons that a theme has only as symbolic ones are drawn
+  from those, light (`appicons::locate`).
+- It is drawn in front of everything on both panels, on the blurred picture of what is behind it
+  (`crate::blur`). `duoctl shade open|close|again [output]` (administrator) for testing.
+
+Tried on the phone (2026-11-21, stacked, synthetic touches): the pull from the upper panel, the
+pull over both panels across the hinge, Do not disturb switched and back, the brightness slider,
+two notifications with their icons and buttons (Reply reached the sending app), dismissing one,
+back, a tap below and a push up closing it. Not tried: side by side, one panel and its second
+pull, many notifications scrolling, the player card, a pen on the shade.
+
 ## Desktop simulator (feature `windowed`)
 
 `cargo build --features windowed` adds `--windowed`: duo-wc in a window on

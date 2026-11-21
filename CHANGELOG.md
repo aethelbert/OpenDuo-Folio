@@ -108,6 +108,20 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   charger being seen. Not tried there yet: the camera on an open phone, a
   closed phone's glance lighting by itself; the Journal's clear only in the
   GTK test.
+  Folio's notification shade is duo-wc's own now (Rust; design in
+  docs/superpowers/specs/2026-11-21-folio-shade-rust-design.md): stacked it
+  comes down as one sheet over both screens (the upper first, then the
+  lower; a finger carried over the hinge goes on pulling), side by side on
+  both at once, with the settings on one screen and the notifications on the
+  other, on the same glass as the keyboard and the dock. duo-wc reads the
+  Wi-Fi, Bluetooth, brightness, battery, torch, rotation, mobile data and the
+  player itself and switches them through the shell's helper; Folio only
+  sends the notifications and acts on what is tapped. The GTK shade and its
+  layer are gone, and so is the lag when pulling it stacked: nothing in
+  Python runs while it moves. Tried on the phone stacked with synthetic
+  touches (the pull across the hinge, a tile, the brightness, notifications
+  with their buttons, dismiss, back, push up); not tried side by side, on
+  one screen, or with many notifications.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
   screen not tried on the phone yet. The Journal's ink keeps every pen

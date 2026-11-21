@@ -11,17 +11,15 @@ one phone, 19 November 2026: Folio starts as the shell on both panels, and writi
 with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
 Folio lock screen, a call, the SIM PIN dialog, landscape (Today's lower tiles are cut off).
 
-Swipes: down from the top edge pulls Folio's shade; it follows the finger (duo-wc moves them, `compositor/duo-wc/src/drawer.rs`) and settle open or closed
-on a spring. A swipe from the other edge pushes an open one back; swipe up and hold is the task
-overview. Tried on the phone with synthetic swipes (duo-wc/tools/touch.py) and in the simulator;
-the owner reports they feel fluid on the phone (19 November 2026).
-
-The shade follows mockup board 9: a first pull shows notifications (round quick icons,
-cards with their actions, what plays), a second pull every setting (brightness, tiles with what
-each is set to). With both panels lit both shades come down together, notes on one and settings
-on the other; on one panel the notes come first and a second pull turns it to settings. A drag
-inside the open shade the closing way (up) closes it. Tried on the phone with synthetic swipes: the two-panel shade, and a
-swipe up inside it closing both.
+Swipes: down from the top edge pulls the notification shade; swipe up and hold is the task
+overview. The shade, the dock and the app drawer are duo-wc's own (Rust; see
+compositor/duo-wc/README.md, "Folio's notification shade"): Folio sends it the notifications
+(`shadefeed.py`, the trusted `set_notifications` request, on every change) and acts on what is
+tapped there (`shade_action`: open a notification, its buttons, dismiss, clear all, the pen
+setting, the SIM PIN). The shade follows mockup board 9: notes and quick icons on one panel,
+every setting on the other (stacked: the settings above, one sheet over both panels); on one panel
+the notes come first and a second pull turns it to settings. Tried on the phone stacked with
+synthetic touches (2026-11-21); not side by side.
 
 On its side (the panels one above the other) the whole bar goes to the upper panel and Today
 lays its tiles in one row; not yet tried on the phone.
