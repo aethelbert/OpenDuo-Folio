@@ -665,6 +665,14 @@ const RETRY_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
 /// ... and after the display said it is busy (EBUSY: a commit in flight).
 const RETRY_BUSY: std::time::Duration = std::time::Duration::from_millis(8);
 
+/// What follows a frame in which nothing visible changed: while something animates, another
+/// frame soon (no page flip comes to bring one: a spring starting from rest, a drawer or the
+/// shade let go with the finger still, moves less than a pixel at first, and the owner saw them
+/// stop there); else none, the panel rests until something changes.
+fn after_empty_frame(animating: bool) -> Option<std::time::Duration> {
+    animating.then_some(RETRY_BUSY)
+}
+
 /// Whether a frame error is the kernel's EBUSY (the display is finishing an
 /// earlier commit), which passes by itself.
 fn is_busy(err: &impl std::fmt::Debug) -> bool {
@@ -1031,7 +1039,13 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                 retry = true;
                 retry_after = RETRY_BUSY;
             } else if result.is_empty {
-                surface.redraw_needed = false;
+                match after_empty_frame(animating) {
+                    Some(after) => {
+                        retry = true;
+                        retry_after = after;
+                    }
+                    None => surface.redraw_needed = false,
+                }
             } else if let Err(err) = surface.compositor.queue_frame(feedback) {
                 if is_busy(&err) {
                     // The display is still finishing another commit (two
@@ -2020,6 +2034,15 @@ fn power_off_now(surface: &mut Surface) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_animation_that_moved_nothing_visible_goes_on() {
+        // a spring starting from rest (a drawer or the shade let go with the finger still) moves
+        // less than a pixel at first: the empty frame must not end the animation
+        assert_eq!(after_empty_frame(true), Some(RETRY_BUSY));
+        // nothing moving: the panel rests until something changes
+        assert_eq!(after_empty_frame(false), None);
+    }
 
     fn timing(vrefresh: u32) -> Timing {
         Timing {

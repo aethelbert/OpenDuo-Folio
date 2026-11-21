@@ -45,15 +45,16 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   that the windows keep clear of, filled with the colour of the app beside it (as the status bar
   is). Tried on the phone stacked with synthetic touches; not side by side or one screen
   sideways.
-- **Swipe up and pause (600 ms)**: multitasking, one scrolling column of cards per screen (along
-  the hinge; stacked one column over both); a card swiped left or right closes (the owner,
-  2026-11-21: stacked and side by side, either way). Held still, a card is picked up: dropped on
+- **Swipe up and pause (450 ms)**: multitasking, felt (a haptic tick), one scrolling column of cards per screen (along
+  the hinge; stacked one column over both); a card swiped left or right closes, felt too (the
+  owner, 2026-11-21: stacked and side by side, either way). The haptics are duo-wc's `haptic`
+  events, played by Folio through feedbackd (`haptics.py`: button-pressed, window-close). Held still, a card is picked up: dropped on
   a screen it opens there and multitasking closes, dropped in the central band it spans, as a
   window carried by its handle. Tried on the phone stacked (a card held and dropped on the upper
   screen, a card swiped away); side by side not tried.
 - The tuning numbers: `compositor/duo-wc/src/drawer.rs` (OPEN_SHARE, FLING),
   `windrag.rs` (SWIPE_HOME_SHARE, FLICK_SPEED), `overview.rs` (COLUMN_SHARE, CLOSE_DISTANCE, LIFT_MS),
-  `gesture.rs` (HOLD_MS), and Folio's span band in install.sh.
+  `gesture.rs` (HOLD_MS, OVERVIEW_HOLD_MS), and Folio's span band in install.sh.
 
 The Folio look for every app: `duo-folio-theme apply|remove` (GTK 4 / libadwaita, GTK 3, Qt
 colours; square windows, 8 px corners on cards and buttons, no title-bar buttons); install.sh

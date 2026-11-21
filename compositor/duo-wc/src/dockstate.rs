@@ -605,6 +605,18 @@ impl DuoWc {
         self.queue_redraw_all();
     }
 
+    /// Take the drawer away at once, without its slide (the overview opening over it).
+    pub fn dock_vanish(&mut self, why: &str) {
+        self.dock_touch_cancel();
+        self.dock.drawer = None;
+        self.dock.menu = None;
+        self.dock.views.clear();
+        self.dock.blur_areas.clear();
+        self.dock.pull_samples.clear();
+        info!(why, "drawer gone");
+        self.queue_redraw_all();
+    }
+
     /// A back swipe: the menu, then the drawer goes.
     pub fn dock_back(&mut self) {
         if self.dock.menu.take().is_some() {

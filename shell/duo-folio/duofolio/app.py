@@ -18,7 +18,7 @@ import traceback
 from gi.repository import Gdk, Gio, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
-from . import style, theme, tokens
+from . import haptics, style, theme, tokens
 from .appinfo import desktop_app_info
 from .barmodel import (
     Roles,
@@ -442,6 +442,9 @@ def _build_class():
                 self.send_shade_notes()
             if message.get("event") == "shade_action":
                 self.shade_action(message)
+                return
+            if haptics.play(self, message):
+                # multitasking opened, an app closed there (duo-wc): felt
                 return
             # Folio's keyboard, drawn and typed by duo-wc (keyglue: its claim, haptics,
             # suggestions). (Not `keyboard`: the classic shell's keyboard helper is that.)

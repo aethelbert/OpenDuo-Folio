@@ -303,6 +303,9 @@ fn travel_from(edge: Edge, start: (f64, f64), at: (f64, f64)) -> (f64, f64) {
 
 /// How long a swiping finger must stand still to open the overview.
 pub const HOLD_MS: u64 = 600;
+/// How long a swipe up from the bottom holds still before multitasking opens (sooner than a
+/// held menu's [`HOLD_MS`]: the owner found 600 ms "ever so slightly too long").
+pub const OVERVIEW_HOLD_MS: u64 = 450;
 
 /// How far a standing finger may wander and still be holding, in logical px.
 pub const HOLD_SLOP: f64 = 10.0;
@@ -645,5 +648,11 @@ mod tests {
     fn a_tap_is_released() {
         let held = Held::new(Edge::Bottom, (800.0, 750.0));
         assert_eq!(held.lifted(), Verdict::Release);
+    }
+
+    #[test]
+    fn multitasking_comes_a_little_sooner_than_a_held_menu() {
+        // the owner: the swipe and hold took "ever so slightly too long"
+        const { assert!(OVERVIEW_HOLD_MS < HOLD_MS && OVERVIEW_HOLD_MS >= 350) };
     }
 }

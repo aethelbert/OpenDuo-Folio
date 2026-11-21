@@ -190,6 +190,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   on a screen opens there, in the central band it spans. Tried on the
   phone stacked (synthetic touches); not side by side or one screen
   sideways.
+  The drawer and the shade always play to the end once let go, even with
+  the finger held still or gone early (a frame that moved nothing visible
+  had ended an animation half-way; a cancelled touch left a pull where it
+  was). Multitasking opens after a 450 ms hold (was 600), a drawer being
+  pulled vanishes at once under it, and opening it and closing an app
+  there are felt (feedbackd's button-pressed and window-close, played by
+  Folio for duo-wc's `haptic` events). Tried on the phone stacked; the
+  vibration itself not felt remotely (feedbackd was seen called).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

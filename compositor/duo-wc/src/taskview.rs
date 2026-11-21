@@ -1129,6 +1129,8 @@ impl DuoWc {
             self.taskview.summoned = self.active_output().map(|o| o.name());
         }
         info!(reason, summoned = ?self.taskview.summoned, "overview open");
+        // felt (Folio plays it: crate::ipc's trusted subscribers, duofolio/haptics.py)
+        self.feel("overview");
         self.taskview.open = true;
         self.taskview.opened_at = Some(Instant::now());
         self.taskview.touches.clear();
@@ -1140,6 +1142,12 @@ impl DuoWc {
         // The on-screen keyboard's zone no longer counts (window_zone).
         self.place_all();
         self.queue_redraw_all();
+    }
+
+    /// A haptic for the shell to play (`overview`, `close`): `{"event":"haptic","feel":..}` to
+    /// the trusted subscribers (Folio plays feedbackd's event, duofolio/haptics.py).
+    pub fn feel(&mut self, feel: &str) {
+        crate::ipc::broadcast_trusted(self, &serde_json::json!({ "event": "haptic", "feel": feel }));
     }
 
     /// Close the overview.
@@ -1639,7 +1647,10 @@ impl DuoWc {
                         // The window grows out of its card into its place.
                         self.animate_from(&window, card_global, 1.0, 1.0, crate::spring::Params::SNAPPY);
                     }
-                    Release::Close => self.close_window(&window),
+                    Release::Close => {
+                        self.feel("close");
+                        self.close_window(&window);
+                    }
                     Release::Drop => {
                         let target = self.overview_target(&touch).map(|(t, _)| t);
                         let closes = matches!(

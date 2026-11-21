@@ -1218,6 +1218,17 @@ the files kept their `dock` names.
   stays see-through too (no ground, no blur: the owner found the glass there slow), and the
   keyboard's put-away button moved into its toolbar.
 
+- **Played to the end.** A drawer or the shade let go always settles open or closed on its spring
+  from where the finger left it, the finger still or gone early: a frame in which nothing visible
+  moved (a spring starting from rest moves less than a pixel at first) no longer ends the frames
+  while something animates (`backend::after_empty_frame`: another frame 8 ms later; the owner saw
+  them stop half-way), and a cancelled touch lets a pulled drawer or shade settle too. Tried on
+  the phone stacked: both pulled and pushed with the finger held still before the lift.
+- **Multitasking** opens after a 450 ms hold (`gesture::OVERVIEW_HOLD_MS`, a held menu's 600 ms
+  felt too long), a drawer being pulled vanishes at once under it, and it is felt: duo-wc sends
+  its trusted subscribers `{"event":"haptic","feel":"overview"}` (and `"close"` when a card is
+  swiped away), which Folio plays through feedbackd (button-pressed, window-close).
+
 Tried on the phone (2026-11-21, stacked, synthetic touches): the swipe from the absolute bottom
 (the right edge) opening the drawer there on the home screen, the favourites row and its line, a
 favourite added and removed through the hold menu (the file followed), a swipe back towards the

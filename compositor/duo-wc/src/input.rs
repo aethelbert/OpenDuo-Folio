@@ -379,6 +379,14 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
                 if let (Some(ns), false) = (touch.drawer, touch.done) {
                     close_drawer(state, &touch.output, ns);
                 }
+                // Folio's drawer or shade pulled by this finger: they settle on their rules from
+                // where it left them (never left half-way: the owner saw them stick)
+                if touch.dock && !touch.done {
+                    state.dock_release(&touch.output, touch.panel_h);
+                }
+                if touch.shade && !touch.done {
+                    state.shade_release(&touch.output);
+                }
             }
             state.taskview.touches.clear();
             if state.divider.take().is_some() {
@@ -1192,7 +1200,7 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
         state.loop_handle.remove(old);
     }
     let timer = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(
-        crate::gesture::HOLD_MS,
+        crate::gesture::OVERVIEW_HOLD_MS,
     ));
     let inserted = state.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
         state.events_dirty = true;
@@ -1214,8 +1222,9 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
                 close_drawer(state, &touch.output, ns);
             }
             if touch.dock {
-                // pulling Folio's drawer and held still: the overview instead
-                state.dock_hide("held still: the overview");
+                // pulling Folio's drawer and held still: the overview instead, the drawer gone at
+                // once (no slide away under the cards coming in)
+                state.dock_vanish("held still: the overview");
             }
             swipe_finished(state, &touch, SwipeKind::Hold);
             // Folio side by side: on the screen it was summoned on (overview::folio_mode).
