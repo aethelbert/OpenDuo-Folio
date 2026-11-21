@@ -273,3 +273,24 @@ Pure modules first, each unit-tested without Smithay, the way `fkmodel` / `fkpla
 - The long-press menu's exact look and timing (reuse `gesture::HOLD_MS` or the keyboard's
   hint hold).
 - The default pinned list when the classic one is missing.
+
+## Revision after the owner's test (2026-11-21, later)
+
+The owner tried the first build and changed the design; this section replaces what it
+contradicts above.
+
+- **The dock is on the screen swiped on**, centred on that screen's hardware-bottom edge
+  (stacked: its right edge), well away from the hinge; it never spans both screens.
+- **An option to always show the dock** (Settings > Dock & apps); always shown, it floats over the
+  apps (they keep the whole screen), one on each screen in use (my call: a swipe on either screen
+  finds it there).
+- **The dock has the keyboard's glass look**: the blur of what is behind it (crate::blur), tinted.
+- **The app drawer is on the screen swiped on only, sliding in from the edge the swipe started**
+  and over the content (a sheet, not a floating window): side by side from the screen's bottom;
+  stacked and on one screen held sideways from the absolute bottom edge (sideways), scrolling
+  vertically in both. Its look is the dock's glass. Everything about laying it out across the
+  hinge is gone.
+- **Swipe and hold is still multitasking**; multitasking gets a see-through glass background so
+  moving between the home screen, the drawer and multitasking feels like one surface.
+- **The notification shade, stacked, drags as one screen** over both panels (no lag at the
+  hinge).
