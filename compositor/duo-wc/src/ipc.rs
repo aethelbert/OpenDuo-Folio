@@ -319,6 +319,21 @@ pub enum Request {
         /// The panel (the drawer's, side by side).
         output: Option<String>,
     },
+    /// Folio's notification shade by hand (testing): `open`, `close`, `again`
+    /// (the second pull, on `output`, else the active panel).
+    Shade {
+        /// `open`, `close` or `again`.
+        action: String,
+        /// The panel.
+        output: Option<String>,
+    },
+    /// The notifications Folio's shade lists (OpenDuo's notification service,
+    /// on every change): `[{"id", "app", "summary", "body", "time", "icon",
+    /// "actions": [[key, label]]}]`, newest first ([`crate::shademodel::parse_notes`]).
+    SetNotifications {
+        /// The list.
+        notes: serde_json::Value,
+    },
     /// Make a panel the active one and give the keyboard to what is in front
     /// there (the status bar's keyboard button: the on-screen keyboard comes
     /// up on that panel). Touching a bar no longer moves the keyboard.
@@ -637,6 +652,7 @@ pub fn class(request: &Request) -> Class {
         | Request::SetScanout { .. }
         | Request::Ambient { .. }
         | Request::Dock { .. }
+        | Request::Shade { .. }
         | Request::FocusOutput { .. }
         | Request::ActivateWindow { .. }
         | Request::MinimizeWindow { .. }
@@ -678,6 +694,7 @@ pub fn class(request: &Request) -> Class {
         | Request::TypeKey { .. }
         | Request::ClaimKeyboard { .. }
         | Request::SetKeyboardSuggestions { .. }
+        | Request::SetNotifications { .. }
         | Request::PutKeyboardAway => Class::Privileged,
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { .. } => Class::Privileged,
@@ -1754,6 +1771,20 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
         Request::SetKeyboardSuggestions { words } => {
             state.set_osk_suggestions(words);
             Ok(serde_json::json!({}))
+        }
+        Request::SetNotifications { notes } => {
+            state.set_shade_notes(&notes);
+            Ok(serde_json::json!({}))
+        }
+        Request::Shade { action, output } => {
+            let output = output.or_else(|| state.active_output.clone()).unwrap_or_else(|| "DSI-1".to_owned());
+            match action.as_str() {
+                "open" => state.shade_open_now(&output),
+                "close" => state.shade_close("asked"),
+                "again" => state.shade_again(&output),
+                other => anyhow::bail!("shade is open, close or again, not {other}"),
+            }
+            Ok(serde_json::json!({ "shade": state.shade_open() }))
         }
         Request::MoveWindow { window, app_id, target } => {
             let window = find_window(state, window, app_id)?;

@@ -145,14 +145,7 @@ pub fn quick(r: &Readings) -> Vec<Tile> {
             false,
         ),
         tile("dnd", "notifications-disabled-symbolic", "Do not disturb", r.dnd, true, false),
-        tile(
-            "torch",
-            "display-brightness-symbolic",
-            "Flashlight",
-            r.torch == Some(true),
-            r.torch.is_some(),
-            false,
-        ),
+        tile("torch", "media-flash-symbolic", "Flashlight", r.torch == Some(true), r.torch.is_some(), false),
         tile(
             "rotate",
             "rotation-allowed-symbolic",

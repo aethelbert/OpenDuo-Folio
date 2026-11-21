@@ -368,6 +368,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.osk_keys.clear();
             state.osk_touch_cancel();
             state.dock_touch_cancel();
+            state.shade_touch_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
@@ -482,6 +483,24 @@ pub(crate) fn touch_down(
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
     }
+    // Folio's notification shade (duo-wc's own): while down, every touch is its own, but a pull
+    // from the top edge (the second pull) and a back swipe from a side stay the edge's.
+    if !state.lock.locked && state.shade_takes(&output, location) {
+        let roles = edge_roles(state, &output);
+        let zone = state.edge_zone;
+        let edge = output_area(state, &output)
+            .and_then(|area| crate::gesture::edge_at_zone(area, location.x, location.y, roles.arms(), zone))
+            .and_then(|edge| roles.of(edge));
+        let to_edge = state.edge_swipe
+            && matches!(
+                edge,
+                Some(crate::gesture::Edge::Top | crate::gesture::Edge::Left | crate::gesture::Edge::Right)
+            )
+            && !state.shade_picks_up(&output, location);
+        if !to_edge && state.shade_touch_down(slot_id, &output, location) {
+            return;
+        }
+    }
     // Folio's keyboard's put-away button sits in the handle's strip, inside the
     // bottom edge's swipe zone: a finger on it is the button's (a swipe up from
     // anywhere else along the edge is still the edge's).
@@ -562,6 +581,14 @@ pub(crate) fn touch_down(
 
 /// A touch point moves (`fx`, `fy` as in [`touch_down`]).
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
+    if state.shade_touching(slot_id) {
+        if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
+            if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+                state.shade_touch_motion(slot_id, at);
+            }
+        }
+        return;
+    }
     if state.dock.touching(slot_id) {
         if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
             if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
@@ -641,12 +668,16 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         state.note_activity();
         let mut pulled = None;
         let mut dock = None;
+        let mut shade = None;
         let restart = match state.swipes.get_mut(&slot_id) {
             Some(touch) => {
                 let moved = touch.swipe.moved(location.x, location.y) && !touch.done;
                 touch.furthest = touch.furthest.max(touch.swipe.travel());
                 if touch.dock && !touch.done {
                     dock = Some((touch.output.clone(), touch.swipe.travel(), touch.panel_h));
+                }
+                if touch.shade && !touch.done {
+                    shade = Some((touch.output.clone(), touch.swipe.travel(), touch.panel_h));
                 }
                 if let (Some(ns), false) = (touch.drawer, touch.done) {
                     let share = touch.swipe.travel() / touch.panel_h.max(1.0);
@@ -662,6 +693,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         };
         if let Some((output, travel, panel_h)) = dock {
             state.dock_pull(&output, travel, panel_h);
+        }
+        if let Some((output, travel, panel_h)) = shade {
+            state.shade_pull(&output, travel, panel_h);
         }
         if let Some((panels, ns, shown)) = pulled {
             // The drawer follows the finger, this very frame (and its partners with it).
@@ -755,10 +789,19 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // An open drawer of the other edge (the shade, when the
                 // swipe comes up from the bottom) is pushed back instead.
                 let now = std::time::Instant::now();
+                // Folio: the top edge pulls duo-wc's own shade (crate::shadestate); pulled again
+                // while it is down, one panel turns it to every setting.
+                let rust_shade = state.folio_shell() && edge == crate::gesture::Edge::Top && panel_h > 0.0;
+                let shade_was_open = rust_shade && state.shade_open();
+                if shade_was_open {
+                    state.shade_again(&held.output);
+                } else if rust_shade {
+                    state.shade_pull(&held.output, swipe.travel(), panel_h);
+                }
                 let open_now = crate::drawer::with(|d| d.open_on(&held.output, now));
                 // A pull from the edge of a drawer that is open already: the
                 // shell hears "again" (the shade's second pull: every setting).
-                let again = open_now.filter(|ns| crate::drawer::for_edge(edge) == Some(*ns));
+                let again = open_now.filter(|ns| !rust_shade && crate::drawer::for_edge(edge) == Some(*ns));
                 if let Some(ns) = again {
                     crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "again"));
                 }
@@ -774,9 +817,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                     (edge == crate::gesture::Edge::Bottom && !drawer_closing && open_now.is_none() && folio)
                         .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
                         .flatten();
-                let drawer = open_other.filter(|_| drawer_closing).or_else(|| {
+                let drawer = open_other.filter(|_| drawer_closing && !rust_shade).or_else(|| {
                     crate::drawer::for_edge(edge)
-                        .filter(|_| again.is_none() && carry_window.is_none())
+                        .filter(|_| again.is_none() && carry_window.is_none() && !rust_shade)
                         .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
                 });
                 let drawer_partners = drawer
@@ -804,7 +847,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         gen: 0,
                         // A swipe down from the top is decided now:
                         // the quick menu comes at once (a drawer follows instead).
-                        done: (edge == crate::gesture::Edge::Top && drawer.is_none()) || again.is_some(),
+                        done: (edge == crate::gesture::Edge::Top && drawer.is_none() && !rust_shade)
+                            || again.is_some()
+                            || shade_was_open,
                         timer: None,
                         furthest: swipe.travel(),
                         drawer,
@@ -812,6 +857,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                         drawer_partners: drawer_partners.clone(),
                         carry: carry_window.is_some(),
                         dock: dock_pull,
+                        shade: rust_shade && !shade_was_open,
                     },
                 );
                 if let Some(ns) = drawer {
@@ -845,7 +891,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 }
                 match edge {
                     crate::gesture::Edge::Bottom => arm_hold(state, slot_id),
-                    crate::gesture::Edge::Top if drawer.is_some() => {}
+                    crate::gesture::Edge::Top if drawer.is_some() || rust_shade => {}
                     crate::gesture::Edge::Top => {
                         if let Some(touch) = state.swipes.get(&slot_id).cloned() {
                             swipe_finished(state, &touch, SwipeKind::Down);
@@ -906,6 +952,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
 
 /// A touch point lifts.
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
+    if state.shade_touch_up(slot_id) {
+        return;
+    }
     state.osk_keys.remove(&slot_id);
     if state.osk_touch_up(slot_id, time) {
         return;
@@ -1018,6 +1067,8 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
                 });
             }
             release_drawers(state, &panels, ns);
+        } else if touch.shade && !touch.done {
+            state.shade_release(&touch.output);
         } else if touch.dock && !touch.done {
             state.dock_release(&touch.output, touch.panel_h);
         } else if !touch.done {
@@ -1177,6 +1228,11 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
             } else {
                 state.active_output = Some(touch.output.clone());
             }
+        }
+        SwipeKind::Back if state.shade_open() => {
+            // Folio's shade goes first (crate::shadestate)
+            state.shade_close("back");
+            to = Some("shade");
         }
         SwipeKind::Back if state.dock_modal() => {
             // Folio's drawer goes first, then its dock (crate::dockstate)

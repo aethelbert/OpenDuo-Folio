@@ -81,7 +81,7 @@ mod rotanim;
 mod screencopy;
 mod screenshot;
 mod session;
-#[allow(dead_code)] // the live shade's (crate::shadestate), from its own commit on
+mod shadestate;
 mod shadeview;
 mod state;
 mod tablet;
@@ -334,6 +334,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         keyboard_claim: Default::default(),
         osk: Default::default(),
         dock: Default::default(),
+        shade: Default::default(),
         handle_gfx: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
@@ -620,6 +621,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.osk_update();
             // Folio's dock and app drawer (crate::dockstate).
             state.dock_update();
+            // Folio's notification shade (crate::shadestate).
+            state.shade_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })

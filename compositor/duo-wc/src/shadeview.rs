@@ -130,7 +130,7 @@ pub fn view(
             v.items.push(Item::Box { rect: gear, radius: 22.0, fill: RAISED, alpha: 1.0, edge: None });
             v.items.push(Item::Image {
                 rect: centred(gear, 22.0),
-                key: icon_key("emblem-system-symbolic", Some(ICON_TINT)),
+                key: icon_key("preferences-system-symbolic", Some(ICON_TINT)),
             });
             v.hits.push((gear, Hit::Gear));
         }

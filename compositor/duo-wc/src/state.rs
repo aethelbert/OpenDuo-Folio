@@ -349,6 +349,8 @@ pub struct SwipeTouch {
     pub carry: bool,
     /// It pulls Folio's dock, then its app drawer (the home screen: crate::dockstate).
     pub dock: bool,
+    /// It pulls Folio's notification shade (crate::shadestate).
+    pub shade: bool,
 }
 
 /// The data of a window, which every mapped window has.
@@ -532,6 +534,8 @@ pub struct DuoWc {
     pub osk: crate::fkstate::Osk,
     /// Folio's dock and app drawer, drawn and driven by duo-wc (crate::dockstate).
     pub dock: crate::dockstate::Dock,
+    /// Folio's notification shade, drawn and driven by duo-wc (crate::shadestate).
+    pub shade: crate::shadestate::Shade,
     /// The handle's pill (crate::handle).
     pub handle_gfx: crate::fx::Gfx,
     /// Edge swipes are recognised (the config's `edge_swipe`).
@@ -1924,6 +1928,12 @@ impl DuoWc {
                 }
             }
         }
+        // Folio's notification shade in front of everything, on its glass (crate::shadestate)
+        let phys = self
+            .space
+            .output_geometry(output)
+            .map(|g| g.size.to_physical_precise_round(output.current_scale().fractional_scale()));
+        self.shade.put_in_front(&mut device.renderer, output, phys, &mut elements);
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);
         }

@@ -55,6 +55,7 @@
                                             notification or the charger lights it; the ruler:
                                             numbered bands from DSI-2's hinge edge, 30 s)
     duoctl dock show|hide|drawer [output]   (Folio's dock and app drawer, by hand)
+    duoctl shade open|close|again [output]  (Folio's notification shade, by hand)
     duoctl activate_window <window-id>|<app-id>
     duoctl close_window <window-id>|<app-id>    (asks it to close, like the overview's X)
     duoctl minimize_window <window-id>|<app-id> (set aside: not shown, still running)
@@ -483,6 +484,13 @@ def main():
     elif command == "dock":
         if len(args) not in (2, 3) or args[1] not in ("show", "hide", "drawer"):
             print("usage: duoctl dock show|hide|drawer [output]")
+            return 2
+        payload["action"] = args[1]
+        if len(args) == 3:
+            payload["output"] = args[2]
+    elif command == "shade":
+        if len(args) not in (2, 3) or args[1] not in ("open", "close", "again"):
+            print("usage: duoctl shade open|close|again [output]")
             return 2
         payload["action"] = args[1]
         if len(args) == 3:

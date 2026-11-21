@@ -937,6 +937,12 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                 }
             }
         }
+        // Folio's notification shade in front of everything, on its glass (crate::shadestate)
+        let phys = state
+            .space
+            .output_geometry(&output)
+            .map(|g| g.size.to_physical_precise_round(output.current_scale().fractional_scale()));
+        state.shade.put_in_front(&mut device.renderer, &output, phys, &mut elements);
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {
             let size = size.to_physical_precise_round(output.current_scale().fractional_scale());

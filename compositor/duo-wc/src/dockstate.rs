@@ -382,13 +382,14 @@ impl DuoWc {
     /// Whether a shell surface drawn in front of the dock shows ([`in_front`]).
     fn dock_covered(&self) -> bool {
         let now = Instant::now();
-        self.outputs.iter().any(|o| {
-            let shade_open = crate::drawer::with(|d| d.interactive_on(&o.name(), now)).is_some();
-            smithay::desktop::layer_map_for_output(o).layers().any(|l| {
-                l.layer() == smithay::wayland::shell::wlr_layer::Layer::Overlay
-                    && in_front(l.namespace(), shade_open)
+        self.shade_open()
+            || self.outputs.iter().any(|o| {
+                let shade_open = crate::drawer::with(|d| d.interactive_on(&o.name(), now)).is_some();
+                smithay::desktop::layer_map_for_output(o).layers().any(|l| {
+                    l.layer() == smithay::wayland::shell::wlr_layer::Layer::Overlay
+                        && in_front(l.namespace(), shade_open)
+                })
             })
-        })
     }
 
     /// The panels' scale (they share one).
@@ -650,26 +651,32 @@ impl DuoWc {
             warn!(app, "dock: no such app");
             return;
         };
+        self.launch_desktop_file(&path, output, app);
+    }
+
+    /// Start the app of a desktop file through [`LAUNCHER`] (the session's environment, `gio
+    /// launch`), with an activation token and the launch hint for `output`; `what` for the log.
+    pub fn launch_desktop_file(&mut self, path: &std::path::Path, output: &str, what: &str) {
         let token = self.activation_state.create_external_token(None).0.clone();
         self.launch_hint = Some(crate::state::LaunchHint {
             output: output.to_owned(),
             until: Instant::now() + Duration::from_secs(10),
         });
         let spawned = std::process::Command::new(LAUNCHER)
-            .arg(&path)
+            .arg(path)
             .env("XDG_ACTIVATION_TOKEN", token.as_str())
             .env("DESKTOP_STARTUP_ID", token.as_str())
             .stdin(std::process::Stdio::null())
             .spawn();
         match spawned {
             Ok(mut child) => {
-                info!(app, output, "dock: starting");
+                info!(what, output, "starting");
                 // reaped off the loop: gio launch exits once the app is started
                 let _ = std::thread::Builder::new().name("duo-wc-launch".into()).spawn(move || {
                     let _ = child.wait();
                 });
             }
-            Err(err) => warn!(app, %err, "dock: cannot start {LAUNCHER}"),
+            Err(err) => warn!(what, %err, "cannot start {LAUNCHER}"),
         }
     }
 
