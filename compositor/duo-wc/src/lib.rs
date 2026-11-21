@@ -54,6 +54,8 @@ mod backend;
 mod blur;
 mod capture;
 mod devicestate;
+#[allow(dead_code)] // the dock's (crate::dockstate), from its own commit on
+mod dockview;
 mod fkmodel;
 mod fkplace;
 mod fkstate;
