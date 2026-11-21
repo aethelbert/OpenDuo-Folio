@@ -56,6 +56,7 @@ pub fn frame(state: &mut DuoWc) {
             return;
         };
         let renderer = sim.backend.renderer();
+        let osk = state.osk.elements(renderer, output);
         let overview = plan.as_ref().map(|plan| (&mut state.taskview.gfx, plan));
         let split = split.as_ref().map(|plan| (&mut state.split_gfx, plan));
         let carry = carry.as_ref().map(|plan| (&mut state.carry.gfx, plan));
@@ -70,6 +71,7 @@ pub fn frame(state: &mut DuoWc) {
             carry,
             None,
             &x11_popups,
+            osk,
         );
         tracing::debug!(output = name, elements = elements.len(), geometry = ?state.space.output_geometry(output), "simulator: panel picture");
         let clear = if ambient == Ambient::Off { crate::backend::BACKGROUND } else { [0.0, 0.0, 0.0, 1.0] };

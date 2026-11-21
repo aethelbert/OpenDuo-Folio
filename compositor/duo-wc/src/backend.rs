@@ -847,6 +847,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         // Never the display's own (desk) scene: black when no picture.
         mirror.unwrap_or_default()
     } else {
+        let osk = state.osk.elements(&mut device.renderer, &output);
         let mut elements = crate::render::elements(
             &mut device.renderer,
             &state.space,
@@ -858,6 +859,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             carry,
             front,
             &x11_popups,
+            osk,
         );
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {

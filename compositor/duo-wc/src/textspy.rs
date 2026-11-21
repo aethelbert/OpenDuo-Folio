@@ -14,7 +14,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::{
     zwp_text_input_manager_v3::ZwpTextInputManagerV3,
-    zwp_text_input_v3::{self, ContentPurpose, ZwpTextInputV3},
+    zwp_text_input_v3::{self, ContentHint, ContentPurpose, ZwpTextInputV3},
 };
 use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
 use smithay::reexports::wayland_server::{
@@ -34,6 +34,9 @@ pub struct Seen {
     pub enabled: bool,
     /// What the field is for (a terminal keeps it enabled all the time).
     pub terminal: bool,
+    /// A password or PIN field, or one the app marks sensitive: Folio's
+    /// keyboard keeps no word of it and shows no suggestions.
+    pub sensitive: bool,
     /// The cursor rectangle (surface-local logical px).
     pub cursor: Option<(i32, i32, i32, i32)>,
     /// The surrounding text, the cursor and the anchor in it.
@@ -48,6 +51,7 @@ pub struct Seen {
 struct Pending {
     enable: Option<bool>,
     terminal: Option<bool>,
+    sensitive: Option<bool>,
     cursor: Option<(i32, i32, i32, i32)>,
     text: Option<(String, i32, i32)>,
 }
@@ -109,8 +113,13 @@ impl DuoWc {
             zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } => {
                 seen.pending.text = Some((text.clone(), *cursor, *anchor));
             }
-            zwp_text_input_v3::Request::SetContentType { purpose, .. } => {
-                seen.pending.terminal = Some(matches!(purpose.into_result(), Ok(ContentPurpose::Terminal)));
+            zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
+                let purpose = purpose.into_result();
+                seen.pending.terminal = Some(matches!(purpose, Ok(ContentPurpose::Terminal)));
+                let hidden = matches!(purpose, Ok(ContentPurpose::Password | ContentPurpose::Pin));
+                let marked =
+                    hint.into_result().map(|h| h.contains(ContentHint::SensitiveData)).unwrap_or(false);
+                seen.pending.sensitive = Some(hidden || marked);
             }
             zwp_text_input_v3::Request::SetCursorRectangle { x, y, width, height } => {
                 seen.pending.cursor = Some((*x, *y, *width, *height));
@@ -123,6 +132,9 @@ impl DuoWc {
                 }
                 if let Some(t) = pending.terminal {
                     seen.terminal = t;
+                }
+                if let Some(s) = pending.sensitive {
+                    seen.sensitive = s;
                 }
                 let moved = pending.cursor.is_some() && pending.cursor != seen.cursor;
                 if pending.cursor.is_some() {

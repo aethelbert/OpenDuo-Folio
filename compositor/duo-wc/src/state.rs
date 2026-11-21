@@ -526,6 +526,8 @@ pub struct DuoWc {
     pub device_state: crate::devicestate::DeviceState,
     /// The shell draws the on-screen keyboard (Folio, crate::fkeys).
     pub keyboard_claim: crate::fkeys::Claim,
+    /// Folio's on-screen keyboard, drawn by duo-wc (crate::fkstate).
+    pub osk: crate::fkstate::Osk,
     /// Edge swipes are recognised (the config's `edge_swipe`).
     pub edge_swipe: bool,
     /// Touches held at an edge, by seat slot.
@@ -550,6 +552,9 @@ pub struct DuoWc {
     pub launch_hint: Option<LaunchHint>,
     /// Control connections that subscribed to the event stream.
     pub subscribers: Vec<std::os::unix::net::UnixStream>,
+    /// The subscribers with the trusted role (the session's shell): the
+    /// events only they may see (what is typed on Folio's keyboard).
+    pub trusted_subscribers: Vec<std::os::unix::net::UnixStream>,
     /// The last state published to them.
     pub last_snapshot: Option<Snapshot>,
     /// Something was dispatched this turn of the event loop (a client
@@ -1807,6 +1812,7 @@ impl DuoWc {
             output,
             has_pointer,
         );
+        let osk = self.osk.elements(&mut device.renderer, output);
         let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, plan));
         let split = split.as_ref().map(|plan| (&mut self.split_gfx, plan));
         let carry = carry.as_ref().map(|plan| (&mut self.carry.gfx, plan));
@@ -1821,6 +1827,7 @@ impl DuoWc {
             carry,
             front,
             &x11_popups,
+            osk,
         );
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);
@@ -2083,7 +2090,17 @@ impl DuoWc {
         if self.taskview.open || self.osk_hidden() {
             self.zone_of(output, true, false)
         } else {
-            layer_map_for_output(output).non_exclusive_zone()
+            let mut zone = layer_map_for_output(output).non_exclusive_zone();
+            // Folio's keyboard (duo-wc's own, crate::fkstate) takes its room off the bottom.
+            let room = self.osk_room(&output.name());
+            if room > 0 {
+                let size = self.space.output_geometry(output).map(|g| g.size.h).unwrap_or(0);
+                let bottom = size - room;
+                if zone.loc.y + zone.size.h > bottom {
+                    zone.size.h = (bottom - zone.loc.y).max(0);
+                }
+            }
+            zone
         }
     }
 
@@ -2142,7 +2159,7 @@ impl DuoWc {
     pub fn zone_of(&self, output: &Output, bars: bool, osk: bool) -> Rectangle<i32, Logical> {
         let map = layer_map_for_output(output);
         let size = self.space.output_geometry(output).map(|g| (g.size.w, g.size.h)).unwrap_or((0, 0));
-        let zones: Vec<(crate::layout::ZoneEdge, i32)> = map
+        let mut zones: Vec<(crate::layout::ZoneEdge, i32)> = map
             .layers()
             .filter(|l| if OSK_NAMESPACES.contains(&l.namespace()) { osk } else { bars })
             .filter_map(|l| {
@@ -2169,6 +2186,12 @@ impl DuoWc {
                 Some((edge, z + margin))
             })
             .collect();
+        // Folio's keyboard drawn by duo-wc keeps its room as a bar would (the
+        // shell's room strip did; spanning windows shrink above it too).
+        let room = self.osk_room(&output.name());
+        if bars && room > 0 {
+            zones.push((crate::layout::ZoneEdge::Bottom, room));
+        }
         let (x, y, w, h) = crate::layout::zone(size, &zones);
         Rectangle::new((x, y).into(), (w, h).into())
     }

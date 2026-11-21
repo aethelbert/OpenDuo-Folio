@@ -121,6 +121,16 @@ pub enum Request {
         /// How long the claim lasts.
         #[serde(default)]
         ttl_ms: Option<u64>,
+        /// duo-wc draws Folio's keyboard itself (crate::fkstate) while the
+        /// claim holds; without: the shell draws its own.
+        #[serde(default)]
+        draw: Option<bool>,
+    },
+    /// Folio's suggestions for the word being typed on duo-wc's keyboard
+    /// (the `keyboard_words` event), up to three.
+    SetKeyboardSuggestions {
+        /// The words.
+        words: Vec<String>,
     },
     /// The desktop simulator's power key ([`crate::sim`]): a short or a
     /// long press, as the phone's PMIC key gives one.
@@ -658,6 +668,7 @@ pub fn class(request: &Request) -> Class {
         | Request::TrustedSocket { .. }
         | Request::TypeKey { .. }
         | Request::ClaimKeyboard { .. }
+        | Request::SetKeyboardSuggestions { .. }
         | Request::PutKeyboardAway => Class::Privileged,
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { .. } => Class::Privileged,
@@ -976,6 +987,11 @@ fn handle_line(state: &mut DuoWc, line: &[u8], stream: &UnixStream, role: Role) 
                 let snapshot = state.snapshot();
                 if state.last_snapshot.is_none() {
                     state.last_snapshot = Some(snapshot.clone());
+                }
+                if role == Role::Trusted {
+                    if let Ok(trusted) = clone.try_clone() {
+                        state.trusted_subscribers.push(trusted);
+                    }
                 }
                 state.subscribers.push(clone);
                 debug!(subscribers = state.subscribers.len(), "event stream subscribed");
@@ -1695,10 +1711,15 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             let away = state.put_keyboard_away();
             Ok(serde_json::json!({ "away": away }))
         }
-        Request::ClaimKeyboard { own, ttl_ms } => {
+        Request::ClaimKeyboard { own, ttl_ms, draw } => {
             let ttl = ttl_ms.map(std::time::Duration::from_millis).unwrap_or(crate::fkeys::CLAIM_TTL);
             state.set_keyboard_claim(own, ttl);
-            Ok(serde_json::json!({ "own": own }))
+            state.set_osk_draw(own && draw.unwrap_or(false));
+            Ok(serde_json::json!({ "own": own, "draw": state.osk.draw }))
+        }
+        Request::SetKeyboardSuggestions { words } => {
+            state.set_osk_suggestions(words);
+            Ok(serde_json::json!({}))
         }
         Request::MoveWindow { window, app_id, target } => {
             let window = find_window(state, window, app_id)?;
@@ -1932,6 +1953,13 @@ pub fn publish(state: &mut DuoWc) {
     broadcast(state, &serde_json::json!({ "event": "state", "changed": changed, "state": snapshot }));
 }
 
+/// Send one event line to the trusted subscribers only (the session's
+/// shell): what is typed on Folio's keyboard, never an app's to see.
+pub fn broadcast_trusted(state: &mut DuoWc, event: &serde_json::Value) {
+    let line = event.to_string();
+    state.trusted_subscribers.retain(|stream| send(stream, &line).is_ok());
+}
+
 /// Send one event line to every subscriber; one that stopped reading is
 /// dropped (its next write fails).
 pub fn broadcast(state: &mut DuoWc, event: &serde_json::Value) {
@@ -2057,7 +2085,10 @@ mod tests {
     fn only_the_shell_claims_the_keyboard() {
         let line = r#"{"request":"claim_keyboard","own":true,"ttl_ms":60000}"#;
         let envelope: Envelope = serde_json::from_str(line).unwrap();
-        assert!(matches!(envelope.request, Request::ClaimKeyboard { own: true, ttl_ms: Some(60000) }));
+        assert!(matches!(
+            envelope.request,
+            Request::ClaimKeyboard { own: true, ttl_ms: Some(60000), draw: None }
+        ));
         let c = class_of(line);
         assert!(!Role::App.permits(c) && Role::Trusted.permits(c));
     }

@@ -366,6 +366,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.touch_slots.clear();
             state.pending_focus.clear();
             state.osk_keys.clear();
+            state.osk_touch_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
@@ -528,11 +529,19 @@ pub(crate) fn touch_down(
         });
         return;
     }
+    // Folio's keyboard (duo-wc's own): its keys, its buttons, never an app's.
+    if !state.lock.locked && state.osk_touch_down(slot_id, &output, location, time) {
+        state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
+        return;
+    }
     begin_touch(state, slot_id, &output, location, time);
 }
 
 /// A touch point moves (`fx`, `fy` as in [`touch_down`]).
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
+    if state.osk_touch_motion(slot_id, fx, fy) {
+        return;
+    }
     if state.laptop_on() {
         let keys = state.laptop.keys.clone();
         if let Some(at) = touch_location(state, &keys, |w| fx * w as f64, |h| fy * h as f64) {
@@ -838,6 +847,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
 /// A touch point lifts.
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
     state.osk_keys.remove(&slot_id);
+    if state.osk_touch_up(slot_id, time) {
+        return;
+    }
     if state.trackpad_up(slot_id, time) || state.laptop_touch_up(slot_id, time) {
         return;
     }

@@ -37,7 +37,7 @@ from .compositor import WcLink, drawer_request, window_request
 from .drawerviews import AppMenuView, Note, PowerMenuView, ShadeView
 from .journalstore import JournalStore
 from .journalview import JournalView
-from .keyboard import FolioKeyboard
+from .keyglue import KeyboardGlue
 from .mpris import MprisWatcher
 from .settings import SettingsStore, finger_writes
 from .shademodel import Readings, quick_icons, setting_tiles, shade_face, tile_columns
@@ -431,11 +431,11 @@ def _build_class():
             if message.get("event") == "state" or isinstance(message.get("ok"), dict):
                 self._watch_notebook()
                 self._sync_handles()
-                # Folio's keyboard (duofolio/keyboard.py): made once the panels are known.
-                # (Not `keyboard`: the classic shell's keyboard helper is that.)
-                if getattr(self, "folio_keys", None) is None:
-                    self.folio_keys = FolioKeyboard(self)
-                self.folio_keys.state_changed(self.wc_state)
+            # Folio's keyboard, drawn and typed by duo-wc (keyglue: its claim, haptics,
+            # suggestions). (Not `keyboard`: the classic shell's keyboard helper is that.)
+            if getattr(self, "folio_keys", None) is None:
+                self.folio_keys = KeyboardGlue(self)
+            self.folio_keys.on_event(message)
             if message.get("event") == "power_menu":
                 self.show_power_menu(message.get("output"))
                 return

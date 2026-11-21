@@ -1,10 +1,10 @@
-//! Folio's on-screen keyboard, the compositor's part. The shell draws the
-//! keyboard and takes its touches (shell/duo-folio, a layer surface that
-//! never takes the keyboard focus, so the app's text field keeps it); duo-wc
-//! tells it when a text field wants a keyboard (the snapshot's
-//! `text_input`) and types its keys into the seat as a hardware keyboard's
-//! (`type_key`): every app gets them, whatever input method it speaks, in
-//! the seat's layout. Pure.
+//! Folio's on-screen keyboard, the claim and the keys it may type (pure).
+//! duo-wc draws the keyboard, takes its touches and types its keys itself
+//! while Folio's claim asks it to (`claim_keyboard` with `draw`:
+//! [`crate::fkstate`]); a shell that draws its own keyboard uses the
+//! snapshot's `text_input` and `type_key` instead. Either way the keys go
+//! into the seat as a hardware keyboard's: every app gets them, whatever
+//! input method it speaks, in the seat's layout.
 
 use std::time::{Duration, Instant};
 

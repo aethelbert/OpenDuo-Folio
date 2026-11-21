@@ -18,6 +18,7 @@ pub mod drawer;
 pub mod events;
 pub mod extout;
 pub mod fkeys;
+
 pub mod front;
 pub mod gesture;
 pub mod grants;
@@ -47,8 +48,13 @@ pub mod trust;
 mod backend;
 mod capture;
 mod devicestate;
+mod fkmodel;
+mod fkplace;
+mod fkstate;
+mod fkview;
 mod frames;
 mod fx;
+mod glyphs;
 mod inhibit;
 mod input;
 mod ipc;
@@ -312,6 +318,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         wlr_toplevels: Default::default(),
         device_state: Default::default(),
         keyboard_claim: Default::default(),
+        osk: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),
@@ -331,6 +338,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         lock,
         launch_hint: None,
         subscribers: Vec::new(),
+        trusted_subscribers: Vec::new(),
         last_snapshot: None,
         events_dirty: true,
         carry: windrag::Carry::new(config.snap, config.stitch, config.animations),
@@ -592,6 +600,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             // Windows that became hidden or shown: `suspended`, the slow
             // frames (crate::frames).
             state.pacing_refresh();
+            // Folio's keyboard (crate::fkstate): where it is, the apps' room.
+            state.osk_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })

@@ -15,6 +15,9 @@ anyhow = "1.0"
 calloop = { version = "0.14", features = ["signals"] }
 libc = "0.2"
 png = "0.18"
+# Folio's on-screen keyboard draws its labels itself (crate::glyphs): a small
+# pure-Rust rasteriser for the phone's TrueType fonts (Manrope, DejaVu Sans).
+fontdue = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = "0.1"

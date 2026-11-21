@@ -48,6 +48,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   suggestions, haptics, a Resize frame for every edge and a Move mode (a
   floating keyboard also moves by its grab bar or toolbar), kept per
   posture; docked at the bottom it keeps the handle in view under its keys.
+  The keyboard is now duo-wc's own (Rust: `fkmodel`, `fkplace`, `fkview`,
+  `fkstate`, `glyphs` with the fontdue crate): duo-wc draws it with its
+  box shader and cached glyphs, takes its touches before any app and types
+  its keys into the seat in the same turn of its event loop; Folio keeps
+  the claim, the haptic and the word suggestions (`keyglue`). Its layout is
+  the Fold's as measured from the owner's photo, with each letter's second
+  sign in its corner (held, it types that).
   With the panels stacked the handle is only at the bottom of the device.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide

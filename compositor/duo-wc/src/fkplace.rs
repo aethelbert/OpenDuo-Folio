@@ -1,0 +1,609 @@
+//! Where Folio's on-screen keyboard goes, in which mode, and how its handles
+//! change it (pure).
+//!
+//! - **Full**: along the bottom of the screen typed on, ten keys across
+//!   (stacked: the lower screen, the whole of it at first).
+//! - **Split**: where two thumbs have room, the Galaxy Z Fold's split
+//!   ([`crate::fkmodel::split_rows`]): on a wide screen (one screen on its
+//!   side, the lower of stacked screens) one keyboard across the width, its
+//!   two blocks against the left and right edges, its background between
+//!   them; side by side the keyboard spans both screens as on the Fold's
+//!   inner screen, the left block against the left screen's left edge, the
+//!   right block against the right screen's right edge, the hinge between.
+//! - **Float**: a compact keyboard over the app, moved by its grab bar and
+//!   toolbar, sized from its corner.
+//! - **Resize** (Full, Split): the top edge sets the height, the bottom edge
+//!   lifts it off the bottom, the left and right edges pull it in, Split's
+//!   inner edges set the blocks' width. **Move**: a docked keyboard goes up
+//!   and sideways keeping its width; a floating one anywhere.
+//!
+//! Docked at the bottom it keeps a strip under its keys for the handle (the
+//! swipe-up cue), as the Fold does. The mode and the adjustments are kept
+//! for each way the phone is held, with the number row's setting
+//! ([`Settings`], `~/.config/duo-folio/keyboard.json`).
+
+use serde::{Deserialize, Serialize};
+
+/// The keyboard's mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Along the bottom, ten keys across.
+    Full,
+    /// Two blocks for two thumbs.
+    Split,
+    /// Compact, over the app.
+    Float,
+}
+
+/// How the phone is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Context {
+    /// One screen upright.
+    Tall,
+    /// One screen on its side.
+    Wide,
+    /// Two screens side by side.
+    Book,
+    /// Two screens one above the other.
+    Stacked,
+}
+
+/// A screen (output-global logical px).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Panel {
+    /// Its output's name.
+    pub name: String,
+    /// Where.
+    pub x: f64,
+    /// Where.
+    pub y: f64,
+    /// How big.
+    pub w: f64,
+    /// How big.
+    pub h: f64,
+}
+
+/// The least height (share of the screen's).
+pub const MIN_HEIGHT: f64 = 0.22;
+/// Full keeps at least this share of the width.
+pub const MIN_WIDTH_SHARE: f64 = 0.45;
+/// The bottom edge lifts it at most this share of the screen.
+pub const MAX_LIFT: f64 = 0.5;
+/// A floating keyboard's least width (px).
+pub const FLOAT_MIN_W: f64 = 260.0;
+/// A floating keyboard's keys: this high for its width.
+pub const FLOAT_ASPECT: f64 = 0.62;
+/// A floating keyboard's grab bar under its keys (px).
+pub const GRAB_H: f64 = 22.0;
+/// A new floating keyboard's distance from the bottom (px).
+pub const FLOAT_GAP: f64 = 24.0;
+/// The handle's strip under a keyboard docked at the bottom (px): the
+/// shell's handle window's height.
+pub const NAV_H: f64 = 20.0;
+
+/// The adjustments of one way of holding the phone.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tweak {
+    /// Share of the screen's height.
+    pub height: f64,
+    /// Lifted off the bottom (px).
+    pub bottom: f64,
+    /// Pulled in from the left (px).
+    pub left: f64,
+    /// Pulled in from the right (px).
+    pub right: f64,
+    /// Split: a block's share of the width (of the screen side by side).
+    pub half: f64,
+    /// Float: where (px, the screen's own; negative: low in the middle).
+    pub fx: f64,
+    /// Float: where.
+    pub fy: f64,
+    /// Float: how wide (0: the default).
+    pub fw: f64,
+}
+
+impl Default for Tweak {
+    fn default() -> Self {
+        Tweak { height: 0.42, bottom: 0.0, left: 0.0, right: 0.0, half: 0.36, fx: -1.0, fy: -1.0, fw: 0.0 }
+    }
+}
+
+/// How the phone is held, from its lit panels.
+pub fn context(panels: &[Panel]) -> Context {
+    match panels {
+        [a, b, ..] => {
+            if (b.y - a.y).abs() > (b.x - a.x).abs() {
+                Context::Stacked
+            } else {
+                Context::Book
+            }
+        }
+        [one] if one.w > one.h => Context::Wide,
+        _ => Context::Tall,
+    }
+}
+
+/// The modes offered: no Split on one upright screen.
+pub fn modes(ctx: Context) -> Vec<Mode> {
+    if ctx == Context::Tall {
+        vec![Mode::Full, Mode::Float]
+    } else {
+        vec![Mode::Full, Mode::Split, Mode::Float]
+    }
+}
+
+/// The adjustments a way of holding starts with: stacked the whole lower
+/// screen (the owner's), a block a third of a wide screen, three quarters of
+/// a screen side by side (the Fold's proportions).
+pub fn default_tweak(ctx: Context) -> Tweak {
+    let base = Tweak::default();
+    match ctx {
+        Context::Stacked => Tweak { height: 1.0, ..base },
+        Context::Wide => Tweak { height: 0.62, ..base },
+        Context::Book => Tweak { height: 0.42, half: 0.74, ..base },
+        Context::Tall => base,
+    }
+}
+
+fn half_range(ctx: Context) -> (f64, f64) {
+    if ctx == Context::Book {
+        (0.5, 1.0)
+    } else {
+        (0.25, 0.48)
+    }
+}
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    v.max(lo).min(hi.max(lo))
+}
+
+/// Which part of the keyboard a surface is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The whole keyboard, ten keys across.
+    All,
+    /// Both blocks, at its two ends.
+    Split,
+    /// The left block (side by side: the left screen's part).
+    Left,
+    /// The right block.
+    Right,
+}
+
+/// The keyboard, or its part on one screen (the screen's own logical px).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Surface {
+    /// The screen.
+    pub output: String,
+    /// Where (screen-local).
+    pub x: f64,
+    /// Where.
+    pub y: f64,
+    /// How big.
+    pub w: f64,
+    /// How big.
+    pub h: f64,
+    /// Which part.
+    pub part: Part,
+    /// A split block's width.
+    pub block_w: f64,
+    /// Floating over the app.
+    pub floating: bool,
+    /// The handle's strip under the keys (0: none).
+    pub nav: f64,
+    /// Its toolbar has the put-away button.
+    pub hide: bool,
+    /// Its toolbar has the menu.
+    pub menu: bool,
+}
+
+/// A floating keyboard's size on a screen `panel_w` wide.
+pub fn float_size(t: &Tweak, panel_w: f64) -> (f64, f64) {
+    let w = if t.fw > 0.0 { t.fw } else { (panel_w * 0.9).min(380.0) };
+    let w = clamp(w, FLOAT_MIN_W.min(panel_w), panel_w);
+    (w, (w * FLOAT_ASPECT).round() + crate::fkmodel::BAR_H + GRAB_H)
+}
+
+fn height(t: &Tweak, panel_h: f64, bottom: f64) -> f64 {
+    (panel_h * clamp(t.height, MIN_HEIGHT, 1.0)).round().min(panel_h - bottom).max(1.0)
+}
+
+/// The keyboard's surfaces over the lit `panels`, typing on `focus`, and the
+/// room it takes at each screen's bottom (the apps shrink above it; stacked
+/// none: the window typed in goes up instead).
+pub fn surfaces(
+    panels: &[Panel],
+    focus: Option<&str>,
+    mode: Mode,
+    t: &Tweak,
+) -> (Vec<Surface>, Vec<(String, f64)>) {
+    let Some(first) = panels.first() else {
+        return (Vec::new(), Vec::new());
+    };
+    let ctx = context(panels);
+    let mode = if modes(ctx).contains(&mode) { mode } else { Mode::Full };
+    let two = &panels[..panels.len().min(2)];
+    let here = match ctx {
+        Context::Stacked => two.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(first),
+        Context::Book => two.iter().find(|p| Some(p.name.as_str()) == focus).unwrap_or(first),
+        _ => first,
+    };
+    let room = |out: &[Surface]| {
+        if ctx == Context::Stacked || mode == Mode::Float {
+            Vec::new()
+        } else {
+            out.iter().map(|s| (s.output.clone(), here_h(panels, &s.output) - s.y)).collect()
+        }
+    };
+    if mode == Mode::Float {
+        let (w, h) = float_size(t, here.w);
+        let x = if t.fx >= 0.0 { t.fx } else { ((here.w - w) / 2.0).round() };
+        let y = if t.fy >= 0.0 { t.fy } else { here.h - h - FLOAT_GAP };
+        let s = Surface {
+            output: here.name.clone(),
+            x: clamp(x, 0.0, here.w - w),
+            y: clamp(y, 0.0, (here.h - h).max(0.0)),
+            w,
+            h,
+            part: Part::All,
+            block_w: 0.0,
+            floating: true,
+            nav: 0.0,
+            hide: true,
+            menu: true,
+        };
+        return (vec![s], Vec::new());
+    }
+    let bottom = clamp(t.bottom.round(), 0.0, 10_000.0);
+    let nav = if bottom == 0.0 { NAV_H } else { 0.0 };
+    let (lo, hi) = half_range(ctx);
+    let out = if mode == Mode::Split && ctx == Context::Book {
+        let mut pair = two.to_vec();
+        pair.sort_by(|a, b| a.x.total_cmp(&b.x));
+        pair.iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let h = height(t, p.h, bottom);
+                let left = i == 0;
+                Surface {
+                    output: p.name.clone(),
+                    x: 0.0,
+                    y: p.h - bottom - h,
+                    w: p.w,
+                    h,
+                    part: if left { Part::Left } else { Part::Right },
+                    block_w: (p.w * clamp(t.half, lo, hi) - if left { t.left } else { t.right })
+                        .round()
+                        .max(40.0),
+                    floating: false,
+                    nav,
+                    hide: left,
+                    menu: !left,
+                }
+            })
+            .collect()
+    } else {
+        let h = height(t, here.h, bottom);
+        let x = t.left.round();
+        let w = (here.w - t.left.round() - t.right.round()).max(1.0);
+        let split = mode == Mode::Split;
+        vec![Surface {
+            output: here.name.clone(),
+            x,
+            y: here.h - bottom - h,
+            w,
+            h,
+            part: if split { Part::Split } else { Part::All },
+            block_w: if split {
+                (here.w * clamp(t.half, lo, hi)).round().min((w / 2.0).floor())
+            } else {
+                0.0
+            },
+            floating: false,
+            nav,
+            hide: true,
+            menu: true,
+        }]
+    };
+    let rooms = room(&out);
+    (out, rooms)
+}
+
+fn here_h(panels: &[Panel], name: &str) -> f64 {
+    panels.iter().find(|p| p.name == name).map(|p| p.h).unwrap_or(0.0)
+}
+
+/// `t` after the handle `handle` was dragged by (dx, dy) (px, down and right
+/// +), within limits, on a screen `panel` (w, h) held as `ctx`.
+pub fn drag(
+    t: &Tweak,
+    ctx: Context,
+    mode: Mode,
+    handle: &str,
+    (dx, dy): (f64, f64),
+    (pw, ph): (f64, f64),
+) -> Tweak {
+    let mut n = *t;
+    let room = pw * (1.0 - MIN_WIDTH_SHARE);
+    let (lo, hi) = half_range(ctx);
+    match handle {
+        "top" => n.height = clamp((ph * t.height - dy) / ph, MIN_HEIGHT, 1.0),
+        "bottom" => n.bottom = clamp(t.bottom - dy, 0.0, ph * MAX_LIFT),
+        "left" => n.left = clamp(t.left + dx, 0.0, (room - t.right).max(0.0)),
+        "right" => n.right = clamp(t.right - dx, 0.0, (room - t.left).max(0.0)),
+        "inner-left" => n.half = clamp((pw * t.half + dx) / pw, lo, hi),
+        "inner-right" => n.half = clamp((pw * t.half - dx) / pw, lo, hi),
+        "move" if mode == Mode::Float => {
+            let (w, h) = float_size(t, pw);
+            let x = if t.fx >= 0.0 { t.fx } else { (pw - w) / 2.0 };
+            let y = if t.fy >= 0.0 { t.fy } else { ph - h - FLOAT_GAP };
+            n.fx = clamp(x + dx, 0.0, pw - w);
+            n.fy = clamp(y + dy, 0.0, (ph - h).max(0.0));
+        }
+        "move" => {
+            let shift = clamp(dx, -t.left, t.right);
+            n.bottom = clamp(t.bottom - dy, 0.0, ph * MAX_LIFT);
+            n.left = t.left + shift;
+            n.right = t.right - shift;
+        }
+        "corner" => {
+            let (w, _) = float_size(t, pw);
+            n.fw = clamp(w + dx, FLOAT_MIN_W.min(pw), pw);
+        }
+        _ => {}
+    }
+    n
+}
+
+/// One way of holding: its mode and adjustments.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The mode.
+    pub mode: Mode,
+    /// The adjustments.
+    pub tweak: Tweak,
+}
+
+/// The mode and adjustments for each way of holding the phone, and the
+/// number row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// This file's version (2: the Fold's layout; 1, none: duo-folio's
+    /// own keyboard, whose block widths meant something else).
+    #[serde(default)]
+    pub v: u32,
+    /// The number row over the letters.
+    #[serde(default = "yes")]
+    pub numbers: bool,
+    /// By way of holding.
+    #[serde(default)]
+    pub contexts: std::collections::HashMap<Context, Entry>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { v: 2, numbers: true, contexts: Default::default() }
+    }
+}
+
+impl Settings {
+    /// From the file's text: a broken one is no harm (the defaults); an
+    /// older one keeps its modes, heights and lifts.
+    pub fn parse(text: &str) -> Settings {
+        let Ok(mut s) = serde_json::from_str::<Settings>(text) else {
+            return Settings::default();
+        };
+        if s.v < 2 {
+            for (ctx, e) in s.contexts.iter_mut() {
+                let d = default_tweak(*ctx);
+                e.tweak = Tweak { height: e.tweak.height, bottom: e.tweak.bottom, ..d };
+            }
+            s.v = 2;
+        }
+        for (ctx, e) in s.contexts.iter_mut() {
+            if !modes(*ctx).contains(&e.mode) {
+                e.mode = Mode::Full;
+            }
+        }
+        s
+    }
+
+    fn entry(&self, ctx: Context) -> Entry {
+        self.contexts.get(&ctx).copied().unwrap_or(Entry { mode: Mode::Full, tweak: default_tweak(ctx) })
+    }
+
+    /// The mode for `ctx`.
+    pub fn mode(&self, ctx: Context) -> Mode {
+        self.entry(ctx).mode
+    }
+
+    /// The adjustments for `ctx`.
+    pub fn tweak(&self, ctx: Context) -> Tweak {
+        self.entry(ctx).tweak
+    }
+
+    /// A mode for `ctx` (one it offers).
+    pub fn set_mode(&mut self, ctx: Context, mode: Mode) {
+        if modes(ctx).contains(&mode) {
+            let tweak = self.tweak(ctx);
+            self.contexts.insert(ctx, Entry { mode, tweak });
+        }
+    }
+
+    /// Adjustments for `ctx`.
+    pub fn set_tweak(&mut self, ctx: Context, tweak: Tweak) {
+        let mode = self.mode(ctx);
+        self.contexts.insert(ctx, Entry { mode, tweak });
+    }
+
+    /// `ctx`'s adjustments as they start.
+    pub fn reset(&mut self, ctx: Context) {
+        self.set_tweak(ctx, default_tweak(ctx));
+    }
+}
+
+/// The settings file: `$XDG_CONFIG_HOME/duo-folio/keyboard.json`.
+pub fn settings_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    Some(base.join("duo-folio/keyboard.json"))
+}
+
+/// The settings as kept (the defaults without a file).
+pub fn load() -> Settings {
+    settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| Settings::parse(&t))
+        .unwrap_or_default()
+}
+
+/// Keep the settings (written whole, then renamed into place).
+pub fn save(settings: &Settings) {
+    let Some(path) = settings_path() else {
+        return;
+    };
+    let Ok(text) = serde_json::to_string(settings) else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(name: &str, x: f64, y: f64, w: f64, h: f64) -> Panel {
+        Panel { name: name.into(), x, y, w, h }
+    }
+
+    fn tall() -> Vec<Panel> {
+        vec![p("DSI-1", 0.0, 0.0, 538.0, 757.0)]
+    }
+    fn wide() -> Vec<Panel> {
+        vec![p("DSI-1", 0.0, 0.0, 757.0, 538.0)]
+    }
+    fn book() -> Vec<Panel> {
+        vec![p("DSI-1", 0.0, 0.0, 538.0, 757.0), p("DSI-2", 564.0, 0.0, 538.0, 757.0)]
+    }
+    fn stacked() -> Vec<Panel> {
+        vec![p("DSI-1", 0.0, 538.0, 757.0, 538.0), p("DSI-2", 0.0, 0.0, 757.0, 538.0)]
+    }
+
+    #[test]
+    fn how_the_phone_is_held() {
+        assert_eq!(context(&tall()), Context::Tall);
+        assert_eq!(context(&wide()), Context::Wide);
+        assert_eq!(context(&book()), Context::Book);
+        assert_eq!(context(&stacked()), Context::Stacked);
+        assert_eq!(modes(Context::Tall), vec![Mode::Full, Mode::Float]);
+    }
+
+    #[test]
+    fn full_along_the_bottom_with_the_handle_strip() {
+        let t = Tweak { height: 0.4, left: 10.0, right: 30.0, ..Tweak::default() };
+        let (s, room) = surfaces(&tall(), Some("DSI-1"), Mode::Full, &t);
+        assert_eq!(s.len(), 1);
+        assert_eq!((s[0].x, s[0].w, s[0].h), (10.0, 498.0, (757.0f64 * 0.4).round()));
+        assert_eq!(s[0].y + s[0].h, 757.0);
+        assert_eq!(s[0].nav, NAV_H);
+        assert_eq!(room, vec![("DSI-1".to_string(), s[0].h)]);
+        let (s, _) = surfaces(&tall(), None, Mode::Full, &Tweak { bottom: 40.0, ..t });
+        assert_eq!(s[0].nav, 0.0); // lifted: the app's own handle under it
+    }
+
+    #[test]
+    fn stacked_is_the_lower_screen_and_reserves_nothing() {
+        let (s, room) = surfaces(&stacked(), Some("DSI-2"), Mode::Split, &default_tweak(Context::Stacked));
+        assert_eq!((s[0].output.as_str(), s[0].part), ("DSI-1", Part::Split));
+        assert!(room.is_empty());
+    }
+
+    #[test]
+    fn a_wide_screen_splits_into_two_blocks_a_third_each() {
+        let (s, room) = surfaces(&wide(), None, Mode::Split, &default_tweak(Context::Wide));
+        let s = &s[0];
+        assert_eq!((s.x, s.w, s.part), (0.0, 757.0, Part::Split));
+        assert_eq!(s.block_w, (757.0f64 * 0.36).round());
+        assert!(s.w - 2.0 * s.block_w > 200.0); // the background between them
+        assert_eq!(room.len(), 1);
+    }
+
+    #[test]
+    fn side_by_side_one_keyboard_over_both_screens_blocks_at_the_outer_edges() {
+        let (s, room) = surfaces(&book(), Some("DSI-2"), Mode::Split, &default_tweak(Context::Book));
+        let parts: Vec<_> = s.iter().map(|s| (s.output.as_str(), s.part, s.w)).collect();
+        assert_eq!(parts, vec![("DSI-1", Part::Left, 538.0), ("DSI-2", Part::Right, 538.0)]);
+        assert_eq!(s[0].block_w, (538.0f64 * 0.74).round());
+        assert!(s[0].hide && !s[0].menu && s[1].menu);
+        assert_eq!(room.len(), 2);
+        let (s, _) = surfaces(&book(), Some("DSI-2"), Mode::Full, &default_tweak(Context::Book));
+        assert_eq!(s[0].output, "DSI-2"); // Full: the screen typed on
+    }
+
+    #[test]
+    fn floating_where_it_was_left() {
+        let t = Tweak { fx: 40.0, fy: 100.0, fw: 360.0, ..Tweak::default() };
+        let (s, room) = surfaces(&tall(), None, Mode::Float, &t);
+        assert!(s[0].floating && room.is_empty());
+        assert_eq!((s[0].x, s[0].y, s[0].w), (40.0, 100.0, 360.0));
+        let (s, _) = surfaces(&tall(), None, Mode::Float, &Tweak { fx: 900.0, fy: -300.0, fw: 360.0, ..t });
+        assert!(s[0].x + s[0].w <= 538.0 && s[0].y >= 0.0);
+    }
+
+    #[test]
+    fn the_handles() {
+        let t = Tweak::default();
+        let c = Context::Tall;
+        let n = drag(&t, c, Mode::Full, "top", (0.0, -100.0), (538.0, 757.0));
+        assert!((n.height - (757.0 * 0.42 + 100.0) / 757.0).abs() < 1e-9);
+        assert_eq!(drag(&t, c, Mode::Full, "bottom", (0.0, -40.0), (538.0, 757.0)).bottom, 40.0);
+        let n = drag(&Tweak { right: 40.0, ..t }, c, Mode::Full, "move", (25.0, -30.0), (538.0, 757.0));
+        assert_eq!((n.bottom, n.left, n.right), (30.0, 25.0, 15.0));
+        let n = drag(&t, Context::Wide, Mode::Split, "inner-left", (75.7, 0.0), (757.0, 538.0));
+        assert!((n.half - 0.46).abs() < 1e-9);
+        let n = drag(
+            &Tweak { fx: 40.0, fy: 100.0, fw: 300.0, ..t },
+            c,
+            Mode::Float,
+            "move",
+            (10.0, 20.0),
+            (538.0, 757.0),
+        );
+        assert_eq!((n.fx, n.fy), (50.0, 120.0));
+        assert_eq!(drag(&t, c, Mode::Full, "top", (0.0, 2000.0), (538.0, 757.0)).height, MIN_HEIGHT);
+    }
+
+    #[test]
+    fn kept_and_an_old_file_keeps_its_modes_not_its_widths() {
+        let mut s = Settings::default();
+        assert!(s.numbers);
+        s.set_mode(Context::Wide, Mode::Split);
+        s.numbers = false;
+        let again = Settings::parse(&serde_json::to_string(&s).unwrap());
+        assert_eq!((again.mode(Context::Wide), again.numbers), (Mode::Split, false));
+        let old = r#"{"contexts": {"stacked": {"mode": "split", "tweak": {"height": 0.59, "bottom": 0, "left": 0.0, "right": 0.0, "half": 0.45, "fx": -1.0, "fy": -1.0, "fw": 0.0}}}}"#;
+        let s = Settings::parse(old);
+        assert_eq!(s.mode(Context::Stacked), Mode::Split);
+        assert_eq!(s.tweak(Context::Stacked).height, 0.59);
+        assert_eq!(s.tweak(Context::Stacked).half, default_tweak(Context::Stacked).half);
+        assert!(s.numbers);
+        assert_eq!(Settings::parse("{nonsense"), Settings::default());
+        let tall_split = r#"{"v":2,"contexts":{"tall":{"mode":"split","tweak":{}}}}"#;
+        assert_eq!(Settings::parse(tall_split).mode(Context::Tall), Mode::Full);
+    }
+}
