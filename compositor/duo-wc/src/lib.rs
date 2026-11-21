@@ -41,6 +41,7 @@ pub mod pacing;
 pub mod pose;
 pub mod power;
 pub mod rotation;
+pub mod shademodel;
 #[cfg(feature = "windowed")]
 pub mod sim;
 pub mod snap;
