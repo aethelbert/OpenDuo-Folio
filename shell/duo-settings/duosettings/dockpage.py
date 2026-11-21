@@ -43,10 +43,21 @@ class DockPage(Page):
     title = _("Dock & apps")
 
     def build(self):
+        g = self.group(_("Dock"), _("A swipe in from the bottom edge brings it on that screen."))
+        self.always = switch_row(
+            _("Always show the dock"),
+            _("Over the apps, on each screen"),
+            on_toggle=lambda on: dockprefs.update(always=on),
+        )
+        g.add(self.always)
         self.grid_rows = {}
         for name, title, subtitle in (
-            ("stacked", _("App drawer, stacked"), _("Over both screens, one above the other")),
-            ("side", _("App drawer, side by side"), _("On one screen")),
+            (
+                "stacked",
+                _("App drawer, stacked"),
+                _("Screens one above the other: rows are what fits"),
+            ),
+            ("side", _("App drawer, side by side"), _("Screens side by side, or one screen")),
         ):
             g = self.group(title, subtitle)
             columns = _spin(
@@ -112,6 +123,7 @@ class DockPage(Page):
 
     def refresh(self):
         p = dockprefs.load()
+        set_quietly(self.always, p["always"])
         for name, (columns, rows) in self.grid_rows.items():
             _spin_quietly(columns, p[name][0])
             _spin_quietly(rows, p[name][1])

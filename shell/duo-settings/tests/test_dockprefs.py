@@ -65,6 +65,13 @@ class Prefs(unittest.TestCase):
         self.assertEqual(p["shape"], "circle")
         self.assertEqual(p["stacked"], (5, 12))  # 0: the default; 40 kept to the most rows
 
+    def test_always_shown_is_off_until_switched_on(self):
+        self.assertFalse(dockprefs.load(self.path)["always"])
+        dockprefs.update(self.path, always=True)
+        self.assertTrue(dockprefs.load(self.path)["always"])
+        self.write({"always": "yes"})
+        self.assertFalse(dockprefs.load(self.path)["always"])
+
     def test_choices_are_duo_wcs(self):
         self.assertEqual([v for v, _n in dockprefs.SIZES], ["small", "medium", "large"])
         self.assertEqual([v for v, _n in dockprefs.SHAPES], ["app", "squircle", "circle"])

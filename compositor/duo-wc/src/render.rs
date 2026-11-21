@@ -223,6 +223,8 @@ pub fn elements(
     let showing_overview = overview.is_some();
     if let Some((gfx, plan)) = overview {
         elements.extend(crate::taskview::elements(renderer, gfx, plan, output, look));
+        // what follows is behind it (Folio's glass goes there: crate::blur)
+        *osk_end = Some(elements.len());
     }
     // Folio's keyboard drawn by duo-wc (crate::fkstate): over the apps and
     // the status bar, under the shell's drawers; not in the overview (nor

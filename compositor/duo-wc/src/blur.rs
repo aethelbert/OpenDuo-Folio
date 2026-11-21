@@ -157,6 +157,7 @@ impl Blur {
         behind: &[Element],
         rect: Rect,
         strength: f64,
+        shift: (f64, f64),
     ) -> Option<Element> {
         let program = self.program(renderer)?;
         let r = (
@@ -216,7 +217,7 @@ impl Blur {
         let element = TextureRenderElement::from_static_texture(
             made.id.clone(),
             renderer.context_id(),
-            (r.0 as f64, r.1 as f64),
+            ((r.0 as f64 + shift.0 * scale).round(), (r.1 as f64 + shift.1 * scale).round()),
             made.tex.clone(),
             1,
             Transform::Normal,

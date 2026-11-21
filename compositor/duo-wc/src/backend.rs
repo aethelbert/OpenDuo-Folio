@@ -795,6 +795,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         .filter(|s| mirroring && s.want_on && s.powered && s.redraw_needed && !s.frame_pending)
         .map(|s| s.output.clone());
     let mirror = mirror_output.and_then(|o| state.mirror_elements(&o));
+    // Folio's multitasking has the glass behind its cards (read before the device is borrowed)
+    let folio_glass = state.folio_shell();
     let Some(device) = state.tty.device.as_mut() else {
         return;
     };
@@ -896,6 +898,40 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                     &elements[at..],
                     rect,
                     strength,
+                    (0.0, 0.0),
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+            // Folio's multitasking: the same glass behind its cards (the home screen blurred)
+            if let (Some(plan), Some(phys), true) = (plan.as_ref(), size, folio_glass) {
+                let rect = plan.area();
+                if let Some(blur) = state.taskview.gfx.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    0.6,
+                    (0.0, 0.0),
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+            // Folio's dock and app drawer have the same glass (crate::dockstate), carried with
+            // them while they slide
+            if let (Some((rect, shift, strength)), Some(phys)) = (state.dock.blur_area(&output.name()), size)
+            {
+                if let Some(blur) = state.dock.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    strength,
+                    shift,
                 ) {
                     elements.insert(at, blur);
                 }

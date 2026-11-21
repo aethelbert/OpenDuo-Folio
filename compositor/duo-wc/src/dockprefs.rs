@@ -118,6 +118,8 @@ pub struct Prefs {
     pub shape: Shape,
     /// Apps left out of the drawer (desktop IDs; search still finds them).
     pub hidden: Vec<String>,
+    /// The dock always shows (over the apps, on each screen), not only after a swipe.
+    pub always: bool,
 }
 
 /// The stacked grid's default (over both panels).
@@ -135,6 +137,7 @@ impl Default for Prefs {
             labels: true,
             shape: Shape::App,
             hidden: Vec::new(),
+            always: false,
         }
     }
 }
@@ -184,6 +187,7 @@ pub fn parse(text: &str) -> Prefs {
         labels: v.get("labels").and_then(Value::as_bool).unwrap_or(d.labels),
         shape: Shape::parse(word("shape")).unwrap_or(d.shape),
         hidden: ids("hidden"),
+        always: v.get("always").and_then(Value::as_bool).unwrap_or(d.always),
     }
 }
 
@@ -198,6 +202,7 @@ fn fields(p: &Prefs) -> Map<String, Value> {
         "labels": p.labels,
         "shape": p.shape.name(),
         "hidden": p.hidden,
+        "always": p.always,
     });
     match v {
         Value::Object(map) => map,
@@ -299,6 +304,14 @@ mod tests {
     }
 
     #[test]
+    fn always_shown_is_off_until_chosen() {
+        assert!(!Prefs::default().always);
+        let p = Prefs { always: true, ..Prefs::default() };
+        assert!(parse(&to_json(&p)).always);
+        assert!(!parse(r#"{"always":"yes"}"#).always);
+    }
+
+    #[test]
     fn grids_per_posture_round_trip() {
         let p = Prefs {
             pinned: vec!["a.desktop".into(), "b.desktop".into()],
@@ -308,6 +321,7 @@ mod tests {
             labels: false,
             shape: Shape::Circle,
             hidden: vec!["c.desktop".into()],
+            always: false,
         };
         assert_eq!(parse(&to_json(&p)), p);
     }

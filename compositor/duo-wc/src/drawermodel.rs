@@ -219,6 +219,57 @@ pub fn layout(space: &Space, on: &str, grid: Grid, icon: f64, labels: bool, dock
     }
 }
 
+/// The sheet's margin along its sides (its edge side meets the screen's edge).
+pub const SHEET_SIDE: f64 = 8.0;
+/// The sheet is at most this share of the screen deep (never the whole screen).
+pub const SHEET_SHARE: f64 = 0.88;
+
+/// The app drawer as a sheet on one screen (`panel`, its own coordinates), sliding in from
+/// `edge` (the edge the swipe came from) over the content: from the bottom across the
+/// screen's width, from a side (stacked, or one screen held sideways: the absolute bottom)
+/// along the screen's height; the grid scrolls vertically in both. `top_inset`: the status
+/// bar's band at the screen's top, kept clear.
+pub fn sheet(panel: Rect, edge: Edge, grid: Grid, icon: f64, labels: bool, top_inset: f64) -> Layout {
+    let cell_h = icon + 10.0 + if labels { LABEL_H } else { 0.0 };
+    let pitch = cell_h + SPACING;
+    let header = INNER + SEARCH_H + INNER;
+    let fit_columns = |w: f64| ((w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32;
+    let (window, columns, cell_w, rows) = if edge.is_side() {
+        // along the height, as wide as its columns (at most SHEET_SHARE of the width)
+        let max_w = panel.w * SHEET_SHARE;
+        let columns = grid.columns.clamp(1, fit_columns(max_w));
+        let cell_w = (icon * 1.7).min((max_w - 2.0 * INNER) / columns as f64);
+        let w = columns as f64 * cell_w + 2.0 * INNER;
+        let y = panel.y + top_inset + SHEET_SIDE;
+        let h = panel.h - top_inset - 2.0 * SHEET_SIDE;
+        let x = if edge == Edge::Right { panel.x + panel.w - w } else { panel.x };
+        // as many rows as the height holds (the sheet runs the screen's height)
+        let rows = ((h - header) / pitch).floor().max(1.0) as u32;
+        (Rect::new(x, y, w, h), columns, cell_w, rows)
+    } else {
+        // across the width, as deep as its rows (at most SHEET_SHARE of the height)
+        let w = panel.w - 2.0 * SHEET_SIDE;
+        let columns = grid.columns.clamp(1, fit_columns(w));
+        let cell_w = (w - 2.0 * INNER) / columns as f64;
+        let max_h = (panel.h * SHEET_SHARE).min(panel.h - top_inset - SHEET_SIDE);
+        let fits = ((max_h - header) / pitch).floor().max(1.0) as u32;
+        let rows = grid.rows.clamp(1, fits);
+        let h = header + rows as f64 * pitch;
+        let y = if edge == Edge::Bottom { panel.y + panel.h - h } else { panel.y + top_inset };
+        (Rect::new(panel.x + SHEET_SIDE, y, w, h), columns, cell_w, rows)
+    };
+    Layout {
+        window,
+        search: Rect::new(window.x + INNER, window.y + INNER, window.w - 2.0 * INNER, SEARCH_H),
+        content: Rect::new(window.x + INNER, window.y + header, window.w - 2.0 * INNER, rows as f64 * pitch),
+        columns,
+        cell: (cell_w, cell_h),
+        pitch,
+        icon,
+        rows,
+    }
+}
+
 /// The cells shown at `scroll`: (app index, its rectangle, device px).
 pub fn cells(l: &Layout, count: usize, scroll: f64) -> Vec<(usize, Rect)> {
     let columns = l.columns.max(1) as usize;
@@ -446,6 +497,35 @@ mod tests {
         assert!(l.window.y + l.window.h <= 757.0 - crate::dockmodel::FROM_EDGE - crate::dockmodel::THICK);
         assert!((l.window.x + l.window.w / 2.0 - (panel.x + panel.w / 2.0)).abs() < 1.0, "centred");
         assert_eq!(l.columns, 4);
+    }
+
+    #[test]
+    fn a_sheet_from_the_bottom_meets_the_edge_across_the_screen() {
+        // side by side: the screen's own bottom; it slides up from it, over the content
+        let panel = Rect::new(0.0, 0.0, 538.0, 757.0);
+        let l = sheet(panel, Edge::Bottom, Grid { columns: 4, rows: 6 }, 48.0, true, TOP_BAR);
+        assert!((l.window.y + l.window.h - 757.0).abs() < 0.01, "meets the bottom edge: {l:?}");
+        assert!(l.window.x <= SHEET_SIDE + 0.01 && l.window.x + l.window.w >= 538.0 - SHEET_SIDE - 0.01);
+        assert!(l.window.y >= TOP_BAR, "below the bar");
+        assert!(l.window.h <= 757.0 * SHEET_SHARE + 0.01, "not the whole screen");
+        assert!(l.content.y > l.search.y, "the search above the grid");
+        assert_eq!(l.columns, 4);
+    }
+
+    #[test]
+    fn a_sheet_from_the_right_edge_runs_the_height_and_scrolls_down() {
+        // stacked, or one screen held sideways: from the absolute bottom (the right edge)
+        let panel = Rect::new(0.0, 0.0, 757.0, 538.0);
+        let l = sheet(panel, Edge::Right, Grid { columns: 5, rows: 8 }, 48.0, true, 0.0);
+        assert!((l.window.x + l.window.w - 757.0).abs() < 0.01, "meets the right edge: {l:?}");
+        assert!(l.window.y <= SHEET_SIDE + 0.01 && l.window.y + l.window.h >= 538.0 - SHEET_SIDE - 0.01);
+        assert!(l.window.w <= 757.0 * SHEET_SHARE + 0.01, "not the whole screen");
+        // the rows that fit the height; more scroll
+        assert!(l.rows >= 1 && l.content.y + l.content.h <= l.window.y + l.window.h + 0.01);
+        assert!(max_scroll(&l, 60) > 0.0);
+        // the left edge's sheet, likewise
+        let left = sheet(panel, Edge::Left, Grid { columns: 5, rows: 8 }, 48.0, true, 0.0);
+        assert!(left.window.x.abs() < 0.01);
     }
 
     #[test]

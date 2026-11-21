@@ -24,6 +24,10 @@ pub const MIST: Rgb = rgb(0xA3ADC2);
 /// Text on dark.
 pub const TEXT: Rgb = rgb(0xEEF1F7);
 
+/// The dock's glass: how much Slab over the blur behind it.
+pub const GLASS: f32 = 0.62;
+/// The drawer's glass (a little more: its labels sit on it).
+pub const SHEET_GLASS: f32 = 0.74;
 /// The dock's icons (logical px).
 pub const DOCK_ICON: f64 = 40.0;
 /// A label's text size.
@@ -67,7 +71,8 @@ pub fn dock(
     let mut vertical = false;
     for (_, r) in strip.iter().filter(|(o, _)| o == output) {
         vertical = r.h > r.w;
-        items.push(Item::Box { rect: *r, radius: 18.0, fill: SLAB, alpha: 0.96, edge: None });
+        // glass: Slab over the blur of what is behind (crate::dockstate), as the keyboard's Glass
+        items.push(Item::Box { rect: *r, radius: 18.0, fill: SLAB, alpha: GLASS, edge: None });
     }
     for (i, _, r) in placed.iter().filter(|(_, o, _)| o == output) {
         let (cx, cy) = r.center();
@@ -168,8 +173,14 @@ pub fn drawer(
     let mut v = DrawerView::default();
     let window = loc(l.window);
     let shadow = Rect::new(window.x, window.y + 6.0, window.w, window.h);
-    v.frame.push(Item::Box { rect: shadow, radius: drawermodel::RADIUS, fill: OFF, alpha: 0.35, edge: None });
-    v.frame.push(Item::Box { rect: window, radius: drawermodel::RADIUS, fill: SLAB, alpha: 1.0, edge: None });
+    v.frame.push(Item::Box { rect: shadow, radius: drawermodel::RADIUS, fill: OFF, alpha: 0.2, edge: None });
+    v.frame.push(Item::Box {
+        rect: window,
+        radius: drawermodel::RADIUS,
+        fill: SLAB,
+        alpha: SHEET_GLASS,
+        edge: None,
+    });
     let search = loc(l.search);
     if shows(&search) {
         v.frame.push(Item::Box {

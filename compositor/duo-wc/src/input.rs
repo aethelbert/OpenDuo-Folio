@@ -1048,7 +1048,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         // Lifted before anything was decided: a tap at the edge. While Folio's dock is up it is
         // the dock's (a tap beside it puts it away), never the app's under it.
         if held.held.lifted() == Verdict::Release
-            && state.dock_up()
+            && state.dock_modal()
             && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
         {
             state.dock_touch_up(slot_id, time);
@@ -1178,7 +1178,7 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
                 state.active_output = Some(touch.output.clone());
             }
         }
-        SwipeKind::Back if state.dock_up() => {
+        SwipeKind::Back if state.dock_modal() => {
             // Folio's drawer goes first, then its dock (crate::dockstate)
             state.dock_back();
             to = Some("dock");
@@ -1505,7 +1505,7 @@ fn arm_held_expiry(state: &mut DuoWc, slot_id: u32, start_time: u32) {
         let still = state.held_touches.get(&slot_id).map(|h| h.start_time == start_time).unwrap_or(false);
         if still {
             if let Some(held) = state.held_touches.remove(&slot_id) {
-                if state.dock_up()
+                if state.dock_modal()
                     && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
                 {
                     // Folio's dock is up: the finger is its own (its lift goes there)

@@ -52,6 +52,8 @@ const DRAWER_SPAN: f64 = 0.5;
 const SLOP: f64 = 10.0;
 /// How the dock and the drawer settle.
 const SETTLE: Params = Params::SNAPPY;
+/// The glass's blur strength (the keyboard's Glass default).
+const GLASS_BLUR: f64 = 0.5;
 
 /// One finger on the dock or the drawer.
 #[derive(Debug, Clone)]
@@ -136,6 +138,14 @@ pub struct Dock {
     found: Vec<String>,
     /// The newest window when it came: a window opening later (a call, an app) puts it away.
     windows_seen: u64,
+    /// The screen swiped on (its dock, its drawer).
+    on: Option<String>,
+    /// The glass behind the dock and the drawer (crate::blur), per output: where it rests and
+    /// how far it is carried now.
+    pub blur: crate::blur::Blur,
+    blur_areas: HashMap<String, (Rect, (f64, f64))>,
+    /// When the settings were last looked at while away.
+    prefs_checked: Option<Instant>,
 }
 
 impl Default for Dock {
@@ -163,6 +173,10 @@ impl Default for Dock {
             layout: None,
             found: Vec::new(),
             windows_seen: 0,
+            on: None,
+            blur: Default::default(),
+            blur_areas: HashMap::new(),
+            prefs_checked: None,
         }
     }
 }
@@ -268,6 +282,21 @@ impl Dock {
         self.drawer = None;
         self.menu = None;
         had
+    }
+
+    /// Whether every touch is its own now: the drawer, a menu, a pull, or a dock shown by a
+    /// swipe (an always-shown dock alone takes only the touches on it).
+    pub fn modal(&self) -> bool {
+        self.pulled.is_some()
+            || self.menu.is_some()
+            || self.drawer.as_ref().is_some_and(|d| d.pulled.is_some() || d.open.to > 0.5)
+            || (!self.prefs.always && self.reveal.to > 0.5)
+    }
+
+    /// Where to blur behind the dock or the drawer on `output`: the area where it rests, how
+    /// far it is carried now (it slides with the glass) and the strength.
+    pub fn blur_area(&self, output: &str) -> Option<(Rect, (f64, f64), f64)> {
+        self.blur_areas.get(output).map(|(r, shift)| (*r, *shift, GLASS_BLUR))
     }
 
     /// Whether it is up (or coming): its touches are its own.
@@ -421,6 +450,7 @@ impl DuoWc {
         self.dock_refresh();
         let now = Instant::now();
         self.dock.pulled = None;
+        self.dock.on = Some(output.to_owned());
         self.dock.reveal.retarget(1.0, now);
         self.dock.layout_key = layout_key(&self.dock_panels());
         self.dock.windows_seen = self.dock_newest_window();
@@ -436,12 +466,14 @@ impl DuoWc {
         }
         let now = Instant::now();
         if self.dock.pulled.is_none() {
+            self.dock.on = Some(output.to_owned());
             self.dock_refresh();
             self.dock.layout_key = layout_key(&self.dock_panels());
             self.dock.windows_seen = self.dock_newest_window();
             self.dock.pull_samples.clear();
         }
-        self.dock.pulled = Some((travel / DOCK_DEPTH).clamp(0.0, 1.0));
+        let shown = if self.dock.prefs.always { 1.0 } else { (travel / DOCK_DEPTH).clamp(0.0, 1.0) };
+        self.dock.pulled = Some(shown);
         self.dock.pull_samples.push((now, travel));
         let past = travel - DOCK_DEPTH - DRAWER_AFTER;
         if past > 0.0 {
@@ -531,7 +563,10 @@ impl DuoWc {
         }
         let now = Instant::now();
         self.dock.pulled = None;
-        self.dock.reveal.retarget(0.0, now);
+        // always shown: only the drawer and the menu go (unless it may not show now)
+        if !(self.dock.prefs.always && self.dock_allowed()) {
+            self.dock.reveal.retarget(0.0, now);
+        }
         self.drawer_close(why);
         self.dock.touches.clear();
         info!(why, "dock put away");
@@ -638,6 +673,24 @@ impl DuoWc {
     /// Bring the dock's state up to date for the next frame (each turn of the loop).
     pub fn dock_update(&mut self) {
         let now = Instant::now();
+        // the settings (always shown?) looked at now and then while it is away
+        if self.dock.prefs_checked.is_none_or(|t| now.duration_since(t) > Duration::from_secs(2)) {
+            self.dock.prefs_checked = Some(now);
+            if self.dock.prefs_mtime != dockprefs::mtime() && self.folio_shell() {
+                self.dock_refresh();
+            }
+        }
+        // always shown: up whenever it may be (after a lock, the overview, a turn)
+        if self.dock.prefs.always
+            && self.dock.reveal.to < 0.5
+            && self.dock.pulled.is_none()
+            && self.dock_allowed()
+        {
+            self.dock_refresh();
+            self.dock.reveal.retarget(1.0, now);
+            self.dock.layout_key = layout_key(&self.dock_panels());
+            self.dock.windows_seen = self.dock_newest_window();
+        }
         if !self.dock.up() && !self.dock.animating(now) {
             if self.dock.settle_hidden(now) {
                 self.queue_redraw_all();
@@ -680,9 +733,14 @@ impl DuoWc {
             }
         }
         let scale = self.dock_scale();
-        let gap = crate::layout::HINGE_GAP_PX as f64 / scale;
         let apps = self.dock.apps.clone().unwrap_or_default();
         let prefs = self.dock.prefs.clone();
+        // the screens with a dock: every one always shown, else the one swiped on
+        let dock_panels: Vec<dockmodel::Panel> = if prefs.always {
+            panels.clone()
+        } else {
+            panels.iter().filter(|p| Some(&p.name) == self.dock.on.as_ref()).cloned().collect()
+        };
         // the open apps, most recent first
         let mut open: Vec<String> = Vec::new();
         for w in self.space.elements().rev() {
@@ -695,12 +753,16 @@ impl DuoWc {
             }
         }
         let installed = |id: &str| apps.get(id).is_some();
-        let slots = dockmodel::items(&prefs.pinned, &open, &installed, dockmodel::room(&panels, gap));
-        let placed = dockmodel::place(&panels, gap, &slots);
-        let strip = dockmodel::strip(&panels, gap, &slots);
-        let edge = panels[0].edge;
+        let room =
+            dock_panels.iter().map(|p| dockmodel::room(std::slice::from_ref(p), 0.0)).min().unwrap_or(0);
+        let slots = dockmodel::items(&prefs.pinned, &open, &installed, room);
+        let mut placed = Vec::new();
+        let mut strip = Vec::new();
+        for p in &dock_panels {
+            placed.extend(dockmodel::place(std::slice::from_ref(p), 0.0, &slots));
+            strip.extend(dockmodel::strip(std::slice::from_ref(p), 0.0, &slots));
+        }
         let reveal = self.dock.reveal_now(now);
-        let (ax, ay) = away(edge);
         let off = (1.0 - reveal) * (DOCK_DEPTH + 8.0);
 
         // the icons needed now, at the panels' scale
@@ -714,7 +776,7 @@ impl DuoWc {
             }
         }
 
-        // the drawer
+        // the drawer: a sheet on the screen swiped on, from its dock edge
         let drawer_now = self.dock.drawer.as_ref().map(|d| {
             (
                 d.pulled.unwrap_or_else(|| d.open.value(now)).clamp(0.0, 1.2),
@@ -723,20 +785,22 @@ impl DuoWc {
                 d.query.clone(),
             )
         });
-        let globals: Vec<(String, Rect)> = panels.iter().map(|p| (p.name.clone(), p.rect)).collect();
-        let space = drawermodel::space(&globals, gap);
         let mut found_ids = Vec::new();
-        let mut layout = None;
-        if let Some((open_value, on, _, query)) = &drawer_now {
-            let grid = if space.stacked { prefs.stacked } else { prefs.side };
-            let l = drawermodel::layout(&space, on, grid, prefs.icon_size.px(), prefs.labels, edge);
-            let found = drawermodel::search(&apps.list, &prefs.hidden, query);
-            for i in &found {
-                found_ids.push(apps.list[*i].id.clone());
-                wanted.push((apps.list[*i].id.clone(), drawer_px));
+        let mut sheet: Option<(String, Space, Layout, Edge)> = None;
+        if let Some((_, on, _, query)) = &drawer_now {
+            if let Some(p) = panels.iter().find(|p| p.name == *on) {
+                let grid = if panels.len() == 2 && p.edge.is_side() { prefs.stacked } else { prefs.side };
+                let top =
+                    if self.layer_shown(&p.name, &["duo-folio-bar"]) { drawermodel::TOP_BAR } else { 0.0 };
+                let local = Rect::new(0.0, 0.0, p.rect.w, p.rect.h);
+                let l = drawermodel::sheet(local, p.edge, grid, prefs.icon_size.px(), prefs.labels, top);
+                let space = drawermodel::space(&[(p.name.clone(), local)], 0.0);
+                for i in drawermodel::search(&apps.list, &prefs.hidden, query) {
+                    found_ids.push(apps.list[i].id.clone());
+                    wanted.push((apps.list[i].id.clone(), drawer_px));
+                }
+                sheet = Some((p.name.clone(), space, l, p.edge));
             }
-            let _ = open_value;
-            layout = Some(l);
         }
         for (id, px) in &wanted {
             let key = IconKey { app: id.clone(), size_px: *px, shape };
@@ -767,41 +831,63 @@ impl DuoWc {
             }
         };
         let mut views: HashMap<String, View> = HashMap::new();
+        let mut blur_areas: HashMap<String, (Rect, (f64, f64))> = HashMap::new();
         for p in &panels {
             let mut view = View::default();
+            let (ax, ay) = away(p.edge);
+            // the dock makes way for the sheet coming in over it on its screen
+            let sheet_here = match (&drawer_now, &sheet) {
+                (Some((open_value, _, _, _)), Some((on, _, _, _))) if *on == p.name => open_value.min(1.0),
+                _ => 0.0,
+            };
+            let off = off.max(sheet_here * (DOCK_DEPTH + 8.0));
             let (mut items, mut hits) =
                 dockview::dock(&placed, &slots, &strip, &p.name, &|id: &str| icon_key(id, dock_px, shape));
+            if sheet_here > 0.5 {
+                hits.clear(); // gone under the sheet: its icons take no touch
+            }
             placeholder(&mut items);
             shifted(&mut items, ax * off, ay * off);
             for (r, _) in hits.iter_mut() {
                 r.x += ax * off;
                 r.y += ay * off;
             }
+            // the dock's glass: the strip, blurred where it will rest, carried with it
+            if let Some((_, r)) = strip.iter().find(|(o, _)| *o == p.name) {
+                blur_areas.insert(p.name.clone(), (*r, (ax * off, ay * off)));
+            }
             view.dock = items;
             let dock_hits = hits;
             let mut drawer_hits = Vec::new();
-            if let (Some((open_value, _, scroll, query)), Some(l)) = (&drawer_now, layout.as_ref()) {
-                let shown_apps: Vec<&crate::apps::App> =
-                    found_ids.iter().filter_map(|id| apps.get(id)).collect();
-                let v = dockview::drawer(
-                    &space,
-                    l,
-                    Shown { apps: &shown_apps, scroll: *scroll, query, labels: prefs.labels },
-                    &p.name,
-                    &|id: &str| icon_key(id, drawer_px, shape),
-                );
-                // the drawer slides in from the dock's edge
-                let depth = if edge.is_side() { l.window.w } else { l.window.h };
-                let doff = (1.0 - open_value.min(1.0)) * (depth + drawermodel::MARGIN * 2.0 + DOCK_DEPTH);
-                let (mut frame, mut grid) = (v.frame, v.grid);
-                placeholder(&mut grid);
-                shifted(&mut frame, ax * doff, ay * doff);
-                shifted(&mut grid, ax * doff, ay * doff);
-                view.frame = frame;
-                view.grid = grid;
-                view.clip = Some(Rect::new(v.clip.x + ax * doff, v.clip.y + ay * doff, v.clip.w, v.clip.h));
-                if *open_value > 0.9 {
-                    drawer_hits = v.hits;
+            if let (Some((open_value, _, scroll, query)), Some((on, space, l, edge))) = (&drawer_now, &sheet)
+            {
+                if *on == p.name {
+                    let shown_apps: Vec<&crate::apps::App> =
+                        found_ids.iter().filter_map(|id| apps.get(id)).collect();
+                    let v = dockview::drawer(
+                        space,
+                        l,
+                        Shown { apps: &shown_apps, scroll: *scroll, query, labels: prefs.labels },
+                        &p.name,
+                        &|id: &str| icon_key(id, drawer_px, shape),
+                    );
+                    // the sheet slides in from the edge the swipe came from, over the content
+                    let (sx, sy) = away(*edge);
+                    let depth = if edge.is_side() { l.window.w } else { l.window.h };
+                    let doff = (1.0 - open_value.min(1.0)) * (depth + drawermodel::SHEET_SIDE);
+                    let (mut frame, mut grid) = (v.frame, v.grid);
+                    placeholder(&mut grid);
+                    shifted(&mut frame, sx * doff, sy * doff);
+                    shifted(&mut grid, sx * doff, sy * doff);
+                    view.frame = frame;
+                    view.grid = grid;
+                    view.clip =
+                        Some(Rect::new(v.clip.x + sx * doff, v.clip.y + sy * doff, v.clip.w, v.clip.h));
+                    // the sheet's glass replaces the dock's under it
+                    blur_areas.insert(p.name.clone(), (l.window, (sx * doff, sy * doff)));
+                    if *open_value > 0.9 {
+                        drawer_hits = v.hits;
+                    }
                 }
             }
             if let Some(m) = self.dock.menu.as_ref().filter(|m| m.output == p.name) {
@@ -814,18 +900,28 @@ impl DuoWc {
             views.insert(p.name.clone(), view);
         }
         self.dock.views = views;
+        self.dock.blur_areas = blur_areas;
         self.dock.slots = slots;
         self.dock.placed = placed;
-        self.dock.space = Some(space);
-        self.dock.layout = layout;
+        self.dock.space = sheet.as_ref().map(|(_, space, _, _)| space.clone());
+        self.dock.layout = sheet.map(|(_, _, l, _)| l);
         self.dock.found = found_ids;
+        if std::mem::take(&mut self.dock.blur.catch_up) {
+            // a blur held back (made a moment ago): drawn again once the wait is over
+            let timer = Timer::from_duration(crate::blur::MIN_GAP);
+            let _ = self.loop_handle.insert_source(timer, |_, _, state: &mut DuoWc| {
+                state.queue_redraw_all();
+                TimeoutAction::Drop
+            });
+        }
     }
 
     /// Whether `at` on `output` is on the dock, the drawer or a menu (not beside them).
     pub fn dock_hits(&self, output: &str, at: Point<f64, Logical>) -> bool {
-        if !self.dock_takes(output, at) {
-            return false;
-        }
+        self.dock_on_it(output, at)
+    }
+
+    fn dock_on_it(&self, output: &str, at: Point<f64, Logical>) -> bool {
         let origin = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o)).map(|g| g.loc);
         let Some(origin) = origin else {
             return false;
@@ -835,8 +931,13 @@ impl DuoWc {
     }
 
     /// Whether a touch at `at` on `output` is the dock's (while it is up: every touch).
-    pub fn dock_takes(&self, _output: &str, _at: Point<f64, Logical>) -> bool {
-        self.dock.up() && !self.dock.views.is_empty()
+    pub fn dock_takes(&self, output: &str, at: Point<f64, Logical>) -> bool {
+        !self.dock.views.is_empty() && (self.dock.modal() || self.dock_on_it(output, at))
+    }
+
+    /// Whether every touch is the dock's now (not an always-shown dock alone).
+    pub fn dock_modal(&self) -> bool {
+        self.dock.modal() && !self.dock.views.is_empty()
     }
 
     /// A finger down on the dock, the drawer or the menu (or beside them).

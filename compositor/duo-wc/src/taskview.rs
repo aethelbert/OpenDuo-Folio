@@ -165,6 +165,8 @@ pub struct Gfx {
     icons: HashMap<(Icon, i32), MemoryRenderBuffer>,
     /// Rounded boxes (the drop preview).
     pub fx: crate::fx::Gfx,
+    /// Folio's glass behind the cards (crate::blur).
+    pub blur: crate::blur::Blur,
 }
 
 impl Gfx {
@@ -231,6 +233,13 @@ pub struct Plan {
     pad: Option<(Rect, bool)>,
 }
 
+impl Plan {
+    /// The area it covers on its panel (below the status bar), output-local.
+    pub fn area(&self) -> Rect {
+        Rect::new(0.0, self.top, self.panel.0, self.panel.1 - self.top)
+    }
+}
+
 fn phys(r: Rect, scale: f64) -> Rectangle<i32, Physical> {
     let x0 = (r.x * scale).round() as i32;
     let y0 = (r.y * scale).round() as i32;
@@ -264,10 +273,11 @@ pub const CLASSIC: Look = Look {
     zone: crate::fx::ZONE_CLASSIC,
 };
 
-/// Folio's (shell/duo-folio tokens): Night behind, Slab placeholders, the Tide accent; square
-/// cards and zones, as Folio's windows are square on the panels.
+/// Folio's (shell/duo-folio tokens): Night glass behind (half Night over the blur of the home
+/// screen: the owner, 2026-11-21, multitasking felt cut off from the rest), Slab placeholders,
+/// the Tide accent; square cards and zones, as Folio's windows are square on the panels.
 pub const FOLIO: Look = Look {
-    background: [0.059, 0.082, 0.149, 1.0],
+    background: [0.059 * 0.5, 0.082 * 0.5, 0.149 * 0.5, 0.5],
     placeholder: [0.106, 0.141, 0.251, 1.0],
     accent: [0.180, 0.490, 0.455, 1.0],
     radius: 0.0,

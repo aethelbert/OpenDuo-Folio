@@ -1836,6 +1836,7 @@ impl DuoWc {
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
         let handle_plan = self.handle_plan(&output.name());
+        let folio_glass = self.folio_shell();
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;
         // The pointer's cursor, in front of everything (crate::pointer).
         let cursor = crate::pointer::cursor_elements(
@@ -1885,6 +1886,39 @@ impl DuoWc {
                     &elements[at..],
                     rect,
                     strength,
+                    (0.0, 0.0),
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+            // Folio's multitasking: the same glass behind its cards (the home screen blurred)
+            if let (Some(plan), Some(phys), true) = (plan.as_ref(), size, folio_glass) {
+                let rect = plan.area();
+                if let Some(blur) = self.taskview.gfx.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    0.6,
+                    (0.0, 0.0),
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+            // Folio's dock and app drawer have the same glass (crate::dockstate), carried with
+            // them while they slide
+            if let (Some((rect, shift, strength)), Some(phys)) = (self.dock.blur_area(&output.name()), size) {
+                if let Some(blur) = self.dock.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    strength,
+                    shift,
                 ) {
                     elements.insert(at, blur);
                 }

@@ -64,6 +64,7 @@ def load(path: str = PATH) -> dict:
         "labels": data.get("labels") if isinstance(data.get("labels"), bool) else True,
         "shape": data.get("shape") if data.get("shape") in shapes else "app",
         "hidden": [h for h in hidden if isinstance(h, str)] if isinstance(hidden, list) else [],
+        "always": data.get("always") if isinstance(data.get("always"), bool) else False,
     }
 
 

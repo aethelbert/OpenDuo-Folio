@@ -328,6 +328,11 @@ impl DuoWc {
             // a window carried (the keyboard hides meanwhile): nothing moves under the finger
             return;
         }
+        if self.taskview.open {
+            // the overview hides the keyboard: the window typed in goes back after it (moving
+            // it now activates it, which closed the overview the moment it opened)
+            return;
+        }
         if up && self.osk.moved.is_none() {
             let (Some(lower), Some(upper)) = (
                 panels.iter().max_by(|a, b| a.y.total_cmp(&b.y)).map(|p| p.name.clone()),
