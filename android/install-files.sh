@@ -13,8 +13,8 @@ cd "$here"
 # The hardening: local patches to Waydroid (re-applied after every dpkg run),
 # the LXC include (devices, capabilities, AppArmor, seccomp), the AppArmor
 # profile, the firewall, the check before every container manager start.
-install -m 0755 duo2-waydroid-patch duo2-waydroid-prestart duo2-waydroid-reaper duo2-waydroid-upgrade \
-    /usr/local/sbin/
+install -m 0755 duo2-waydroid-patch duo2-waydroid-prestart duo2-waydroid-props duo2-waydroid-reaper \
+    duo2-waydroid-upgrade /usr/local/sbin/
 install -d /etc/duo2/waydroid
 install -m 0644 lxc-duo2.conf /etc/duo2/waydroid/lxc.conf
 install -m 0644 waydroid.seccomp /etc/duo2/waydroid/waydroid.seccomp

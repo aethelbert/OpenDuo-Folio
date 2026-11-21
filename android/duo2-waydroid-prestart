@@ -9,11 +9,14 @@
 #     the patches)
 #  3. /run/duo2-waydroid/lxc-devices.conf: the binderfs major (dynamic)
 #  4. the AppArmor profile is loaded, the firewall table is in place
+#  5. every Android app its own window (duo2-waydroid-props: multi_windows in
+#     waydroid.cfg and waydroid_base.prop, which `waydroid init -f` loses)
 set -eu
 LXC=/var/lib/waydroid/lxc/waydroid
 INC='lxc.include = /etc/duo2/waydroid/lxc.conf'
 
 /usr/local/sbin/duo2-waydroid-patch --check
+/usr/local/sbin/duo2-waydroid-props
 
 if [ -f "$LXC/config" ]; then
     if [ "$(tail -n 1 "$LXC/config")" != "$INC" ]; then

@@ -136,6 +136,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   instead of the quick menu. `duo-sim` runs Folio by default. Tried on the
   phone: Folio started on the trimmed duo-shell, notifications and the shade.
   The image build and the packages were not built.
+  Android apps open like the phone's own: every Android app is its own
+  window again (`duo2-waydroid-props` sets Waydroid's multi-window property
+  before every container start, in `waydroid.cfg` and in the base properties
+  each start is made from; a phone was found showing Waydroid's whole
+  Android screen after an `init -f`), a new Android app fills its panel with
+  Android's caption bar out of sight (the full screen duo-wc already had, now
+  the default; an app the user brings back to a window is remembered), the
+  dock's app list leaves out Waydroid's own launcher entry, and Android's
+  "Configure physical keyboard" notice is left out. Tried on the phone
+  stacked: Calculator opened in its own window filling the lower panel.
+  Not tried: two Android apps at once, an app taken out of full screen and
+  opened again.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
   screen not tried on the phone yet. The Journal's ink keeps every pen

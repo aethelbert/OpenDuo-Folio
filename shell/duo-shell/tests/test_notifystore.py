@@ -50,6 +50,22 @@ class Store(unittest.TestCase):
         self.assertEqual([n.app_name for n in icons], ["news", "cal", "mail"])
 
 
+class Unwanted(unittest.TestCase):
+    def test_androids_physical_keyboard_notice_is_left_out(self):
+        # duo-wc's keyboard is a physical one to Android: its notice on every Android start
+        self.assertTrue(ns.unwanted("Android System", "Configure physical keyboard"))
+        self.assertTrue(ns.unwanted("Android System", "Configure Physical Keyboard "))
+        self.assertFalse(ns.unwanted("Android System", "USB debugging connected"))
+        self.assertFalse(ns.unwanted("Messages", "Configure physical keyboard"))
+
+    def test_a_skipped_one_still_gets_an_id(self):
+        store = ns.Store()
+        first = store.take_id()
+        n, _ = store.notify("A", 0, "", "s", "b", [], {}, -1, 0.0)
+        self.assertEqual(n.id, first + 1)
+        self.assertEqual(store.newest_first(), [n])
+
+
 class Notification(unittest.TestCase):
     def test_banner_time(self):
         s = ns.Store()

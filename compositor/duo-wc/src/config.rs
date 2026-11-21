@@ -32,6 +32,7 @@
 //! osk_leave = on            # a tap beside the text field puts the keyboard away if the app says nothing
 //! android_caption = 43      # Android's caption bar (px): how far a full-screen Android window moves up
 //! android_shadow = 10       # the task layer's shadow margin above the bar (px)
+//! android_open_full = on    # a new Android app opens in full screen (not one taken out of it)
 //! android_task_helper = /usr/local/sbin/duo2-android-task   # sizes a task inside Android (sudo -n)
 //! glance_panels = DSI-2     # the panels the glance lights (both | DSI-1 | DSI-2)
 //! peek_panels = DSI-2       # the panels the peek lights (only the right one, like the glance)
@@ -412,6 +413,11 @@ impl Config {
                 }
                 "android_caption" => config.android.caption = number_in(value, 0.0, 120.0, number, key)?,
                 "android_shadow" => config.android.shadow = number_in(value, 0.0, 60.0, number, key)?,
+                "android_open_full" => {
+                    config.android.open_full = parse_switch(value).ok_or_else(|| {
+                        format!("line {}: android_open_full is on or off, not {value}", number + 1)
+                    })?;
+                }
                 "android_task_helper" => {
                     if !value.starts_with('/') {
                         return Err(format!("line {}: android_task_helper is an absolute path", number + 1));
@@ -601,6 +607,8 @@ mod tests {
         assert_eq!((a.android.caption, a.android.shadow, a.android.helper.as_str()), (38.0, 8.0, "/x/y"));
         assert!(Config::parse("android_task_helper = relative").is_err());
         assert!(Config::parse("android_caption = 500").is_err());
+        assert!(c.android.open_full, "Android apps open filling their panel by default");
+        assert!(!Config::parse("android_open_full = off").unwrap().android.open_full);
         let c = Config::parse("glance_panels = both\npeek_panels = both\n").unwrap();
         assert_eq!((c.glance_panels.as_str(), c.peek_panels.as_str()), ("both", "both"));
     }

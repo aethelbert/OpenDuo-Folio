@@ -93,6 +93,9 @@ pub struct Android {
     /// The apps that open in full screen (the user left them there):
     /// [`full_apps_path`].
     full_apps: Vec<String>,
+    /// The apps the user took out of full screen (they open windowed):
+    /// [`windowed_apps_path`].
+    windowed_apps: Vec<String>,
     /// A refit asked for (tasks kept inside their windows, crate::android):
     /// when first and last; its timer runs while set.
     refit_first: Option<Instant>,
@@ -103,50 +106,81 @@ impl Android {
     /// With these settings (and the apps that open in full screen, from
     /// duo-wc's state file).
     pub fn new(cfg: android::Config) -> Self {
-        let full_apps = full_apps_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| android::parse_full_apps(&t))
-            .unwrap_or_default();
-        Android { cfg, full_apps, ..Default::default() }
+        let read = |path: Option<std::path::PathBuf>| {
+            path.and_then(|p| std::fs::read_to_string(p).ok())
+                .map(|t| android::parse_full_apps(&t))
+                .unwrap_or_default()
+        };
+        Android {
+            cfg,
+            full_apps: read(full_apps_path()),
+            windowed_apps: read(windowed_apps_path()),
+            ..Default::default()
+        }
     }
 
-    /// Remember (or forget) that an app opens in full screen.
+    /// Remember (or forget) that an app opens in full screen, and (the other way) windowed.
     fn remember_full(&mut self, package: &str, on: bool) {
-        let had = self.full_apps.iter().any(|a| a == package);
-        if had == on {
-            return;
-        }
-        if on {
-            self.full_apps.push(package.to_owned());
-        } else {
-            self.full_apps.retain(|a| a != package);
-        }
-        let Some(path) = full_apps_path() else {
-            return;
-        };
-        let written = path
-            .parent()
-            .map(std::fs::create_dir_all)
-            .unwrap_or(Ok(()))
-            .and_then(|_| std::fs::write(&path, android::full_apps_text(&self.full_apps)));
-        match written {
-            Ok(()) => info!(package, on, "Android app opens in full screen from now on (or not)"),
-            Err(err) => {
-                tracing::warn!(?err, path = %path.display(), "could not keep the Android full-screen apps")
+        let full = keep_listed(&mut self.full_apps, package, on);
+        let windowed = keep_listed(&mut self.windowed_apps, package, !on);
+        for (changed, list, path) in
+            [(full, &self.full_apps, full_apps_path()), (windowed, &self.windowed_apps, windowed_apps_path())]
+        {
+            let Some(path) = path.filter(|_| changed) else {
+                continue;
+            };
+            let written = path
+                .parent()
+                .map(std::fs::create_dir_all)
+                .unwrap_or(Ok(()))
+                .and_then(|_| std::fs::write(&path, android::full_apps_text(list)));
+            match written {
+                Ok(()) => info!(package, on, "Android app opens in full screen from now on (or not)"),
+                Err(err) => {
+                    tracing::warn!(?err, path = %path.display(), "could not keep the Android full-screen apps")
+                }
             }
         }
     }
+
+    /// Whether a new window of `package` opens in full screen ([`android::opens_full`]).
+    fn opens_full(&self, package: &str) -> bool {
+        android::opens_full(package, &self.full_apps, &self.windowed_apps, self.cfg.open_full)
+    }
 }
 
-/// duo-wc's state file of the Android apps that open in full screen:
-/// `$XDG_STATE_HOME/duo-wc/android-full` (`~/.local/state/...`), one
-/// package per line.
-fn full_apps_path() -> Option<std::path::PathBuf> {
+/// `package` in `list` (`on`) or not; whether that changed it.
+fn keep_listed(list: &mut Vec<String>, package: &str, on: bool) -> bool {
+    let had = list.iter().any(|a| a == package);
+    if had == on {
+        return false;
+    }
+    if on {
+        list.push(package.to_owned());
+    } else {
+        list.retain(|a| a != package);
+    }
+    true
+}
+
+/// duo-wc's state directory: `$XDG_STATE_HOME/duo-wc` (`~/.local/state/...`).
+fn state_dir() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state")))?;
-    Some(base.join("duo-wc/android-full"))
+    Some(base.join("duo-wc"))
+}
+
+/// duo-wc's state file of the Android apps that open in full screen: `android-full`, one
+/// package per line.
+fn full_apps_path() -> Option<std::path::PathBuf> {
+    state_dir().map(|d| d.join("android-full"))
+}
+
+/// duo-wc's state file of the Android apps the user took out of full screen: `android-windowed`.
+fn windowed_apps_path() -> Option<std::path::PathBuf> {
+    state_dir().map(|d| d.join("android-windowed"))
 }
 
 /// A surface's offset from its parent (a subsurface's place), as drawn.
@@ -332,11 +366,12 @@ impl DuoWc {
         if inherited || kind != AndroidKind::Task {
             return;
         }
-        // An app the user left in full screen opens in full screen (Android
-        // does not say when an app wants it: a game's own wish is unseen).
-        let remembered = android_package(window).is_some_and(|p| self.android.full_apps.contains(&p));
-        if remembered {
-            info!(id = data.id, "an Android app left in full screen opens in full screen");
+        // An Android app opens in full screen, like an app of the phone's own: the whole panel,
+        // Android's caption bar off the glass; not one the user took out of it (Android does
+        // not say when an app wants it: a game's own wish is unseen).
+        let full = android_package(window).is_some_and(|p| self.android.opens_full(&p));
+        if full && self.android_helper_allowed() {
+            info!(id = data.id, "a new Android app opens in full screen");
             self.android_set_full(window, true);
             return;
         }

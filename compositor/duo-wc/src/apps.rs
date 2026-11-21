@@ -89,8 +89,15 @@ fn exec_name(exec: &str) -> Option<String> {
         .map(|n| n.to_string_lossy().into_owned())
 }
 
+/// Desktop files never shown: Waydroid's whole Android screen (Android's own launcher in one
+/// window; every Android app has its own entry, `waydroid.<package>.desktop`).
+const NEVER: &[&str] = &["Waydroid.desktop"];
+
 /// The app a desktop file describes, or None when it is not one to show.
 pub fn parse_entry(id: &str, path: &Path, text: &str, lang: &str) -> Option<App> {
+    if NEVER.contains(&id) {
+        return None;
+    }
     let keys = entry_keys(text);
     let get = |key: &str| keys.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     if get("Type") != Some("Application") || get("NoDisplay") == Some("true") || get("Hidden") == Some("true")
@@ -255,6 +262,9 @@ mod tests {
         assert!(parse_entry("a.desktop", p, &entry("A", "OnlyShowIn=KDE;"), "C").is_none());
         assert!(parse_entry("a.desktop", p, &entry("A", "OnlyShowIn=KDE;GNOME;"), "C").is_some());
         assert!(parse_entry("a.desktop", p, &entry("A", "NotShowIn=GNOME;"), "C").is_none());
+        // Waydroid's whole Android screen (its own launcher): every Android app is its own entry
+        assert!(parse_entry("Waydroid.desktop", p, &entry("Waydroid", ""), "C").is_none());
+        assert!(parse_entry("waydroid.org.x.desktop", p, &entry("X", ""), "C").is_some());
         let link = "[Desktop Entry]\nType=Link\nName=Web\nURL=https://example.org\n";
         assert!(parse_entry("w.desktop", p, link, "C").is_none());
         // keys of another group do not count

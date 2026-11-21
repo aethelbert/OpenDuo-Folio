@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -sE
+"""The Android properties OpenDuo's Waydroid needs, put in place before the container starts
+(duo2-waydroid-prestart, root): `persist.waydroid.multi_windows = true`, every Android app its
+own window in duo-wc instead of Waydroid's whole Android screen (docs/hardware/android.md).
+
+Waydroid copies waydroid.cfg's [properties] into waydroid_base.prop only at `waydroid init` and
+`waydroid upgrade`, and makes waydroid.prop from that base at every container start: both are
+written here (the cfg so an init or an upgrade keeps it, the base so the next start has it).
+A file that is already right is not touched; Waydroid not initialised: nothing to do.
+
+  duo2-waydroid-props [DIR]     (DIR: /var/lib/waydroid)
+"""
+
+import os
+import re
+import sys
+
+PROPS = {"persist.waydroid.multi_windows": "true"}
+DIR = "/var/lib/waydroid"
+
+
+def ensure_cfg(text: str, props: dict[str, str]) -> str:
+    """waydroid.cfg (INI) with `props` in its [properties] section."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.strip() == "[properties]"), None)
+    if start is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", "[properties]"] if lines else ["[properties]"]
+        start = len(lines) - 1
+    end = next(
+        (i for i in range(start + 1, len(lines)) if re.match(r"\s*\[", lines[i])), len(lines)
+    )
+    section = lines[start + 1 : end]
+    for key, value in props.items():
+        want = "%s = %s" % (key, value)
+        found = [i for i, line in enumerate(section) if line.split("=", 1)[0].strip() == key]
+        if found:
+            section[found[0]] = want
+            for i in reversed(found[1:]):
+                del section[i]
+        else:
+            # after the section's last setting, before its blank lines
+            last = max((i for i, line in enumerate(section) if line.strip()), default=-1)
+            section.insert(last + 1, want)
+    out = lines[: start + 1] + section + lines[end:]
+    return "\n".join(out).rstrip("\n") + "\n" if out else ""
+
+
+def ensure_prop(text: str, props: dict[str, str]) -> str:
+    """A .prop file (key=value lines) with `props`."""
+    lines = text.splitlines()
+    for key, value in props.items():
+        want = "%s=%s" % (key, value)
+        found = [i for i, line in enumerate(lines) if line.split("=", 1)[0].strip() == key]
+        if found:
+            lines[found[0]] = want
+            for i in reversed(found[1:]):
+                del lines[i]
+        else:
+            lines.append(want)
+    return "\n".join(lines) + "\n"
+
+
+def _rewrite(path: str, change) -> bool:
+    try:
+        with open(path) as f:
+            old = f.read()
+    except FileNotFoundError:
+        return False
+    new = change(old)
+    if new == old:
+        return False
+    tmp = path + ".duo2"
+    with open(tmp, "w") as f:
+        f.write(new)
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+    os.replace(tmp, path)
+    return True
+
+
+def apply(directory: str = DIR, props: dict[str, str] = PROPS) -> list[str]:
+    """Both files set; the names of those that changed."""
+    changed = []
+    if _rewrite(os.path.join(directory, "waydroid.cfg"), lambda t: ensure_cfg(t, props)):
+        changed.append("waydroid.cfg")
+    if _rewrite(os.path.join(directory, "waydroid_base.prop"), lambda t: ensure_prop(t, props)):
+        changed.append("waydroid_base.prop")
+    return changed
+
+
+def main(argv):
+    directory = argv[1] if len(argv) > 1 else DIR
+    for name in apply(directory):
+        print("duo2-waydroid-props: %s: %s" % (name, ", ".join(sorted(PROPS))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -9,9 +9,13 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
 
 - Install: `sudo waydroid init -s GAPPS` (or `-s VANILLA`) once as the
   administrator; the ~1.4 GB image is downloaded from Waydroid's OTA channel,
-  checked by sha256, and is neither in git nor in the image. Then set
-  `persist.waydroid.multi_windows = true` in `/var/lib/waydroid/waydroid.cfg`
-  `[properties]` (one window per app; kept across `init -f` and `upgrade`).
+  checked by sha256, and is neither in git nor in the image. Every Android
+  app is its own window: `duo2-waydroid-props` sets
+  `persist.waydroid.multi_windows = true` before every container start, in
+  `/var/lib/waydroid/waydroid.cfg` `[properties]` (what `init` and `upgrade`
+  copy) and in `waydroid_base.prop` (what each start makes `waydroid.prop`
+  from). Without it Waydroid shows its whole Android screen, Android's own
+  launcher, in one window (a phone was found that way after an `init -f`).
 - **On demand.** The root container manager (`waydroid-container.service`)
   is disabled at boot and D-Bus-activated when a session asks. The session is
   the GUI user's `duo2-waydroid-session.service`, activated by D-Bus when
@@ -41,6 +45,19 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
   the window, not the on-screen keyboard.
 - The container has no framebuffers and no V4L2 nodes of the host
   (`duo2-waydroid-patch` marks this in its LXC config).
+
+## How the apps look (2026-11-21)
+
+- Every Android app is its own window (above), started from the dock or the
+  app drawer like any app; Waydroid's own whole-Android-screen entry
+  (`Waydroid.desktop`, Android's launcher in one window) is not listed there.
+- A new Android app opens filling its panel with Android's caption bar out
+  of sight (duo-wc's Android full screen, `android_open_full`); one the user
+  brought back to a window stays a window next time
+  (compositor/duo-wc/README.md, "Full screen").
+- Android's "Configure physical keyboard" notice (duo-wc's keyboard is a
+  physical one to Android, at every Android start) is left out of the list
+  (duo-shell's `notifystore.unwanted`).
 
 ## Measured
 

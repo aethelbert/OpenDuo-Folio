@@ -261,6 +261,9 @@ class NotificationCenter:
     def notify(
         self, app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout
     ):
+        if notifystore.unwanted(app_name, summary):
+            log("notification from %r left out: %r" % (app_name, summary))
+            return self.store.take_id()
         n, replaced = self.store.notify(
             app_name,
             replaces_id,

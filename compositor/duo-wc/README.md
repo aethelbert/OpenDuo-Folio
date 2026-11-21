@@ -657,6 +657,13 @@ notifications, dock, lock screen client, the overview's card labels) is
     the medium bounds to restore). Back: a double tap on the window's top
     strip (it is a window without a title bar now: touch and hold there
     carries it). Android's keyboard window takes the same rectangle.
+    **A new Android app opens in this full screen** (2026-11-21,
+    `android_open_full = on`, the default): it fills its panel like an app
+    of the phone's own, with no Android caption bar; one the user brought
+    back to a window opens as a window from then on
+    (`~/.local/state/duo-wc/android-windowed`; the caption double tap puts
+    it back in `android-full`; `android::opens_full`). Tried on the phone,
+    stacked: Calculator opened filling the lower panel.
     Measured (2026-11-08): a freeform task resized to the whole display
     leaves the other Android apps visible (Play Store `visible=true`), and
     Android 13 lays the app out UNDER its caption bar (`dumpsys activity

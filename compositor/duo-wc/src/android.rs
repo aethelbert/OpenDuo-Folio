@@ -128,13 +128,22 @@ pub struct Config {
     pub shadow: f64,
     /// The root helper that sizes a task inside Android (run with sudo -n).
     pub helper: String,
+    /// A new Android app opens in full screen, like an app of the phone's own (its caption bar
+    /// off the glass), unless the user took it out of full screen before
+    /// ([`opens_full`]; `android_open_full`).
+    pub open_full: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
         // Android's caption bar is 106 px of the 2.5x display (LineageOS 20,
         // `dumpsys activity top`: android:id/caption 0,0-1345,106): 42.4.
-        Config { caption: 43.0, shadow: 10.0, helper: "/usr/local/sbin/duo2-android-task".to_owned() }
+        Config {
+            caption: 43.0,
+            shadow: 10.0,
+            helper: "/usr/local/sbin/duo2-android-task".to_owned(),
+            open_full: true,
+        }
     }
 }
 
@@ -326,6 +335,16 @@ pub fn parse_full_apps(text: &str) -> Vec<String> {
     apps
 }
 
+/// Whether a new window of Android app `package` opens in full screen: not one the user took
+/// out of it (`windowed`, the later choice), one the user left in it (`full`), any other as
+/// `default_full` says.
+pub fn opens_full(package: &str, full: &[String], windowed: &[String], default_full: bool) -> bool {
+    if windowed.iter().any(|a| a == package) {
+        return false;
+    }
+    default_full || full.iter().any(|a| a == package)
+}
+
 /// The state file's text for these apps.
 pub fn full_apps_text(apps: &[String]) -> String {
     apps.iter().map(|a| format!("{a}\n")).collect()
@@ -366,6 +385,18 @@ pub fn ime_companion(windows: &[Candidate<'_>], focus: Option<u64>) -> Option<u6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_apps_open_in_full_screen_unless_left_windowed() {
+        let full = vec!["com.a".to_owned()];
+        let windowed = vec!["com.b".to_owned()];
+        assert!(opens_full("com.c", &full, &windowed, true), "any app, by default");
+        assert!(!opens_full("com.b", &full, &windowed, true), "one the user took out of it");
+        assert!(opens_full("com.a", &full, &windowed, false), "one the user left in it");
+        assert!(!opens_full("com.c", &full, &windowed, false), "the old way: medium windows");
+        let both = vec!["com.a".to_owned()];
+        assert!(!opens_full("com.a", &both, &both, true), "windowed wins (the later choice keeps one)");
+    }
 
     #[test]
     fn app_ids() {

@@ -99,6 +99,14 @@ class Store:
         self.items = []
         self.next_id = 1
 
+    def take_id(self):
+        """The next id, used (a notification left out still gets one: the spec's reply)."""
+        nid = self.next_id
+        self.next_id += 1
+        if self.next_id > 0xFFFFFFFF:
+            self.next_id = 1
+        return nid
+
     def notify(
         self, app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout, at
     ):
@@ -108,10 +116,7 @@ class Store:
             nid = old.id
             self.items.remove(old)
         else:
-            nid = self.next_id
-            self.next_id += 1
-            if self.next_id > 0xFFFFFFFF:
-                self.next_id = 1
+            nid = self.take_id()
         n = Notification(nid, app_name, app_icon, summary, body, actions, hints, expire_timeout, at)
         self.items.append(n)
         return n, old is not None
@@ -147,6 +152,16 @@ class Store:
             if len(out) == limit:
                 break
         return out
+
+
+# Notifications left out (app, summary folded): Android's notice that a physical keyboard is
+# there, at every Android start (duo-wc's keyboard is one to Android).
+UNWANTED = {("android system", "configure physical keyboard")}
+
+
+def unwanted(app_name, summary):
+    """Whether a notification is left out of the list, the banners and the shade."""
+    return ((app_name or "").strip().lower(), (summary or "").strip().lower()) in UNWANTED
 
 
 # Apps whose notifications are alarms (a ringing alarm, a finished timer).
