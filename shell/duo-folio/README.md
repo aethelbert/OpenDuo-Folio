@@ -6,7 +6,8 @@ both panels. Designed in
 `docs/superpowers/specs/2026-11-19-folio-slice1-home-design.md` (slice 1 of
 five). GTK 4 and gtk4-layer-shell, in Python, like duo-shell.
 
-**Status:** runs on a Surface Duo 2 as an opt-in shell (not in the phone's image). Tried on
+**Status:** the only shell in OpenDuo-Folio's image (package `openduo-duo-folio`); no release
+yet. Runs on one Surface Duo 2. Tried on
 one phone, 19 November 2026: Folio starts as the shell on both panels, and writing and erasing
 with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
 Folio lock screen, a call, the SIM PIN dialog, landscape (Today's lower tiles are cut off).

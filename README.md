@@ -18,15 +18,18 @@ page is already waiting for the pen.
 > [Andy1210](https://github.com/Andy1210) and its contributors: the kernel
 > series, the Smithay compositor (duo-wc), the shell, Settings and every
 > hardware service in this repository come from
-> [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo). This fork adds a
-> different interface on top and merges upstream's `main` from time to time
-> (last at upstream `28bf4b6`, 2026-11-19). For the system itself, installing,
+> [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo). OpenDuo-Folio is its
+> own repository, a fork that keeps OpenDuo's history and adds a different
+> interface on top. OpenDuo is its `upstream` remote, and upstream's `main` is
+> merged in from time to time (last at upstream `28bf4b6`, 2026-11-19). For the
+> system itself, installing,
 > restoring Android and the hardware table, read
 > [OpenDuo's README](docs/OPENDUO.md) and upstream's repository. Please report
 > hardware and system bugs to OpenDuo, and Folio bugs here.
 
-> **Status: an experiment, on one phone.** Folio runs as an opt-in shell on
-> OpenDuo; it is not in OpenDuo's image and has no release. Everything marked
+> **Status: an experiment, on one phone.** Folio is the only shell in this
+> fork's image (its package is `openduo-duo-folio`); OpenDuo's own image does
+> not have it, and there is no release yet. Everything marked
 > "tested" below was tried on one Surface Duo 2. The mockups show where Folio
 > is going, not what all of it does today.
 

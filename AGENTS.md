@@ -1,14 +1,29 @@
 # AGENTS.md: a guide for AI coding agents
 
 This file is for AI coding agents (Claude Code, Codex, Copilot, Cursor,
-Gemini and others) working in the OpenDuo repository. Humans: the same
-rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Gemini and others) working in the OpenDuo-Folio repository, a fork of
+OpenDuo with the Folio interface. Humans: the same rules are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 OpenDuo is Debian 13 on a mainline Linux kernel for the Microsoft Surface
 Duo 2 (SM8350), with its own dual-screen compositor, shell and Settings
 ([README.md](README.md)). **The code runs on a real phone that someone may
 use for calls.** The device-safety rules below are not style advice: some
 mistakes on this phone cannot be undone.
+
+## This repository
+
+OpenDuo-Folio is its own repository, a fork that keeps OpenDuo's history
+([README.md](README.md)).
+
+- The `upstream` remote is [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo).
+  To take its updates, `git fetch upstream` and merge `upstream/main` into
+  this repository's `main`.
+- Hardware and system fixes meant for OpenDuo go to it as pull requests from
+  a branch cut from `upstream/main`, never from this repository's `main`
+  (which carries Folio and the removal of OpenDuo's classic interface).
+- Every rule below applies here as it does in OpenDuo, especially the
+  device-safety rules.
 
 ## Repository layout
 
