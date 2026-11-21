@@ -1,0 +1,205 @@
+//! Drawing what duo-wc's own Folio surfaces describe (the keyboard, the dock, the app drawer):
+//! rounded boxes through the box shader ([`crate::fx::Gfx`]), text through
+//! [`crate::glyphs`], and images (the apps' icons) from premultiplied BGRA pixels. Text and
+//! image bitmaps are cached by what they show; a list of [`Item`]s becomes render elements,
+//! front first.
+
+use std::collections::HashMap;
+
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
+use smithay::backend::renderer::element::Kind as ElementKind;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+
+use crate::overview::Rect;
+use crate::render::Element;
+
+/// A colour, 0..1.
+pub type Rgb = [f32; 3];
+
+/// Something to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    /// A rounded box; `edge`: a border of that width and colour.
+    Box { rect: Rect, radius: f64, fill: Rgb, alpha: f32, edge: Option<(f64, Rgb)> },
+    /// Text centred in `rect`, `size` px high.
+    Text { rect: Rect, text: String, size: f64, colour: Rgb },
+    /// An image given with [`Painter::set_image`], drawn into `rect`.
+    #[allow(dead_code)] // the dock's (crate::dockstate), from its own commit on
+    Image { rect: Rect, key: String },
+}
+
+/// A label drawn: its text, its height (physical px), its colour.
+type TextKey = (String, u32, [u8; 3]);
+
+/// The painter: the box shader and the caches.
+#[derive(Default)]
+pub struct Painter {
+    gfx: crate::fx::Gfx,
+    fonts: Option<crate::glyphs::Fonts>,
+    texts: HashMap<TextKey, (MemoryRenderBuffer, (i32, i32))>,
+    images: HashMap<String, (MemoryRenderBuffer, (i32, i32))>,
+}
+
+#[allow(dead_code)] // the images are the dock's (crate::dockstate), from its own commit on
+impl Painter {
+    /// Keep an image (premultiplied BGRA, `size` pixels) under `key`.
+    pub fn set_image(&mut self, key: &str, pixels: &[u8], size: (i32, i32)) {
+        if pixels.len() != size.0.max(0) as usize * size.1.max(0) as usize * 4 {
+            return;
+        }
+        let buffer =
+            MemoryRenderBuffer::from_slice(pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None);
+        self.images.insert(key.to_owned(), (buffer, size));
+    }
+
+    /// Whether an image is kept under `key`.
+    pub fn has_image(&self, key: &str) -> bool {
+        self.images.contains_key(key)
+    }
+
+    /// Forget every image (the icons' size or shape changed).
+    pub fn forget_images(&mut self) {
+        self.images.clear();
+    }
+
+    /// How many font faces are loaded (0 before the first text).
+    pub fn faces(&self) -> usize {
+        self.fonts.as_ref().map(|f| f.faces()).unwrap_or(0)
+    }
+
+    /// The render elements for `items` at `scale`, front first; text and images only inside
+    /// `clip` when given (output-local logical px). `prefix` keeps the boxes' shader state
+    /// apart per surface and output.
+    pub fn elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        prefix: &str,
+        items: &[Item],
+        scale: f64,
+        clip: Option<Rect>,
+    ) -> Vec<Element> {
+        if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. })) {
+            self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
+        }
+        let mut out = Vec::new();
+        for (n, item) in items.iter().enumerate() {
+            match item {
+                Item::Box { rect, radius, fill, alpha, edge } => {
+                    let colour = [fill[0], fill[1], fill[2], 1.0];
+                    let (edge_c, border) = match edge {
+                        Some((w, c)) => (crate::fx::premul([c[0], c[1], c[2], 1.0], 1.0), *w),
+                        None => ([0.0; 4], 0.0),
+                    };
+                    out.push(self.gfx.rounded(
+                        renderer,
+                        &format!("{prefix}/{n}"),
+                        crate::fx::RoundedBox {
+                            rect: *rect,
+                            radius: *radius,
+                            fill: crate::fx::premul(colour, *alpha),
+                            edge: edge_c,
+                            border,
+                            soft: 0.0,
+                            invert: false,
+                        },
+                        scale,
+                    ));
+                }
+                Item::Text { rect, text, size, colour } => {
+                    let px = (size * scale).round().max(1.0) as u32;
+                    let c8 =
+                        [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
+                    let key = (text.clone(), px, c8);
+                    if !self.texts.contains_key(&key) {
+                        if self.texts.len() > 800 {
+                            self.texts.clear();
+                        }
+                        let Some((pixels, w, h)) =
+                            self.fonts.as_ref().and_then(|f| f.render(text, px as f32, *colour))
+                        else {
+                            continue;
+                        };
+                        let buffer = MemoryRenderBuffer::from_slice(
+                            &pixels,
+                            Fourcc::Argb8888,
+                            (w, h),
+                            1,
+                            Transform::Normal,
+                            None,
+                        );
+                        self.texts.insert(key.clone(), (buffer, (w, h)));
+                    }
+                    let Some((buffer, size_px)) = self.texts.get(&key) else {
+                        continue;
+                    };
+                    let (cx, cy) = rect.center();
+                    let at = (
+                        (cx * scale - size_px.0 as f64 / 2.0).round(),
+                        (cy * scale - size_px.1 as f64 / 2.0).round(),
+                    );
+                    let drawn = (at.0, at.1, size_px.0 as f64, size_px.1 as f64);
+                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip) {
+                        out.push(e);
+                    }
+                }
+                Item::Image { rect, key } => {
+                    let Some((buffer, size_px)) = self.images.get(key) else {
+                        continue;
+                    };
+                    let drawn =
+                        ((rect.x * scale).round(), (rect.y * scale).round(), rect.w * scale, rect.h * scale);
+                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip) {
+                        out.push(e);
+                    }
+                }
+            }
+        }
+        out.reverse(); // the renderer's order: front first
+        out
+    }
+}
+
+/// A bitmap of `size_px` drawn at `drawn` (physical x, y, w, h), only inside `clip`
+/// (logical) when given.
+fn bitmap(
+    renderer: &mut GlesRenderer,
+    buffer: &MemoryRenderBuffer,
+    size_px: (i32, i32),
+    drawn: (f64, f64, f64, f64),
+    scale: f64,
+    clip: Option<Rect>,
+) -> Option<Element> {
+    let (x, y, w, h) = drawn;
+    let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + w, y + h);
+    if let Some(c) = clip {
+        x0 = x0.max(c.x * scale);
+        y0 = y0.max(c.y * scale);
+        x1 = x1.min((c.x + c.w) * scale);
+        y1 = y1.min((c.y + c.h) * scale);
+    }
+    if x1 - x0 < 0.5 || y1 - y0 < 0.5 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    // the part of the buffer that shows, in its own pixels
+    let (sx, sy) = (size_px.0 as f64 / w, size_px.1 as f64 / h);
+    let src = Rectangle::<f64, Logical>::new(
+        ((x0 - x).max(0.0) * sx, (y0 - y).max(0.0) * sy).into(),
+        ((x1 - x0) * sx, (y1 - y0) * sy).into(),
+    );
+    let location: Point<f64, Physical> = (x0.round(), y0.round()).into();
+    let size =
+        Size::<i32, Logical>::from((((x1 - x0) / scale).round() as i32, ((y1 - y0) / scale).round() as i32));
+    MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        location,
+        buffer,
+        None,
+        Some(src),
+        Some(size),
+        ElementKind::Unspecified,
+    )
+    .ok()
+    .map(Element::Icon)
+}

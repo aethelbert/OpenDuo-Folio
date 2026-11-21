@@ -24,15 +24,12 @@
 
 use std::collections::HashMap;
 
-use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::KeyState;
-use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
-use smithay::backend::renderer::element::Kind as ElementKind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::input::keyboard::Keycode;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+use smithay::utils::{Logical, Point};
 use tracing::{debug, info};
 
 use crate::fkmodel::{self, Key, Kind, Page};
@@ -51,9 +48,6 @@ enum Touch {
     /// Dragging a handle: where it started (screen-local).
     Handle { output: String, name: &'static str, start: (f64, f64), at: (f64, f64) },
 }
-
-/// A label drawn: its text, its height (physical px), its colour.
-type TextKey = (String, u32, [u8; 3]);
 
 /// The keyboard's state.
 pub struct Osk {
@@ -74,9 +68,7 @@ pub struct Osk {
     drag_base: Option<Tweak>,
     /// Stacked: the window typed in, moved up, and where it goes back to.
     moved: Option<(u64, crate::snap::Target)>,
-    gfx: crate::fx::Gfx,
-    fonts: Option<crate::glyphs::Fonts>,
-    texts: HashMap<TextKey, (MemoryRenderBuffer, (i32, i32))>,
+    painter: crate::paint::Painter,
     board: Option<(String, crate::laptop::Board)>,
     drawn: HashMap<String, usize>,
     /// The blur under it (crate::blur).
@@ -103,9 +95,7 @@ impl Default for Osk {
             dirty: true,
             drag_base: None,
             moved: None,
-            gfx: Default::default(),
-            fonts: None,
-            texts: HashMap::new(),
+            painter: Default::default(),
             board: None,
             drawn: HashMap::new(),
             blur: Default::default(),
@@ -169,94 +159,20 @@ impl Osk {
         let Some(views) = self.views.get(&name) else {
             return Vec::new();
         };
-        if self.fonts.is_none() {
-            self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
-        }
+        let items: Vec<Item> = views.iter().flat_map(|v| v.items.iter().cloned()).collect();
         let scale = output.current_scale().fractional_scale();
-        let mut out = Vec::new();
-        let mut n = 0;
-        for view in views {
-            for item in &view.items {
-                n += 1;
-                match item {
-                    Item::Box { rect, radius, fill, alpha, edge } => {
-                        let colour = [fill[0], fill[1], fill[2], 1.0];
-                        let (edge_c, border) = match edge {
-                            Some((w, c)) => (crate::fx::premul([c[0], c[1], c[2], 1.0], 1.0), *w),
-                            None => ([0.0; 4], 0.0),
-                        };
-                        out.push(self.gfx.rounded(
-                            renderer,
-                            &format!("osk/{name}/{n}"),
-                            crate::fx::RoundedBox {
-                                rect: *rect,
-                                radius: *radius,
-                                fill: crate::fx::premul(colour, *alpha),
-                                edge: edge_c,
-                                border,
-                                soft: 0.0,
-                                invert: false,
-                            },
-                            scale,
-                        ));
-                    }
-                    Item::Text { rect, text, size, colour } => {
-                        let px = (size * scale).round().max(1.0) as u32;
-                        let c8 =
-                            [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
-                        let cache_key = (text.clone(), px, c8);
-                        if !self.texts.contains_key(&cache_key) {
-                            if self.texts.len() > 800 {
-                                self.texts.clear();
-                            }
-                            let Some((pixels, w, h)) =
-                                self.fonts.as_ref().and_then(|f| f.render(text, px as f32, *colour))
-                            else {
-                                continue;
-                            };
-                            let buffer = MemoryRenderBuffer::from_slice(
-                                &pixels,
-                                Fourcc::Argb8888,
-                                (w, h),
-                                1,
-                                Transform::Normal,
-                                None,
-                            );
-                            self.texts.insert(cache_key.clone(), (buffer, (w, h)));
-                        }
-                        let Some((buffer, size_px)) = self.texts.get(&cache_key) else {
-                            continue;
-                        };
-                        let (cx, cy) = rect.center();
-                        let location: Point<f64, Physical> = (
-                            (cx * scale - size_px.0 as f64 / 2.0).round(),
-                            (cy * scale - size_px.1 as f64 / 2.0).round(),
-                        )
-                            .into();
-                        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
-                            renderer,
-                            location,
-                            buffer,
-                            None,
-                            Some(Rectangle::from_size((size_px.0 as f64, size_px.1 as f64).into())),
-                            Some(Size::<i32, Logical>::from((
-                                (size_px.0 as f64 / scale).round() as i32,
-                                (size_px.1 as f64 / scale).round() as i32,
-                            ))),
-                            ElementKind::Unspecified,
-                        ) {
-                            out.push(Element::Icon(e));
-                        }
-                    }
-                }
-            }
-        }
+        let out = self.painter.elements(renderer, &format!("osk/{name}"), &items, scale, None);
         if self.drawn.get(&name) != Some(&out.len()) {
-            let fonts = self.fonts.as_ref().map(|f| f.faces()).unwrap_or(0);
-            tracing::trace!(output = name, items = n, elements = out.len(), fonts, "Folio's keyboard drawn");
+            let fonts = self.painter.faces();
+            tracing::trace!(
+                output = name,
+                items = items.len(),
+                elements = out.len(),
+                fonts,
+                "Folio's keyboard drawn"
+            );
             self.drawn.insert(name.clone(), out.len());
         }
-        out.reverse(); // the renderer's order: front first
         out
     }
 }

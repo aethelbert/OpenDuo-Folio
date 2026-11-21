@@ -69,6 +69,7 @@ mod keymapsync;
 mod laptopmode;
 mod lock;
 mod mirrorlive;
+mod paint;
 mod penbutton;
 mod pointer;
 mod render;

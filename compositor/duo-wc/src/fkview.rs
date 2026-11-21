@@ -130,14 +130,8 @@ const CHIP_MIN: f64 = 66.0;
 const HANDLE: f64 = 44.0;
 const NARROW: f64 = 320.0;
 
-/// Something to draw.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Item {
-    /// A rounded box; `edge`: a border of that width and colour.
-    Box { rect: Rect, radius: f64, fill: Rgb, alpha: f32, edge: Option<(f64, Rgb)> },
-    /// Text centred in `rect`, `size` px high.
-    Text { rect: Rect, text: String, size: f64, colour: Rgb },
-}
+/// Something to draw (shared with the dock: [`crate::paint`]).
+pub use crate::paint::Item;
 
 /// A button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
