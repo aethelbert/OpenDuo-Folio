@@ -24,10 +24,24 @@ class Decide(unittest.TestCase):
         records = ["900.0", "950.0", "1000.0"]
         use, records = shellpick.decide(True, records, 1010.0)
         self.assertFalse(use)
-        self.assertEqual(records, ["900.0", "950.0", "1000.0"])
-        # the services-only shell steps aside after RETRY_S: Folio gets its turn again
-        use, _ = shellpick.decide(True, records, 1000.0 + shellpick.RETRY_S)
+        self.assertEqual(shellpick.retry_after(records), shellpick.RETRY_S[0])
+        # the services-only shell steps aside after a while: Folio gets its turn again
+        use, records = shellpick.decide(True, records, 1000.0 + 600)
         self.assertTrue(use)
+
+    def test_the_rests_grow_then_last_until_reboot(self):
+        records = []
+        waits = []
+        now = 1000.0
+        for _ in range(4):
+            for _ in range(3):  # three failed starts
+                use, records = shellpick.decide(True, records, now)
+                now += 5
+            use, records = shellpick.decide(True, records, now)
+            self.assertFalse(use)
+            waits.append(shellpick.retry_after(records))
+            now += 4000
+        self.assertEqual(waits, [600, 3600, None, None])
 
     def test_old_starts_do_not_count(self):
         use, records = shellpick.decide(True, ["1.0", "2.0", "3.0"], 5000.0)
@@ -35,7 +49,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(records, ["5000.0"])  # the old ones are forgotten
 
     def test_garbage_in_the_records_is_ignored(self):
-        use, records = shellpick.decide(True, ["x", "", "1e999999", "fallback"], 1000.0)
+        use, records = shellpick.decide(True, ["x", "", "1e999999"], 1000.0)
         self.assertTrue(use)
         self.assertEqual(records, ["1000.0"])
 
@@ -50,7 +64,18 @@ class Files(unittest.TestCase):
 
     def test_choose_never_raises(self):
         # an unwritable record file must not stop the shell from starting
-        self.assertEqual(shellpick.choose(folio="/nonexistent/folio"), None)
+        self.assertEqual(shellpick.choose(folio="/nonexistent/folio"), (None, None))
+
+
+class StepAside(unittest.TestCase):
+    def test_only_with_the_screen_off_and_no_call(self):
+        try:
+            from duoshell.main import may_step_aside
+        except (ImportError, ValueError):
+            self.skipTest("GTK 4 not here")
+        self.assertTrue(may_step_aside(lit=False, calls=0))
+        self.assertFalse(may_step_aside(lit=True, calls=0))
+        self.assertFalse(may_step_aside(lit=False, calls=1), "never during a call")
 
 
 class Retry(unittest.TestCase):

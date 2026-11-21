@@ -28,7 +28,11 @@ pub fn frame(state: &mut DuoWc) {
         return;
     }
     state.carry_tick();
-    let animating = state.overview_animating() || state.carry_animating() || crate::drawer::animating_now();
+    let animating = state.overview_animating()
+        || state.carry_animating()
+        || crate::drawer::animating_now()
+        || state.dock_animating()
+        || state.shade_animating();
     let x11_popups = state.x11_overlays();
     let outputs: Vec<Option<Output>> = PANEL_NAMES.iter().map(|n| state.output_by_name(n)).collect();
 

@@ -1529,12 +1529,31 @@ def main(argv=None):
             retry = retry_folio_s(os.environ.pop("DUO_SHELL_RETRY_FOLIO_S", None))
             if retry:
                 # Folio kept failing (shellpick): these services alone for a while, then the
-                # session starts duo-shell again and Folio gets its turn.
+                # session starts duo-shell again and Folio gets its turn; never while the screen
+                # is on or a call is there (looked at again every minute).
                 log("Folio failed again and again: the services alone, Folio again in %d s" % retry)
-                GLib.timeout_add_seconds(retry, lambda: application.quit() and False)
+                shell = holder["shell"]
+
+                def step_aside():
+                    calls = getattr(shell.calls, "calls", None) or {}
+                    if not may_step_aside(shell.lit, len(calls)):
+                        return True
+                    log("the services step aside: Folio again")
+                    application.quit()
+                    return False
+
+                GLib.timeout_add_seconds(
+                    retry, lambda: GLib.timeout_add_seconds(60, step_aside) and False
+                )
 
     app.connect("activate", activate)
     return app.run(argv if argv is not None else sys.argv[:1])
+
+
+def may_step_aside(lit, calls):
+    """Whether the services alone may quit for Folio's next try: with the screen off and no
+    call ringing or going (a quit ends the lock client and the call card with it)."""
+    return not lit and calls == 0
 
 
 def retry_folio_s(value):

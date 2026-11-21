@@ -63,20 +63,25 @@ def ensure_prop(text: str, props: dict[str, str]) -> str:
 
 
 def _rewrite(path: str, change) -> bool:
+    """`path` changed by `change`; whether it changed. Any error is said and left: the
+    container starts anyway (the prestart runs under set -eu)."""
     try:
         with open(path) as f:
             old = f.read()
+        new = change(old)
+        if new == old:
+            return False
+        tmp = path + ".duo2"
+        with open(tmp, "w") as f:
+            f.write(new)
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+        return True
     except FileNotFoundError:
         return False
-    new = change(old)
-    if new == old:
+    except (OSError, ValueError) as e:
+        print("duo2-waydroid-props: %s: %s" % (path, e), file=sys.stderr)
         return False
-    tmp = path + ".duo2"
-    with open(tmp, "w") as f:
-        f.write(new)
-    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-    os.replace(tmp, path)
-    return True
 
 
 def apply(directory: str = DIR, props: dict[str, str] = PROPS) -> list[str]:

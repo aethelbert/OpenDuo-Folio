@@ -82,6 +82,15 @@ class Files(unittest.TestCase):
             with open(base) as f:
                 self.assertIn("persist.waydroid.multi_windows=true", f.read())
 
+    def test_a_file_it_cannot_read_never_stops_android(self):
+        # under the prestart's set -eu an exception would keep the container from starting
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "waydroid.cfg"))
+            with open(os.path.join(d, "waydroid_base.prop"), "w") as f:
+                f.write("ro.a=1\n")
+            self.assertEqual(props.apply(d), ["waydroid_base.prop"])
+            self.assertEqual(props.main(["duo2-waydroid-props", d]), 0)
+
     def test_waydroid_not_initialised_nothing_to_do(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(props.apply(d), [])

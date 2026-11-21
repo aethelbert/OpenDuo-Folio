@@ -238,7 +238,7 @@ fn read_quick(r: &mut Readings) {
     let (wifi, bt) = rfkill(Path::new("/sys/class/rfkill"));
     r.wifi = wifi;
     r.bluetooth = bt;
-    r.airplane = wifi == Some(false) && bt != Some(true);
+    r.airplane = airplane_on(read(Path::new(AIRPLANE)).as_deref());
     r.wifi_name = if wifi == Some(true) {
         wpa_status("wlan0").and_then(|s| wpa_status_ssid(&s)).unwrap_or_default()
     } else {
@@ -255,17 +255,29 @@ fn read_quick(r: &mut Readings) {
         .unwrap_or(false);
 }
 
-/// The slow readings (commands).
-fn read_slow(r: &mut Readings) {
+/// The slow readings (commands); BlueZ's adapter powered.
+fn read_slow(r: &mut Readings) -> Option<bool> {
     let env = session_env();
     let mut gs = Command::new("gsettings");
     gs.args(["get", "org.gnome.desktop.notifications", "show-banners"]).envs(env.iter().map(|(k, v)| (k, v)));
     r.dnd = output(&mut gs).is_some_and(|o| o.trim() == "false");
     r.mobile =
         output(Command::new("mmcli").args(["-m", "any", "-J"])).map(|j| mmcli_mobile(&j)).unwrap_or_default();
+    // the tile is the switch, not the connection (the shell's quick menu was the same)
+    r.mobile.data_on =
+        data_switch(read(Path::new(DATA_SWITCH)).as_deref(), read(Path::new(WWAN_CONF)).as_deref());
+    let powered = output(Command::new("busctl").args([
+        "--system",
+        "get-property",
+        "org.bluez",
+        "/org/bluez/hci0",
+        "org.bluez.Adapter1",
+        "Powered",
+    ]))
+    .and_then(|o| bluez_powered(&o));
     r.player = None;
     let Some(addr) = env.iter().find(|(k, _)| k == "DBUS_SESSION_BUS_ADDRESS").map(|(_, v)| v.clone()) else {
-        return;
+        return powered;
     };
     let busctl = |args: &[&str]| {
         let mut c = Command::new("busctl");
@@ -293,6 +305,7 @@ fn read_slow(r: &mut Readings) {
             break;
         }
     }
+    powered
 }
 
 /// A switch the shade flips.
@@ -342,12 +355,66 @@ pub fn switch_command(s: &Switch) -> Option<Vec<String>> {
     }
 }
 
+/// The helper's words a switch needs a grant for (the helper's GRANTED: the radios), as
+/// duo-wc's `grant` takes them ("wifi off"); None: no grant needed.
+pub fn grant_action(s: &Switch) -> Option<String> {
+    let argv = switch_command(s)?;
+    let words = argv.get(3..)?;
+    matches!(words.first().map(String::as_str), Some("wifi" | "bluetooth" | "mobile-data" | "airplane"))
+        .then(|| words.join(" "))
+}
+
+/// Airplane mode from the helper's switch file (`/var/lib/duo2/airplane`: on | off).
+pub fn airplane_on(text: Option<&str>) -> bool {
+    text.is_some_and(|t| t.trim().eq_ignore_ascii_case("on"))
+}
+
+/// Mobile data's switch, as the shell reads it (duoshell/mobile.py read_data_switch): the
+/// switch file, else wwan.conf's DATA, else on.
+pub fn data_switch(file: Option<&str>, wwan_conf: Option<&str>) -> bool {
+    if let Some(v) = file.map(|t| t.trim().to_ascii_lowercase()).filter(|v| v == "on" || v == "off") {
+        return v == "on";
+    }
+    if let Some(conf) = wwan_conf {
+        for line in conf.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if let Some(v) = line.strip_prefix("DATA=") {
+                let v = v.trim().trim_matches(|c| c == '\'' || c == '"').to_ascii_lowercase();
+                return matches!(v.as_str(), "1" | "yes" | "true" | "on");
+            }
+        }
+    }
+    true
+}
+
+/// BlueZ's adapter powered, from `busctl get-property ... Powered` ("b true").
+pub fn bluez_powered(out: &str) -> Option<bool> {
+    match out.trim() {
+        "b true" => Some(true),
+        "b false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Switches queued together, as one go: a drag on the slider is its last value (after the
+/// others), every other switch in order.
+pub fn coalesce(flips: Vec<(Switch, Option<String>)>) -> Vec<(Switch, Option<String>)> {
+    let last = flips.iter().rev().find(|(s, _)| matches!(s, Switch::Brightness(_))).cloned();
+    let mut out: Vec<_> = flips.into_iter().filter(|(s, _)| !matches!(s, Switch::Brightness(_))).collect();
+    out.extend(last);
+    out
+}
+
+const AIRPLANE: &str = "/var/lib/duo2/airplane";
+const DATA_SWITCH: &str = "/var/lib/duo2/mobile-data";
+const WWAN_CONF: &str = "/etc/duo2/wwan.conf";
+
 /// A request to the readings thread.
 enum Ask {
     /// Read now (`slow`: the commands too).
     Now { slow: bool },
-    /// Flip a switch, then read again.
-    Flip(Switch),
+    /// Flip a switch (with its grant's token), then read again.
+    Flip(Switch, Option<String>),
 }
 
 /// The readings thread.
@@ -355,6 +422,9 @@ pub struct Info {
     asks: mpsc::Sender<Ask>,
     /// Read while this is set (a panel lit, Folio the shell).
     pub active: Arc<AtomicBool>,
+    /// The commands (gsettings, mmcli, busctl) are read on their own only while the shade is
+    /// shown (else when asked: the pull asks).
+    pub shown: Arc<AtomicBool>,
 }
 
 impl Info {
@@ -374,29 +444,51 @@ impl Info {
         }
         let active = Arc::new(AtomicBool::new(false));
         let on = active.clone();
+        let shown = Arc::new(AtomicBool::new(false));
+        let seen = shown.clone();
         let spawned = std::thread::Builder::new().name("duo-wc-shadeinfo".into()).spawn(move || {
             let mut r = Readings::default();
             let mut slow_at: Option<Instant> = None;
+            // BlueZ's adapter powered (the slow reads): rfkill free but powered off is off
+            let mut powered: Option<bool> = None;
             loop {
-                let ask = match inbox.recv_timeout(QUICK_EVERY) {
+                let first = match inbox.recv_timeout(QUICK_EVERY) {
                     Ok(ask) => Some(ask),
                     Err(mpsc::RecvTimeoutError::Timeout) => None,
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
-                let mut slow = false;
-                match ask {
-                    Some(Ask::Flip(s)) => {
-                        flip(&s, &r);
-                        slow = true;
+                // what queued meanwhile goes in one go (a drag on the slider: its last value)
+                let mut asks: Vec<Ask> = first.into_iter().collect();
+                if !asks.is_empty() {
+                    while let Ok(more) = inbox.try_recv() {
+                        asks.push(more);
                     }
-                    Some(Ask::Now { slow: s }) => slow = s,
-                    None if !on.load(Ordering::Relaxed) => continue,
-                    None => {}
+                }
+                let mut slow = false;
+                let mut flips = Vec::new();
+                for ask in asks.drain(..) {
+                    match ask {
+                        Ask::Flip(s, token) => flips.push((s, token)),
+                        Ask::Now { slow: s } => slow |= s,
+                    }
+                }
+                if flips.is_empty() && !slow && !on.load(Ordering::Relaxed) {
+                    continue;
+                }
+                for (s, token) in coalesce(flips) {
+                    // the commands read again after any switch but the backlight
+                    slow |= !matches!(s, Switch::Brightness(_));
+                    flip(&s, token.as_deref());
                 }
                 read_quick(&mut r);
-                if slow || slow_at.is_none_or(|t| t.elapsed() >= SLOW_EVERY) {
-                    read_slow(&mut r);
+                let periodic =
+                    seen.load(Ordering::Relaxed) && slow_at.is_none_or(|t| t.elapsed() >= SLOW_EVERY);
+                if slow || periodic {
+                    powered = read_slow(&mut r);
                     slow_at = Some(Instant::now());
+                }
+                if r.bluetooth == Some(true) && powered == Some(false) {
+                    r.bluetooth = Some(false);
                 }
                 if done.send(r.clone()).is_err() {
                     break;
@@ -406,7 +498,7 @@ impl Info {
         if let Err(err) = spawned {
             tracing::warn!(%err, "shade: no readings thread");
         }
-        Info { asks, active }
+        Info { asks, active, shown }
     }
 
     /// Read now (`slow`: the commands too).
@@ -414,15 +506,15 @@ impl Info {
         let _ = self.asks.send(Ask::Now { slow });
     }
 
-    /// Flip a switch (on the thread), then read again.
-    pub fn flip(&self, s: Switch) {
-        let _ = self.asks.send(Ask::Flip(s));
+    /// Flip a switch (on the thread; `token`: its grant), then read again.
+    pub fn flip(&self, s: Switch, token: Option<String>) {
+        let _ = self.asks.send(Ask::Flip(s, token));
     }
 }
 
-/// Flip a switch (on the readings thread).
-fn flip(s: &Switch, r: &Readings) {
-    let _ = r;
+/// Flip a switch (on the readings thread); `token`: the grant the helper redeems (on its
+/// standard input).
+fn flip(s: &Switch, token: Option<&str>) {
     match s {
         Switch::Toggle(key, on) if key == "torch" => {
             if let Some(led) = torch_led(Path::new("/sys/class/leds")) {
@@ -458,13 +550,30 @@ fn flip(s: &Switch, r: &Readings) {
                 return;
             };
             let env = session_env();
-            let status = Command::new(&argv[0])
+            let spawned = Command::new(&argv[0])
                 .args(&argv[1..])
                 .envs(env.iter().map(|(k, v)| (k, v)))
-                .stdin(Stdio::null())
+                .stdin(if token.is_some() { Stdio::piped() } else { Stdio::null() })
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .spawn();
+            let status = spawned.and_then(|mut child| {
+                if let (Some(token), Some(mut stdin)) = (token, child.stdin.take()) {
+                    use std::io::Write;
+                    let _ = writeln!(stdin, "{token}");
+                }
+                child.wait()
+            });
+            // Bluetooth switched on: BlueZ powers the adapter too (the shell did the same)
+            if matches!(other, Switch::Toggle(k, true) if k == "bluetooth") {
+                let _ = Command::new("busctl")
+                    .args(["--system", "set-property", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1"])
+                    .args(["Powered", "b", "true"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
             match status {
                 Ok(s) if s.success() => tracing::info!(switch = ?other, "shade: switched"),
                 Ok(s) => tracing::warn!(switch = ?other, code = ?s.code(), "shade: the switch failed"),
@@ -477,6 +586,49 @@ fn flip(s: &Switch, r: &Readings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_radios_switches_carry_a_grant() {
+        let t = |k: &str, on| grant_action(&Switch::Toggle(k.into(), on));
+        assert_eq!(t("wifi", false).as_deref(), Some("wifi off"));
+        assert_eq!(t("bluetooth", true).as_deref(), Some("bluetooth on"));
+        assert_eq!(t("data", true).as_deref(), Some("mobile-data on"));
+        assert_eq!(t("airplane", true).as_deref(), Some("airplane on"));
+        assert_eq!(t("rotate", true), None, "the helper asks nobody for these");
+        assert_eq!(grant_action(&Switch::Brightness(40)), None);
+    }
+
+    #[test]
+    fn the_switch_files_say_what_the_tiles_show() {
+        assert!(airplane_on(Some("on\n")));
+        assert!(!airplane_on(Some("off")));
+        assert!(!airplane_on(None));
+        assert!(!data_switch(Some("off\n"), Some("DATA=1")), "the switch file first");
+        assert!(!data_switch(None, Some("# x\nDATA=no\n")));
+        assert!(data_switch(None, Some("DATA='yes'")));
+        assert!(data_switch(None, None), "on by default, as the shell");
+        assert_eq!(bluez_powered("b true\n"), Some(true));
+        assert_eq!(bluez_powered("b false"), Some(false));
+        assert_eq!(bluez_powered(""), None);
+    }
+
+    #[test]
+    fn a_drag_on_the_slider_is_one_switch() {
+        let flips = vec![
+            (Switch::Brightness(10), None),
+            (Switch::Toggle("wifi".into(), false), Some("t".to_owned())),
+            (Switch::Brightness(20), None),
+            (Switch::Brightness(30), None),
+        ];
+        let got = coalesce(flips);
+        assert_eq!(
+            got,
+            vec![
+                (Switch::Toggle("wifi".into(), false), Some("t".to_owned())),
+                (Switch::Brightness(30), None)
+            ]
+        );
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("duo-wc-shadeinfo-{}-{name}", std::process::id()));

@@ -205,10 +205,26 @@ pub fn locate(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Opt
 /// A symbolic icon used for a full-colour one: drawn light (on the dock's and the shade's glass).
 const SYMBOLIC_LIGHT: [u8; 3] = [0xEE, 0xF1, 0xF7];
 
+/// An icon file larger than this is not read (a notification may name any file: the phone has
+/// no swap).
+const MAX_ICON_BYTES: u64 = 4 << 20;
+
+/// A file's bytes when it is at most `cap` long.
+fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > cap {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(cap + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= cap).then_some(bytes)
+}
+
 /// The icon in `path` at `size_px` square in `shape`: premultiplied BGRA, or None when the
 /// file cannot be read or drawn.
 pub fn rasterise(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = read_capped(path, MAX_ICON_BYTES)?;
     let side = size_px.max(1);
     let mut canvas = tiny_skia::Pixmap::new(side, side)?;
     let inner = if shape == Shape::App { side as f32 } else { side as f32 * PLATE_SHARE as f32 };
@@ -554,6 +570,16 @@ mod tests {
         );
         assert_eq!(locate("e", 48, &themes, &pix), None);
         assert_eq!(locate("/nowhere/e.svg", 48, &themes, &pix), None, "a path has no symbolic one");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_icon_file_past_the_cap_is_not_read() {
+        let base = temp("cap");
+        let file = base.join("big.svg");
+        put(&file, RED);
+        assert!(read_capped(&file, 10).is_none(), "a notification may name any file");
+        assert_eq!(read_capped(&file, 1 << 20).map(|b| b.len()), Some(RED.len()));
         let _ = std::fs::remove_dir_all(&base);
     }
 

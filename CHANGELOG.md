@@ -129,11 +129,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   desk's taskbar); Duo Settings' Home & apps page (the app grid's grid or
   list) goes with them. The session's duo-shell becomes Folio whenever it is
   installed (no flag file); if Folio fails three times in three minutes the
-  services run alone for ten minutes and Folio is tried again. Folio is an
+  services run alone for ten minutes (then an hour, then until the next boot),
+  stepping aside for Folio only with the screen off and no call. Folio is an
   image component and a package (`openduo-duo-folio`, in the whole-system
   package) and applies its look for the apps at its first start. The pen's
-  button, a desk's tray and the administrator's remote bring duo-wc's shade
-  instead of the quick menu. `duo-sim` runs Folio by default. Tried on the
+  button and the administrator's remote bring duo-wc's shade instead of the
+  quick menu (a desk's tray asks for it too, but the shade covers only the
+  phone's panels and not in laptop mode: not on a desk yet). `duo-sim` runs Folio by default. Tried on the
   phone: Folio started on the trimmed duo-shell, notifications and the shade.
   The image build and the packages were not built.
   Android apps open like the phone's own: every Android app is its own

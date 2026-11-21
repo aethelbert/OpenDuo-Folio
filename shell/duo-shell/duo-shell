@@ -24,15 +24,15 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 # Folio keeps failing) the shell's services run alone.
 from duoshell import shellpick  # noqa: E402
 
-_folio = shellpick.choose()
+_folio, _retry = shellpick.choose()
 if _folio:
     try:
         os.execv(_folio, [_folio, *sys.argv[1:]])
     except OSError as e:  # carry on with the services alone
         print("duo-shell: cannot start %s: %s" % (_folio, e), file=sys.stderr, flush=True)
-elif shellpick.installed():
+elif _retry:
     # Folio failed again and again: the services alone for a while, then Folio again (main.py).
-    os.environ["DUO_SHELL_RETRY_FOLIO_S"] = str(shellpick.RETRY_S)
+    os.environ["DUO_SHELL_RETRY_FOLIO_S"] = str(_retry)
 
 from duoshell import trust  # noqa: E402
 

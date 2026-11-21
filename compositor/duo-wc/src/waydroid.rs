@@ -712,6 +712,25 @@ impl DuoWc {
     /// sight), and the task inside Android sized to the whole display (it
     /// stays a freeform task: the other Android apps keep their windows).
     pub fn android_set_full(&mut self, window: &Window, on: bool) {
+        self.android_set_full_as(window, on, true);
+    }
+
+    /// An Android app back on one panel after a span: full screen again when it opens so
+    /// ([`android::opens_full`]), not a medium window.
+    pub fn android_back_to_full(&mut self, window: &Window) {
+        if self.android_kind(window) != AndroidKind::Task || *window_data(window).android_full.borrow() {
+            return;
+        }
+        if android_package(window).is_some_and(|p| self.android.opens_full(&p))
+            && self.android_helper_allowed()
+        {
+            self.android_set_full_as(window, true, false);
+        }
+    }
+
+    /// The same; `remember`: the app opens like this next time (the user's choice), else only
+    /// now (a span asked for).
+    pub fn android_set_full_as(&mut self, window: &Window, on: bool, remember: bool) {
         if self.android_kind(window) != AndroidKind::Task {
             return;
         }
@@ -730,7 +749,7 @@ impl DuoWc {
         }
         info!(id = data.id, on, "Android window full screen");
         // The next time it opens, it opens like this.
-        if let Some(package) = android_package(window) {
+        if let Some(package) = android_package(window).filter(|_| remember) {
             self.android.remember_full(&package, on);
         }
         let from = self.window_rect(window);

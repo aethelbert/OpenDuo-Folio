@@ -834,6 +834,7 @@ impl DuoWc {
 
     /// One panel <-> both panels (a double tap on the window's top).
     pub fn toggle_span(&mut self, window: &Window, why: &str) {
+        // (an Android window in full screen: see below)
         if let Some(at) = self.carry.toggled_at {
             if at.elapsed() < TOGGLE_GUARD {
                 debug!(why, "span toggle already done");
@@ -844,11 +845,16 @@ impl DuoWc {
             return;
         }
         if *window_data(window).android_full.borrow() {
-            // An Android window in full screen: the double tap on its top
-            // brings it back (crate::waydroid).
-            self.carry.toggled_at = Some(Instant::now());
-            self.android_set_full(window, false);
-            return;
+            if leaves_full_for_good(why) {
+                // An Android window in full screen: the double tap on its top
+                // brings it back, and it opens so next time (crate::waydroid).
+                self.carry.toggled_at = Some(Instant::now());
+                self.android_set_full(window, false);
+                return;
+            }
+            // Asked to span (Folio's Span): out of full screen without remembering it; the span
+            // fills its task again (android::wants_fill).
+            self.android_set_full_as(window, false, false);
         }
         if self.on_desk(window) {
             // A desk's window: maximized <-> its own frame.
@@ -887,6 +893,7 @@ impl DuoWc {
                 };
                 info!(id, to = back, why, "window back on one panel");
                 self.set_placement(window, Placement::Output(back));
+                self.android_back_to_full(window);
             }
             Placement::Output(_) => {
                 if self.in_use().len() < 2 {
@@ -1326,9 +1333,22 @@ impl DuoWc {
     }
 }
 
+/// Whether a span toggle asked for `why` takes an Android app out of full screen for good (the
+/// user's double tap on its top) or only for the span (Folio's Span, the control socket).
+pub fn leaves_full_for_good(why: &str) -> bool {
+    why.contains("double tap")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_double_tap_takes_an_android_app_out_of_full_screen_for_good() {
+        assert!(leaves_full_for_good("double tap on the top"));
+        assert!(leaves_full_for_good("title bar double tap"));
+        assert!(!leaves_full_for_good("control socket"), "Folio's Span: spanned, still filled");
+    }
 
     #[test]
     fn a_quick_flick_towards_the_other_panel_moves_the_window() {

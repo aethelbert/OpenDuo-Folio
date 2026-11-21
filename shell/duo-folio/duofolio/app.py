@@ -404,7 +404,10 @@ def _build_class():
                 for n in list(self.notifications.store.newest_first()):
                     self.notifications.dismiss(n.id)
             elif action == "pen":
-                self.pill_action("finger_writes")
+                # the state the shade showed and asked for (a toggle only when it differs)
+                on = message.get("on")
+                if not isinstance(on, bool) or on != self.finger_writes:
+                    self.pill_action("finger_writes")
             elif action == "sim":
                 self.sim_prompt_check(output, force=True)
 

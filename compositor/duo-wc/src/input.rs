@@ -911,6 +911,11 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                     return;
                 }
                 debug!(slot = slot_id, "edge touch released: not a swipe");
+                // Folio's shade is down: the finger is its own (never the app's under it)
+                if state.shade_open() && state.shade_touch_down(slot_id, &held.output, held.start) {
+                    state.shade_touch_motion(slot_id, location);
+                    return;
+                }
                 if held.at != held.start {
                     // Went on from where it was let go of before:
                     // nothing to do, the motion below takes it there.
@@ -1096,8 +1101,16 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         // ... and on: the up below lifts it.
     }
     if let Some(held) = state.held_touches.remove(&slot_id) {
-        // Lifted before anything was decided: a tap at the edge. While Folio's dock is up it is
-        // the dock's (a tap beside it puts it away), never the app's under it.
+        // Lifted before anything was decided: a tap at the edge. While Folio's shade is down it
+        // is the shade's, while its dock is up the dock's (a tap beside it puts it away), never
+        // the app's under them.
+        if held.held.lifted() == Verdict::Release
+            && state.shade_open()
+            && state.shade_touch_down(slot_id, &held.output, held.start)
+        {
+            state.shade_touch_up(slot_id);
+            return;
+        }
         if held.held.lifted() == Verdict::Release
             && state.dock_modal()
             && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
@@ -1561,7 +1574,9 @@ fn arm_held_expiry(state: &mut DuoWc, slot_id: u32, start_time: u32) {
         let still = state.held_touches.get(&slot_id).map(|h| h.start_time == start_time).unwrap_or(false);
         if still {
             if let Some(held) = state.held_touches.remove(&slot_id) {
-                if state.dock_modal()
+                if state.shade_open() && state.shade_touch_down(slot_id, &held.output, held.start) {
+                    // Folio's shade is down: the finger is its own (its lift goes there)
+                } else if state.dock_modal()
                     && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
                 {
                     // Folio's dock is up: the finger is its own (its lift goes there)

@@ -76,6 +76,8 @@ struct Touch {
 /// One panel's view and where it is drawn.
 struct PanelView {
     view: View,
+    /// The list it was built from ([`Shade::notes_gen`]).
+    gen: u64,
     /// Drawn this far up (px): it slides down.
     lift: f64,
     /// It takes touches (fully down).
@@ -89,8 +91,9 @@ pub struct Shade {
     info: Option<Info>,
     readings: Readings,
     notes: Vec<Note>,
-    /// The notification service has sent its list (no list: nothing to show of it).
-    notes_known: bool,
+    /// Bumped whenever the list changes: a view built from an older one keeps the card
+    /// under the finger where it was ([`anchored`]).
+    notes_gen: u64,
     painter: Painter,
     icons: Option<IconWorker>,
     pending: HashSet<IconKey>,
@@ -122,7 +125,7 @@ impl Default for Shade {
             info: None,
             readings: Readings::default(),
             notes: Vec::new(),
-            notes_known: false,
+            notes_gen: 0,
             painter: Painter::default(),
             icons: None,
             pending: HashSet::new(),
@@ -160,6 +163,18 @@ pub fn stays_open_after_push(raw: f64, speed: f64, index: usize, of: usize, stac
     let (shown, speed) =
         if stacked { (coverage(raw, index, of, true), speed * of as f64) } else { (raw, speed) };
     crate::drawer::settles_open(shown, speed)
+}
+
+/// The shell's surfaces the shade steps aside for (they need the user now): duo-wc's
+/// question, the SIM PIN, Folio's power menu, the question about a display plugged in.
+pub fn yields_to(namespace: &str) -> bool {
+    matches!(namespace, "duo-confirm" | "duo-sim-pin" | "duo-folio-power" | "duo-display-prompt")
+}
+
+/// The list's scroll that keeps a card where it was when the list changed: it was at
+/// `old_top`, is at `new_top` now (both at `scroll`), within 0 .. `max`.
+pub fn anchored(scroll: f64, old_top: f64, new_top: f64, max: f64) -> f64 {
+    (scroll + new_top - old_top).clamp(0.0, max.max(0.0))
 }
 
 /// `r` cut to `clip` (nothing left: None).
@@ -330,7 +345,13 @@ impl DuoWc {
     fn shade_start(&mut self) {
         if self.shade.info.is_none() {
             self.shade.info = Some(Info::new(&self.loop_handle, |state: &mut DuoWc, r| {
+                // a finger on the slider: its value, not a reading from before it
+                let sliding = state.shade.touches.values().any(|t| t.slider);
+                let brightness = state.shade.readings.brightness;
                 state.shade.readings = r;
+                if sliding {
+                    state.shade.readings.brightness = brightness;
+                }
                 if state.shade.up() {
                     state.queue_redraw_all();
                 }
@@ -352,7 +373,7 @@ impl DuoWc {
     /// The notification service's list (`set_notifications`).
     pub fn set_shade_notes(&mut self, notes: &serde_json::Value) {
         self.shade.notes = shademodel::parse_notes(notes);
-        self.shade.notes_known = true;
+        self.shade.notes_gen += 1;
         if self.shade.up() {
             self.queue_redraw_all();
         }
@@ -482,6 +503,7 @@ impl DuoWc {
         if let Some(info) = &self.shade.info {
             let lit = !self.screen_dark() && self.folio_shell() && !self.lock.locked;
             info.active.store(lit, std::sync::atomic::Ordering::Relaxed);
+            info.shown.store(self.shade.up(), std::sync::atomic::Ordering::Relaxed);
         }
         if !self.shade.up() && !self.shade.animating(now) {
             if !self.shade.views.is_empty() {
@@ -490,6 +512,15 @@ impl DuoWc {
                 self.queue_redraw_all();
             }
             return;
+        }
+        // what needs the user now comes first: a call ringing, a question, the SIM PIN, the
+        // power menu (drawn under the shade, they would be out of sight and reach)
+        let wanted_in_front = self.ring.rings()
+            || self.outputs.iter().any(|o| {
+                smithay::desktop::layer_map_for_output(o).layers().any(|l| yields_to(l.namespace()))
+            });
+        if wanted_in_front && self.shade.up() {
+            self.shade_close("something needs the user");
         }
         let (panels, stacked) = self.shade_panels();
         if !self.shade_allowed() || panels.is_empty() || format!("{panels:?}") != self.shade.layout_key {
@@ -518,24 +549,58 @@ impl DuoWc {
             if cover <= 0.0 {
                 continue;
             }
-            let scroll = self.shade.scroll.get(name).copied().unwrap_or(0.0);
-            let input =
-                Input { readings: &self.shade.readings, notes: &self.shade.notes, time: &time, date: &date };
-            let view = shadeview::view(
-                input,
-                face,
-                (rect.w, rect.h),
-                !two,
-                show_time,
-                scroll,
-                &|icon: &str, tint| {
-                    wanted.borrow_mut().push((icon.to_owned(), tint));
-                    shade_icon_key(icon, tint)
-                },
-            );
+            let mut scroll = self.shade.scroll.get(name).copied().unwrap_or(0.0);
+            let build = |scroll: f64| {
+                let input = Input {
+                    readings: &self.shade.readings,
+                    notes: &self.shade.notes,
+                    time: &time,
+                    date: &date,
+                };
+                shadeview::view(
+                    input,
+                    face,
+                    (rect.w, rect.h),
+                    !two,
+                    show_time,
+                    scroll,
+                    &|icon: &str, tint| {
+                        wanted.borrow_mut().push((icon.to_owned(), tint));
+                        shade_icon_key(icon, tint)
+                    },
+                )
+            };
+            let mut view = build(scroll);
+            // the list changed since the last view: the card that was first in sight stays
+            // where it was; and the scroll never past the list's end (a list cleared)
+            let max = (view.list_height - view.list_clip.h).max(0.0);
+            let mut want = scroll.clamp(0.0, max);
+            if let Some(old) = self.shade.views.get(name).filter(|pv| pv.gen != self.shade.notes_gen) {
+                let first = old.view.hits.iter().find_map(|(r, h)| match h {
+                    Hit::Note(id) if r.y >= old.view.list_clip.y => Some((*id, r.y)),
+                    _ => None,
+                });
+                if let Some((id, old_top)) = first {
+                    let now_top = view
+                        .hits
+                        .iter()
+                        .find_map(|(r, h)| matches!(h, Hit::Note(i) if *i == id).then_some(r.y));
+                    if let Some(now_top) = now_top {
+                        want = anchored(scroll, old_top, now_top, max);
+                    }
+                }
+            }
+            if (want - scroll).abs() > 0.5 {
+                scroll = want;
+                self.shade.scroll.insert(name.clone(), scroll);
+                view = build(scroll);
+            }
             let lift = (1.0 - cover) * rect.h;
             blur_areas.insert(name.clone(), (Rect::new(0.0, 0.0, rect.w, rect.h), (0.0, -lift)));
-            views.insert(name.clone(), PanelView { view, lift, live: cover >= 0.98, face });
+            views.insert(
+                name.clone(),
+                PanelView { view, gen: self.shade.notes_gen, lift, live: cover >= 0.98, face },
+            );
         }
         for (icon, tint) in wanted.into_inner() {
             let px = ((if tint.is_some() { SYMBOLIC_PX } else { NOTE_PX }) * scale).round() as u32;
@@ -640,7 +705,7 @@ impl DuoWc {
         if force || self.shade.last_brightness.is_none_or(|t| now.duration_since(t) >= BRIGHTNESS_EVERY) {
             self.shade.last_brightness = Some(now);
             if let Some(info) = &self.shade.info {
-                info.flip(Switch::Brightness(value));
+                info.flip(Switch::Brightness(value), None);
             }
         }
         self.queue_redraw_all();
@@ -735,12 +800,12 @@ impl DuoWc {
         }
         let output = t.output.clone();
         match t.hit {
-            Some(Hit::Tile(key)) | Some(Hit::Setting(key)) => self.shade_switch(&key),
-            Some(Hit::Auto) => self.shade_switch("auto"),
+            Some(Hit::Tile(key)) | Some(Hit::Setting(key)) => self.shade_switch(&key, &output),
+            Some(Hit::Auto) => self.shade_switch("auto", &output),
             Some(Hit::PlayPause) => {
                 if let (Some(p), Some(info)) = (self.shade.readings.player.as_mut(), &self.shade.info) {
                     p.playing = !p.playing;
-                    info.flip(Switch::PlayPause(p.bus.clone()));
+                    info.flip(Switch::PlayPause(p.bus.clone()), None);
                 }
             }
             Some(Hit::Note(id)) => {
@@ -752,6 +817,7 @@ impl DuoWc {
             }
             Some(Hit::Dismiss(id)) => {
                 self.shade.notes.retain(|n| n.id != id);
+                self.shade.notes_gen += 1;
                 crate::ipc::broadcast_trusted(
                     self,
                     &serde_json::json!({"event": "shade_action", "action": "dismiss", "id": id}),
@@ -766,6 +832,7 @@ impl DuoWc {
             }
             Some(Hit::Clear) => {
                 self.shade.notes.clear();
+                self.shade.notes_gen += 1;
                 crate::ipc::broadcast_trusted(
                     self,
                     &serde_json::json!({"event": "shade_action", "action": "clear"}),
@@ -786,7 +853,16 @@ impl DuoWc {
     }
 
     /// Flip a quick icon's or a tile's switch: shown at once, read back after.
-    fn shade_switch(&mut self, key: &str) {
+    fn shade_switch(&mut self, key: &str, output: &str) {
+        if key == "data" && self.shade.readings.mobile.locked {
+            // a locked SIM: its PIN first (Folio's dialog), over the panel
+            crate::ipc::broadcast_trusted(
+                self,
+                &serde_json::json!({"event": "shade_action", "action": "sim", "output": output}),
+            );
+            self.shade_close("the SIM's PIN");
+            return;
+        }
         let r = &mut self.shade.readings;
         let on = match key {
             "wifi" => {
@@ -838,8 +914,16 @@ impl DuoWc {
             }
             _ => return,
         };
+        // the radios' helper words need a grant (the helper redeems it from its standard input;
+        // without one it would ask the user, behind the shade)
+        let switch = Switch::Toggle(key.to_owned(), on);
+        let token = crate::shadeinfo::grant_action(&switch).and_then(|action| {
+            let token = crate::grants::random_token().ok()?;
+            self.grants.grant(&action, token.clone(), Instant::now()).ok()?;
+            Some(token)
+        });
         if let Some(info) = &self.shade.info {
-            info.flip(Switch::Toggle(key.to_owned(), on));
+            info.flip(switch, token);
         }
     }
 
@@ -850,6 +934,11 @@ impl DuoWc {
             self.touch_slots.remove(&slot);
         }
         self.shade.touches.clear();
+        // a pull or a push the cancel cut short settles (it froze part-way, taking every touch)
+        if self.shade.pulled.is_some() {
+            let output = self.shade.chain.first().cloned().unwrap_or_default();
+            self.shade_settle(&output, false);
+        }
     }
 
     /// Whether the shade is moving (the next frame draws again).
@@ -866,6 +955,25 @@ fn shade_icon_key(icon: &str, tint: Option<[u8; 3]>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_steps_aside_for_what_needs_the_user() {
+        for ns in ["duo-confirm", "duo-sim-pin", "duo-folio-power", "duo-display-prompt"] {
+            assert!(yields_to(ns), "{ns}");
+        }
+        for ns in ["duo-banner", "duo-volume", "duo-overview-labels", "duo-folio-home", "duo-taskbar"] {
+            assert!(!yields_to(ns), "{ns}");
+        }
+    }
+
+    #[test]
+    fn the_list_keeps_the_card_under_the_finger() {
+        // a card was at 300, a new one above pushed it to 420: scrolled along
+        assert_eq!(anchored(80.0, 300.0, 420.0, 500.0), 200.0);
+        // cleared below: back within the list
+        assert_eq!(anchored(400.0, 300.0, 300.0, 0.0), 0.0);
+        assert_eq!(anchored(-5.0, 0.0, 0.0, 100.0), 0.0);
+    }
 
     #[test]
     fn no_contents_draws_nothing() {

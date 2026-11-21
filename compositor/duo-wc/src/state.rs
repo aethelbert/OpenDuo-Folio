@@ -1933,7 +1933,9 @@ impl DuoWc {
             .space
             .output_geometry(output)
             .map(|g| g.size.to_physical_precise_round(output.current_scale().fractional_scale()));
-        self.shade.put_in_front(&mut device.renderer, output, phys, &mut elements);
+        if !self.lock.locked && self.ambient.is_none() {
+            self.shade.put_in_front(&mut device.renderer, output, phys, &mut elements);
+        }
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);
         }

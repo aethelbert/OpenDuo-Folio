@@ -687,7 +687,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     let mut animating = state.overview_animating()
         || state.carry_animating()
         || crate::drawer::animating_now()
-        || state.dock_animating();
+        || state.dock_animating()
+        || state.shade_animating();
     let carry = state
         .tty
         .surfaces()
@@ -942,7 +943,9 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             .space
             .output_geometry(&output)
             .map(|g| g.size.to_physical_precise_round(output.current_scale().fractional_scale()));
-        state.shade.put_in_front(&mut device.renderer, &output, phys, &mut elements);
+        if !state.lock.locked && state.ambient.is_none() {
+            state.shade.put_in_front(&mut device.renderer, &output, phys, &mut elements);
+        }
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {
             let size = size.to_physical_precise_round(output.current_scale().fractional_scale());
