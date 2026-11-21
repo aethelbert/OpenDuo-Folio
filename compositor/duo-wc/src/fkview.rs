@@ -53,37 +53,41 @@ pub struct Palette {
 /// Folio's tokens (shell/duo-folio/duofolio/tokens.py).
 mod tokens {
     use super::{rgb, Rgb};
-    pub const OFF: Rgb = rgb(0x050810);
     pub const NIGHT: Rgb = rgb(0x0F1526);
-    pub const SLAB: Rgb = rgb(0x1B2440);
-    pub const RAISED: Rgb = rgb(0x263152);
     pub const PAPER: Rgb = rgb(0xF3EFE6);
     pub const WRITING: Rgb = rgb(0xF7F4EC);
     pub const DOTS: Rgb = rgb(0xD9D1BF);
     pub const INK: Rgb = rgb(0x1E2B4F);
-    pub const TIDE: Rgb = rgb(0x2E7D74);
     pub const TIDE_LIGHT: Rgb = rgb(0x4FC3B5);
-    pub const MIST: Rgb = rgb(0xA3ADC2);
     pub const PAPER_DIM: Rgb = rgb(0x8C8573);
     pub const TEXT: Rgb = rgb(0xEEF1F7);
     pub const WHITE: Rgb = rgb(0xFFFFFF);
 }
 
-/// The colours of `theme`: its preset's, its own key and accent colours,
-/// its keys' opacity; over a blur the background as see-through as its tint.
+/// The colours of `theme`: its preset's (Night and Glass in the interface's colours,
+/// [`crate::look`]; Paper keeps the paper's, with the interface's accent), its own key and
+/// accent colours, its keys' opacity; over a blur the background as see-through as its tint.
 pub fn palette(theme: &Theme) -> Palette {
     use tokens::*;
+    let ui = crate::look::palette();
+    let night = ui == crate::look::Palette::NIGHT;
+    // the accent's light shade: Folio's own on Night, else the accent towards white
+    let light = if ui.accent == crate::look::Palette::NIGHT.accent {
+        TIDE_LIGHT
+    } else {
+        crate::look::mix(ui.accent, WHITE, 0.35)
+    };
     let mut p = match theme.preset {
         Preset::Night => Palette {
-            ground: OFF,
+            ground: ui.background,
             ground_alpha: 1.0,
-            key: RAISED,
+            key: ui.raised,
             key_alpha: 1.0,
-            special: SLAB,
-            accent: TIDE,
-            accent_light: TIDE_LIGHT,
-            text: TEXT,
-            dim: MIST,
+            special: ui.surface,
+            accent: ui.accent,
+            accent_light: light,
+            text: ui.text,
+            dim: ui.muted,
         },
         Preset::Paper => Palette {
             ground: PAPER,
@@ -91,21 +95,21 @@ pub fn palette(theme: &Theme) -> Palette {
             key: WRITING,
             key_alpha: 1.0,
             special: DOTS,
-            accent: TIDE,
-            accent_light: TIDE,
+            accent: ui.accent,
+            accent_light: ui.accent,
             text: INK,
             dim: PAPER_DIM,
         },
         Preset::Glass => Palette {
-            ground: NIGHT,
+            ground: if night { NIGHT } else { crate::look::mix(ui.background, ui.surface, 0.4) },
             ground_alpha: 0.55,
             key: WHITE,
             key_alpha: 0.14,
             special: WHITE,
-            accent: TIDE,
-            accent_light: TIDE_LIGHT,
-            text: TEXT,
-            dim: MIST,
+            accent: ui.accent,
+            accent_light: light,
+            text: ui.text,
+            dim: ui.muted,
         },
     };
     if let Some(c) = theme.key.as_deref().and_then(parse_colour) {
@@ -123,7 +127,7 @@ pub fn palette(theme: &Theme) -> Palette {
 }
 
 const GAP: f64 = 6.0; // between key caps
-const RADIUS: f64 = 5.0;
+const RADIUS: f64 = crate::look::CORNER;
 const BUTTON_W: f64 = 56.0;
 const CHIP_W: f64 = 96.0;
 const CHIP_MIN: f64 = 66.0;
@@ -309,7 +313,7 @@ pub fn view(
     let (x0, y0, w) = (c.x, c.y, c.w);
     v.items.push(Item::Box {
         rect: whole,
-        radius: if s.floating { 14.0 } else { 0.0 },
+        radius: if s.floating { RADIUS } else { 0.0 },
         fill: p.ground,
         alpha: p.ground_alpha,
         edge: None,
@@ -486,7 +490,7 @@ pub fn view(
         let fill = if on { p.accent } else { p.special };
         // as see-through as the keys (Glass: white at a fifth, the text readable on it)
         let alpha = if on { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
-        v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha, edge: None });
+        v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None });
         let text = match b {
             Button::Hide => "⌄".to_string(),
             Button::Menu => "⋯".into(),
@@ -562,7 +566,7 @@ pub fn view(
         for (r, b) in &buttons {
             let fill = if *b == Button::Done { p.accent } else { p.special };
             let alpha = if *b == Button::Done { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
-            v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha, edge: None });
+            v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None });
             let text = match (b, moving) {
                 (Button::Done, true) => "Done",
                 (Button::Done, false) => "OK",

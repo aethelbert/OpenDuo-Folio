@@ -1,21 +1,12 @@
 //! What Folio's notification shade draws on a panel, and where it takes touches (pure;
 //! output-local logical px). Mockup board 9 as Folio's GTK shade had it, in the glass of the
-//! dock and the drawer: the notes face (the time and date, the quick icons, the notifications,
-//! what plays) and the settings face (the gear, brightness, every setting as a tile).
+//! dock and the drawer: the notes face (the time and date, the notifications, what plays) and the settings face (the gear, brightness, every setting as a tile).
 
-use crate::dockview::{MIST, RAISED, SLAB, TEXT};
+use crate::look::{palette as pal, CORNER};
 use crate::overview::Rect;
-use crate::paint::{Item, Rgb};
+use crate::paint::Item;
 use crate::shademodel::{self, Face, Note, Readings};
 
-const fn rgb(hex: u32) -> Rgb {
-    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
-}
-
-/// In progress, on (Folio's Tide).
-pub const TIDE: Rgb = rgb(0x2E7D74);
-/// Needs you, the pen on (Folio's Amber).
-pub const AMBER: Rgb = rgb(0xE0A33A);
 /// The glass: Slab over the blur behind.
 pub const GLASS: f32 = 0.78;
 
@@ -23,16 +14,10 @@ pub const GLASS: f32 = 0.78;
 pub const PAD: f64 = 20.0;
 /// The header's band (the time, the date, the gear).
 pub const HEAD: f64 = 72.0;
-/// A quick icon's circle.
-pub const QUICK: f64 = 48.0;
-/// The quick icons' tint (and the symbolic icons' on the shade).
-pub const ICON_TINT: [u8; 3] = [0xEE, 0xF1, 0xF7];
 
 /// What a touch is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
-    /// A quick icon.
-    Tile(String),
     /// A setting tile.
     Setting(String),
     /// A notification card (opens it).
@@ -60,7 +45,7 @@ pub enum Hit {
 /// What the shade shows on one panel.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct View {
-    /// The glass, the header, the quick icons or the brightness and the tiles (unclipped).
+    /// The glass, the header, or the brightness and the tiles (unclipped).
     pub items: Vec<Item>,
     /// The notes face's cards and the media card, scrolled (clipped to `list_clip`).
     pub list: Vec<Item>,
@@ -103,7 +88,7 @@ pub fn view(
     v.items.push(Item::Box {
         rect: Rect::new(0.0, 0.0, w, h),
         radius: 0.0,
-        fill: SLAB,
+        fill: pal().surface,
         alpha: GLASS,
         edge: None,
     });
@@ -114,7 +99,7 @@ pub fn view(
             rect: Rect::new(PAD, 16.0, 140.0, 44.0),
             text: input.time.into(),
             size: 34.0,
-            colour: TEXT,
+            colour: pal().text,
         });
         x = PAD + 120.0;
     }
@@ -123,14 +108,20 @@ pub fn view(
             rect: Rect::new(x, 26.0, (w - x - PAD).max(0.0), 26.0),
             text: crate::dockview::cut(input.date, w - x - PAD, 14.0),
             size: 14.0,
-            colour: MIST,
+            colour: pal().muted,
         }),
         Face::Settings => {
             let gear = Rect::new(w - PAD - 44.0, 16.0, 44.0, 44.0);
-            v.items.push(Item::Box { rect: gear, radius: 22.0, fill: RAISED, alpha: 1.0, edge: None });
+            v.items.push(Item::Box {
+                rect: gear,
+                radius: CORNER,
+                fill: pal().raised,
+                alpha: 1.0,
+                edge: None,
+            });
             v.items.push(Item::Image {
                 rect: centred(gear, 22.0),
-                key: icon_key("preferences-system-symbolic", Some(ICON_TINT)),
+                key: icon_key("preferences-system-symbolic", Some(pal().tint())),
             });
             v.hits.push((gear, Hit::Gear));
         }
@@ -166,43 +157,18 @@ fn notes_face(
     scroll: f64,
     icon_key: &dyn Fn(&str, Option<[u8; 3]>) -> String,
 ) {
+    // the heading and Clear all (every setting is a tile on the settings face: none here)
     let mut y = HEAD + 8.0;
-    // the quick icons, spread across
-    let tiles = shademodel::quick(input.readings);
-    let n = tiles.len().max(1) as f64;
-    let avail = w - 2.0 * PAD;
-    let d = QUICK.min((avail - (n - 1.0) * 10.0) / n);
-    let gap = if n > 1.0 { (avail - n * d) / (n - 1.0) } else { 0.0 };
-    for (i, t) in tiles.iter().enumerate() {
-        let r = Rect::new(PAD + i as f64 * (d + gap), y, d, d);
-        let fill = if t.on {
-            if t.accent {
-                AMBER
-            } else {
-                TIDE
-            }
-        } else {
-            RAISED
-        };
-        let alpha = if t.available { 1.0 } else { 0.4 };
-        v.items.push(Item::Box { rect: r, radius: d / 2.0, fill, alpha, edge: None });
-        v.items.push(Item::Image { rect: centred(r, 22.0), key: icon_key(t.icon, Some(ICON_TINT)) });
-        if t.available {
-            v.hits.push((r, Hit::Tile(t.key.into())));
-        }
-    }
-    y += d + 20.0;
-    // the heading and Clear all
     v.items.push(Item::Label {
         rect: Rect::new(PAD, y, 200.0, 24.0),
         text: "NOTIFICATIONS".into(),
         size: 12.0,
-        colour: MIST,
+        colour: pal().muted,
     });
     if !input.notes.is_empty() {
         let clear = Rect::new(w - PAD - 96.0, y - 4.0, 96.0, 32.0);
-        v.items.push(Item::Box { rect: clear, radius: 16.0, fill: RAISED, alpha: 1.0, edge: None });
-        v.items.push(Item::Text { rect: clear, text: "Clear all".into(), size: 13.0, colour: TEXT });
+        v.items.push(Item::Box { rect: clear, radius: CORNER, fill: pal().raised, alpha: 1.0, edge: None });
+        v.items.push(Item::Text { rect: clear, text: "Clear all".into(), size: 13.0, colour: pal().text });
         v.hits.push((clear, Hit::Clear));
     }
     y += 36.0;
@@ -213,7 +179,7 @@ fn notes_face(
             rect: Rect::new(0.0, h - 32.0, w, 20.0),
             text: "pull again for every setting".into(),
             size: 12.0,
-            colour: MIST,
+            colour: pal().muted,
         });
     }
     let clip = Rect::new(PAD - 4.0, y, w - 2.0 * (PAD - 4.0), (h - y - footer - 8.0).max(0.0));
@@ -226,7 +192,7 @@ fn notes_face(
             rect: Rect::new(clip.x + 4.0, cy + 8.0, clip.w, 24.0),
             text: "No notifications".into(),
             size: 15.0,
-            colour: MIST,
+            colour: pal().muted,
         });
         cy += 40.0;
     }
@@ -241,7 +207,7 @@ fn notes_face(
             + if n.actions.is_empty() { 0.0 } else { 44.0 }
             + 12.0;
         let card = Rect::new(clip.x, cy, clip.w, card_h);
-        v.list.push(Item::Box { rect: card, radius: 14.0, fill: RAISED, alpha: 0.9, edge: None });
+        v.list.push(Item::Box { rect: card, radius: CORNER, fill: pal().raised, alpha: 0.9, edge: None });
         if let Some(icon) = &n.icon {
             v.list.push(Item::Image {
                 rect: Rect::new(card.x + 12.0, cy + 12.0, 28.0, 28.0),
@@ -252,28 +218,28 @@ fn notes_face(
             rect: Rect::new(card.x + 50.0, cy + 12.0, text_w(50.0 + 90.0), 18.0),
             text: crate::dockview::cut(&n.app, text_w(140.0), 12.0),
             size: 12.0,
-            colour: MIST,
+            colour: pal().muted,
         });
         v.list.push(Item::Text {
             rect: Rect::new(card.x + card.w - 84.0, cy + 12.0, 44.0, 18.0),
             text: n.time.clone(),
             size: 12.0,
-            colour: MIST,
+            colour: pal().muted,
         });
         let dismiss = Rect::new(card.x + card.w - 40.0, cy + 4.0, 36.0, 36.0);
-        v.list.push(Item::Text { rect: dismiss, text: "×".into(), size: 20.0, colour: MIST });
+        v.list.push(Item::Text { rect: dismiss, text: "×".into(), size: 20.0, colour: pal().muted });
         v.list.push(Item::Label {
             rect: Rect::new(card.x + 50.0, cy + 34.0, text_w(50.0), 22.0),
             text: crate::dockview::cut(&n.summary, text_w(50.0), 15.0),
             size: 15.0,
-            colour: TEXT,
+            colour: pal().text,
         });
         if has_body {
             v.list.push(Item::Label {
                 rect: Rect::new(card.x + 50.0, cy + 56.0, text_w(50.0), 20.0),
                 text: crate::dockview::cut(&n.body, text_w(50.0), 13.0),
                 size: 13.0,
-                colour: MIST,
+                colour: pal().muted,
             });
         }
         let mut hits = vec![(dismiss, Hit::Dismiss(n.id))];
@@ -283,12 +249,18 @@ fn notes_face(
             let ay = cy + card_h - 12.0 - 36.0;
             for (i, (key, label)) in n.actions.iter().enumerate() {
                 let r = Rect::new(card.x + 50.0 + i as f64 * (aw + 8.0), ay, aw, 36.0);
-                v.list.push(Item::Box { rect: r, radius: 12.0, fill: SLAB, alpha: 1.0, edge: None });
+                v.list.push(Item::Box {
+                    rect: r,
+                    radius: CORNER,
+                    fill: pal().surface,
+                    alpha: 1.0,
+                    edge: None,
+                });
                 v.list.push(Item::Text {
                     rect: r,
                     text: crate::dockview::cut(label, aw - 12.0, 13.0),
                     size: 13.0,
-                    colour: TEXT,
+                    colour: pal().text,
                 });
                 hits.push((r, Hit::Action(n.id, key.clone())));
             }
@@ -299,11 +271,11 @@ fn notes_face(
     }
     if let Some(p) = &input.readings.player {
         let card = Rect::new(clip.x, cy, clip.w, 76.0);
-        v.list.push(Item::Box { rect: card, radius: 14.0, fill: RAISED, alpha: 0.9, edge: None });
+        v.list.push(Item::Box { rect: card, radius: CORNER, fill: pal().raised, alpha: 0.9, edge: None });
         v.list.push(Item::Box {
             rect: Rect::new(card.x + 12.0, cy + 14.0, 48.0, 48.0),
-            radius: 12.0,
-            fill: AMBER,
+            radius: CORNER,
+            fill: pal().attention,
             alpha: 1.0,
             edge: None,
         });
@@ -312,16 +284,16 @@ fn notes_face(
             rect: Rect::new(card.x + 72.0, cy + 14.0, tw, 22.0),
             text: crate::dockview::cut(&p.title, tw, 15.0),
             size: 15.0,
-            colour: TEXT,
+            colour: pal().text,
         });
         let track = Rect::new(card.x + 72.0, cy + 48.0, tw, 4.0);
-        v.list.push(Item::Box { rect: track, radius: 2.0, fill: SLAB, alpha: 1.0, edge: None });
+        v.list.push(Item::Box { rect: track, radius: 2.0, fill: pal().surface, alpha: 1.0, edge: None });
         let done = Rect::new(track.x, track.y, track.w * p.progress.clamp(0.0, 1.0), 4.0);
-        v.list.push(Item::Box { rect: done, radius: 2.0, fill: TIDE, alpha: 1.0, edge: None });
+        v.list.push(Item::Box { rect: done, radius: 2.0, fill: pal().accent, alpha: 1.0, edge: None });
         let play = Rect::new(card.x + card.w - 56.0, cy + 16.0, 44.0, 44.0);
-        v.list.push(Item::Box { rect: play, radius: 22.0, fill: SLAB, alpha: 1.0, edge: None });
+        v.list.push(Item::Box { rect: play, radius: CORNER, fill: pal().surface, alpha: 1.0, edge: None });
         let icon = if p.playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" };
-        v.list.push(Item::Image { rect: centred(play, 22.0), key: icon_key(icon, Some(ICON_TINT)) });
+        v.list.push(Item::Image { rect: centred(play, 22.0), key: icon_key(icon, Some(pal().tint())) });
         list_hits.push((play, Hit::PlayPause));
         cy += 76.0 + 10.0;
     }
@@ -345,32 +317,32 @@ fn settings_face(
     // brightness: a slider and "auto"
     let row = Rect::new(PAD - 4.0, y, w - 2.0 * (PAD - 4.0), 56.0);
     let dim = if r.brightness.is_some() { 1.0 } else { 0.4 };
-    v.items.push(Item::Box { rect: row, radius: 16.0, fill: RAISED, alpha: dim, edge: None });
+    v.items.push(Item::Box { rect: row, radius: CORNER, fill: pal().raised, alpha: dim, edge: None });
     v.items.push(Item::Image {
         rect: Rect::new(PAD + 8.0, y + 16.0, 24.0, 24.0),
-        key: icon_key("display-brightness-symbolic", Some(ICON_TINT)),
+        key: icon_key("display-brightness-symbolic", Some(pal().tint())),
     });
     v.items.push(Item::Label {
         rect: Rect::new(PAD + 40.0, y + 16.0, 100.0, 24.0),
         text: "Brightness".into(),
         size: 14.0,
-        colour: TEXT,
+        colour: pal().text,
     });
     let (x0, x1) = (PAD + 150.0, w - PAD - 88.0);
     let track = Rect::new(x0, y + 26.0, (x1 - x0).max(10.0), 4.0);
     let pct = r.brightness.unwrap_or(50).clamp(1, 100) as f64 / 100.0;
-    v.items.push(Item::Box { rect: track, radius: 2.0, fill: SLAB, alpha: 1.0, edge: None });
+    v.items.push(Item::Box { rect: track, radius: 2.0, fill: pal().surface, alpha: 1.0, edge: None });
     v.items.push(Item::Box {
         rect: Rect::new(x0, track.y, track.w * pct, 4.0),
         radius: 2.0,
-        fill: TIDE,
+        fill: pal().accent,
         alpha: 1.0,
         edge: None,
     });
     v.items.push(Item::Box {
         rect: Rect::new(x0 + track.w * pct - 10.0, y + 18.0, 20.0, 20.0),
-        radius: 10.0,
-        fill: TEXT,
+        radius: CORNER,
+        fill: pal().text,
         alpha: 1.0,
         edge: None,
     });
@@ -378,12 +350,12 @@ fn settings_face(
     let auto_on = r.auto_brightness == Some(true);
     v.items.push(Item::Box {
         rect: auto,
-        radius: 16.0,
-        fill: if auto_on { TIDE } else { SLAB },
+        radius: CORNER,
+        fill: if auto_on { pal().accent } else { pal().surface },
         alpha: 1.0,
         edge: None,
     });
-    v.items.push(Item::Text { rect: auto, text: "auto".into(), size: 13.0, colour: TEXT });
+    v.items.push(Item::Text { rect: auto, text: "auto".into(), size: 13.0, colour: pal().text });
     v.hits.push((auto, Hit::Auto));
     if r.brightness.is_some() {
         v.hits.push((Rect::new(x0, y, track.w, 56.0), Hit::Brightness));
@@ -399,26 +371,26 @@ fn settings_face(
         let rect = Rect::new(PAD - 4.0 + col as f64 * (tw + 10.0), y + row as f64 * (th + 10.0), tw, th);
         let fill = if t.on {
             if t.accent {
-                AMBER
+                pal().attention
             } else {
-                TIDE
+                pal().accent
             }
         } else {
-            RAISED
+            pal().raised
         };
         let alpha = if t.available { 1.0 } else { 0.45 };
-        v.items.push(Item::Box { rect, radius: 14.0, fill, alpha, edge: None });
+        v.items.push(Item::Box { rect, radius: CORNER, fill, alpha, edge: None });
         v.items.push(Item::Label {
             rect: Rect::new(rect.x + 14.0, rect.y + 10.0, tw - 20.0, 22.0),
             text: crate::dockview::cut(t.title, tw - 24.0, 14.0),
             size: 14.0,
-            colour: TEXT,
+            colour: pal().text,
         });
         v.items.push(Item::Label {
             rect: Rect::new(rect.x + 14.0, rect.y + 34.0, tw - 20.0, 20.0),
             text: crate::dockview::cut(&t.subtitle, tw - 24.0, 12.0),
             size: 12.0,
-            colour: if t.on { TEXT } else { MIST },
+            colour: if t.on { pal().text } else { pal().muted },
         });
         if t.available {
             v.hits.push((rect, Hit::Setting(t.key.into())));
@@ -482,30 +454,80 @@ mod tests {
     }
 
     #[test]
-    fn notes_face_has_icons_cards_and_clear() {
+    fn notes_face_has_cards_and_clear() {
         let r = Readings { wifi: Some(true), ..Readings::default() };
         let notes = vec![note(7, 2)];
         let v = view(input(&r, &notes), Face::Notes, (538.0, 757.0), false, true, 0.0, &key);
         let hits: Vec<Hit> = v.hits.iter().map(|(_, h)| h.clone()).collect();
-        for want in
-            [Hit::Tile("wifi".into()), Hit::Tile("pen".into()), Hit::Clear, Hit::Note(7), Hit::Dismiss(7)]
-        {
+        for want in [Hit::Clear, Hit::Note(7), Hit::Dismiss(7), Hit::Action(7, "k1".into())] {
             assert!(hits.contains(&want), "{want:?} in {hits:?}");
         }
-        assert!(hits.contains(&Hit::Action(7, "k1".into())));
         let words = texts(&v.items);
         assert!(words.contains(&"14:05".to_owned()) && words.contains(&"Sat 21 Nov · 88%".to_owned()));
         assert!(words.contains(&"NOTIFICATIONS".to_owned()));
         assert!(texts(&v.list).contains(&"Dinner?".to_owned()));
-        // the quick icons are tinted symbolic icons
-        assert!(v
-            .items
-            .iter()
-            .any(|i| matches!(i, Item::Image { key, .. } if key == "network-wireless-symbolic@tint")));
         // one panel: the second pull is offered
         let one = view(input(&r, &notes), Face::Notes, (538.0, 757.0), true, true, 0.0, &key);
         assert!(texts(&one.items).iter().any(|t| t.contains("pull again")));
         assert!(!texts(&v.items).iter().any(|t| t.contains("pull again")));
+    }
+
+    #[test]
+    fn the_notes_face_has_no_quick_icons() {
+        // every setting is a tile on the settings face: the notes face does not repeat them
+        let r =
+            Readings { wifi: Some(true), bluetooth: Some(false), torch: Some(false), ..Readings::default() };
+        let v = view(input(&r, &[note(7, 1)]), Face::Notes, (538.0, 757.0), false, true, 0.0, &key);
+        assert!(!v.items.iter().any(|i| matches!(i, Item::Image { .. })), "{:?}", v.items);
+        assert!(v.hits.iter().all(|(_, h)| matches!(
+            h,
+            Hit::Clear | Hit::Note(_) | Hit::Dismiss(_) | Hit::Action(..) | Hit::Below | Hit::Body
+        )));
+        // the heading comes right under the header
+        let heading = v
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Label { rect, text, .. } if text == "NOTIFICATIONS" => Some(*rect),
+                _ => None,
+            })
+            .unwrap();
+        assert!(heading.y < HEAD + 20.0, "{heading:?}");
+    }
+
+    /// Every rounded box: Folio's one radius, or (smaller than two corners) at most its half.
+    fn corners_are_one_radius(items: &[Item]) {
+        for i in items {
+            if let Item::Box { rect, radius, .. } = i {
+                let small = rect.w.min(rect.h);
+                let ok = *radius == 0.0
+                    || *radius == crate::look::CORNER
+                    || (small < 2.0 * crate::look::CORNER && *radius <= small / 2.0);
+                assert!(ok, "radius {radius} on {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_rounded_corner_is_the_one_radius() {
+        let r = Readings {
+            brightness: Some(40),
+            auto_brightness: Some(true),
+            wifi: Some(true),
+            player: Some(Player {
+                bus: "org.mpris.MediaPlayer2.x".into(),
+                title: "Song".into(),
+                playing: true,
+                progress: 0.5,
+            }),
+            ..Readings::default()
+        };
+        let notes = vec![note(7, 2), note(8, 0)];
+        for face in [Face::Notes, Face::Settings] {
+            let v = view(input(&r, &notes), face, (538.0, 757.0), false, true, 0.0, &key);
+            corners_are_one_radius(&v.items);
+            corners_are_one_radius(&v.list);
+        }
     }
 
     #[test]

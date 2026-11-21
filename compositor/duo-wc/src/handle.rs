@@ -95,7 +95,7 @@ pub fn elements(
     rects: &[Rect],
     scale: f64,
 ) -> Vec<Element> {
-    const MIST: [f32; 4] = [0.639, 0.678, 0.761, 1.0];
+    let muted = crate::look::rgba(crate::look::palette().muted, 1.0);
     rects
         .iter()
         .enumerate()
@@ -106,7 +106,7 @@ pub fn elements(
                 crate::fx::RoundedBox {
                     rect: *r,
                     radius: PILL.1 / 2.0,
-                    fill: crate::fx::premul(MIST, 0.75),
+                    fill: crate::fx::premul(muted, 0.75),
                     edge: [0.0; 4],
                     border: 0.0,
                     soft: 0.0,

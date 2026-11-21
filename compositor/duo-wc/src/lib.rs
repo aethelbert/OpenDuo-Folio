@@ -32,6 +32,7 @@ pub mod idle;
 pub mod kbdlayout;
 pub mod laptop;
 pub mod layout;
+pub mod look;
 pub mod mirror;
 pub mod oskguard;
 pub mod oskleave;
@@ -617,6 +618,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             // Windows that became hidden or shown: `suspended`, the slow
             // frames (crate::frames).
             state.pacing_refresh();
+            // Folio's colours (crate::look), before what is drawn with them.
+            state.look_update();
             // Folio's keyboard (crate::fkstate): where it is, the apps' room.
             state.osk_update();
             // Folio's dock and app drawer (crate::dockstate).

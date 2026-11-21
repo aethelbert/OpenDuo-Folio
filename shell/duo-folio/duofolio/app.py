@@ -215,16 +215,34 @@ def _build_class():
             self.today.on_player_toggle = self.mpris.play_pause
             self.left = self.right = None
             super().__init__(app)
+            # the owner's colours (Settings > Appearance), before anything is built from them
+            tokens.apply_colours()
             self._first_look()
-            provider = Gtk.CssProvider()
-            provider.load_from_data(style.css().encode())
+            self._css = Gtk.CssProvider()
+            self._css.load_from_data(style.css().encode())
             Gtk.StyleContext.add_provider_for_display(
-                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
+                Gdk.Display.get_default(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
             )
+            colours = Gio.File.new_for_path(tokens.colours_path())
+            self._colours_monitor = colours.monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self._colours_monitor.connect("changed", self._colours_changed)
             self.mpris.start()
             GLib.timeout_add_seconds(1, self.tick_next)
             self.clips_changed()
             self.notifications_changed()
+
+        def _colours_changed(self, _monitor, _file, _other, _event) -> None:
+            """Settings wrote other colours: Folio's screens and the apps' look follow (duo-wc
+            reads the file itself)."""
+            try:
+                if not tokens.apply_colours():
+                    return
+                self._css.load_from_data(style.css().encode())
+                theme.rewrite(pathlib.Path.home())
+                for view in (self.journal, self.today):
+                    view.queue_draw()
+            except Exception:
+                traceback.print_exc()
 
         def _first_look(self) -> None:
             """The Folio look for every app, once per home: the image cannot write it (it needs

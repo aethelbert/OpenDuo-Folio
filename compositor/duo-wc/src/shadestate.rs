@@ -10,7 +10,7 @@
 //!   on one panel turns its notes to every setting.
 //! - **Faces.** Two panels: the notes on one, every setting on the other
 //!   ([`crate::shademodel::face`]); one panel: the notes, a second pull for the settings.
-//! - **Touches** while it is up are its own: a quick icon or a tile flips its switch (shown at
+//! - **Touches** while it is up are its own: a tile flips its switch (shown at
 //!   once, read back after), the brightness slider follows the finger, the notes scroll, a card
 //!   opens, × dismisses, its buttons act, Clear all, the gear opens Settings, play/pause; a tap
 //!   below the cards, a swipe up, or back puts it away.
@@ -800,7 +800,7 @@ impl DuoWc {
         }
         let output = t.output.clone();
         match t.hit {
-            Some(Hit::Tile(key)) | Some(Hit::Setting(key)) => self.shade_switch(&key, &output),
+            Some(Hit::Setting(key)) => self.shade_switch(&key, &output),
             Some(Hit::Auto) => self.shade_switch("auto", &output),
             Some(Hit::PlayPause) => {
                 if let (Some(p), Some(info)) = (self.shade.readings.player.as_mut(), &self.shade.info) {
@@ -939,6 +939,14 @@ impl DuoWc {
             let output = self.shade.chain.first().cloned().unwrap_or_default();
             self.shade_settle(&output, false);
         }
+    }
+
+    /// The interface's colours changed: what the shade drew is made again, its icons tinted
+    /// anew.
+    pub fn shade_restyle(&mut self) {
+        self.shade.views.clear();
+        self.shade.painter.forget_images();
+        self.shade.pending.clear();
     }
 
     /// Whether the shade is moving (the next frame draws again).

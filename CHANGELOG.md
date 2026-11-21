@@ -157,6 +157,20 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and uploads the whole page at every pen move (measured on the phone with
   a finger stroke: GTK's paint 15-28 ms per frame before, a median of
   7.8 ms after; with the real pen not measured).
+  Folio's look, after the owner's review: every rounded corner is 8 px
+  (duo-wc's `look::CORNER`, Folio's stylesheet and the apps' look; windows
+  and multitasking cards stay square). duo-wc's rounded-box shader had drawn
+  every radius, border and shadow 2.5 times too large on the phone (it took
+  smithay's logical size for physical px); fixed. The shade's round quick
+  icons are gone (each was also a tile). A swipe down on the app drawer, or
+  back towards the edge it came in from, carries it away with the finger,
+  then the dock: the opening backwards. The interface's colours are the
+  owner's: Settings > Appearance > Interface colours (six presets or each
+  colour by hand) writes `~/.config/duo-folio/colours.json`, which duo-wc,
+  Folio and the apps' look follow; the Journal's paper and the pens keep
+  theirs. Tried on the phone stacked: the shade and the drawer at 8 px, the
+  drawer swiped down, Plum applied and back to Night. Not tried: side by
+  side, the Paper preset on the phone, a colour picked by hand on the phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

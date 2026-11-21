@@ -220,7 +220,8 @@ pub fn path() -> PathBuf {
     config_home().join("duo-folio").join("dock.json")
 }
 
-fn config_home() -> PathBuf {
+/// `$XDG_CONFIG_HOME`, else `~/.config`.
+pub fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

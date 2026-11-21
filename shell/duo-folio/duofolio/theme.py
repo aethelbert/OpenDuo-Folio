@@ -27,28 +27,35 @@ SETTINGS = (
     ("org.gnome.desktop.interface", "font-name", "'Manrope 11'"),
 )
 
-DARK = {
-    "window_bg": tokens.NIGHT,
-    "window_fg": tokens.TEXT,
-    "view_bg": tokens.NIGHT,
-    "card_bg": tokens.SLAB,
-    "raised": tokens.RAISED,
-    "dim": tokens.MIST,
-    "accent_bg": tokens.TIDE,
-    "accent": tokens.TIDE_LIGHT,
-    "warning": tokens.AMBER,
-}
-LIGHT = {
-    "window_bg": tokens.PAPER,
-    "window_fg": tokens.INK,
-    "view_bg": tokens.WRITING,
-    "card_bg": "#FFFFFF",
-    "raised": "#E8E2D4",
-    "dim": tokens.PAPER_DIM,
-    "accent_bg": tokens.TIDE,
-    "accent": tokens.TIDE,
-    "warning": tokens.AMBER,
-}
+
+def dark() -> dict:
+    """The dark look, in the interface's colours (tokens.apply_colours)."""
+    return {
+        "window_bg": tokens.NIGHT,
+        "window_fg": tokens.TEXT,
+        "view_bg": tokens.NIGHT,
+        "card_bg": tokens.SLAB,
+        "raised": tokens.RAISED,
+        "dim": tokens.MIST,
+        "accent_bg": tokens.TIDE,
+        "accent": tokens.TIDE_LIGHT,
+        "warning": tokens.AMBER,
+    }
+
+
+def light() -> dict:
+    """The light look: paper, with the interface's accent."""
+    return {
+        "window_bg": tokens.PAPER,
+        "window_fg": tokens.INK,
+        "view_bg": tokens.WRITING,
+        "card_bg": "#FFFFFF",
+        "raised": "#E8E2D4",
+        "dim": tokens.PAPER_DIM,
+        "accent_bg": tokens.TIDE,
+        "accent": tokens.TIDE,
+        "warning": tokens.AMBER,
+    }
 
 
 def _vars(p: dict) -> str:
@@ -103,31 +110,31 @@ def _defines(p: dict) -> str:
 
 def gtk4_css() -> str:
     shape = (
-        "/* Folio's shapes: square windows, rounder cards and buttons, the type */\n"
+        "/* Folio's shapes: square windows, one 8 px radius for cards and buttons, the type */\n"
         "window, dialog, popover { font-family: Manrope, Cantarell, sans-serif; }\n"
         "window { border-radius: 0; }\n"
-        "button { border-radius: 12px; }\n"
-        ".card, list.boxed-list, .boxed-list { border-radius: 18px; }\n"
+        "button { border-radius: 8px; }\n"
+        ".card, list.boxed-list, .boxed-list { border-radius: 8px; }\n"
         "headerbar { box-shadow: none; }\n"
     )
     return (
         MARK
-        + _defines(DARK)
+        + _defines(dark())
         + ":root {\n"
-        + _vars(DARK)
+        + _vars(dark())
         + "}\n"
         + "@media (prefers-color-scheme: dark) {\n:root {\n"
-        + _vars(DARK)
+        + _vars(dark())
         + "}\n}\n"
         + "@media (prefers-color-scheme: light) {\n:root {\n"
-        + _vars(LIGHT)
+        + _vars(light())
         + "}\n}\n"
         + shape
     )
 
 
 def gtk3_css() -> str:
-    p = DARK
+    p = dark()
     names = {
         "theme_bg_color": p["window_bg"],
         "theme_fg_color": p["window_fg"],
@@ -147,7 +154,7 @@ def _rgb(hex_colour: str) -> str:
 
 
 def kdeglobals() -> str:
-    p = DARK
+    p = dark()
     groups = {
         "Window": (p["window_bg"], p["window_fg"]),
         "View": (p["view_bg"], p["window_fg"]),
@@ -196,8 +203,7 @@ def applied(home: pathlib.Path) -> bool:
     return (home / STATE).exists()
 
 
-def apply(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
-    """Write the Folio look; keep what it replaces (once) to put back later."""
+def _write_files(home: pathlib.Path) -> None:
     for rel in FILES:
         path = home / rel
         backup = path.with_name(path.name + ".before-folio")
@@ -207,6 +213,21 @@ def apply(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
         tmp = path.with_name(path.name + ".tmp-folio")
         tmp.write_text(CONTENT[rel]())
         tmp.replace(path)
+
+
+def rewrite(home: pathlib.Path) -> bool:
+    """The interface's colours changed: write the look's files again where it is on (the apps
+    take it when they start again; GTK 4 apps that watch their stylesheet at once). Whether it
+    was on."""
+    if not applied(home):
+        return False
+    _write_files(home)
+    return True
+
+
+def apply(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
+    """Write the Folio look; keep what it replaces (once) to put back later."""
+    _write_files(home)
     state = home / STATE
     saved = {}
     if state.exists():

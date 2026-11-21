@@ -1,7 +1,7 @@
 //! Folio's notification shade: what it holds (pure). The readings come from
 //! [`crate::shadeinfo`] (duo-wc reads them itself), the notifications from OpenDuo's
-//! notification service (`set_notifications`); this turns them into the quick icons of the first
-//! pull, the setting tiles of the second, the cards, and decides which face each panel shows
+//! notification service (`set_notifications`); this turns them into the cards of the first pull,
+//! the setting tiles of the second, and decides which face each panel shows
 //! (mockup board 9, as Folio's Python shade had it: shell/duo-folio shademodel.py before
 //! 2026-11-21).
 
@@ -64,23 +64,6 @@ pub struct Readings {
     pub player: Option<Player>,
 }
 
-/// A round icon of the first pull.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Tile {
-    /// What it switches.
-    pub key: &'static str,
-    /// Its symbolic icon.
-    pub icon: &'static str,
-    /// Its accessible name.
-    pub label: &'static str,
-    /// On.
-    pub on: bool,
-    /// The phone has it.
-    pub available: bool,
-    /// Amber when on (the pen), else Tide.
-    pub accent: bool,
-}
-
 /// A tile of the second pull: a title and what it is set to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Setting {
@@ -123,40 +106,6 @@ pub const MAX_NOTES: usize = 50;
 pub const MAX_ACTIONS: usize = 3;
 /// The longest text kept (characters).
 pub const MAX_TEXT: usize = 200;
-
-/// The quick icons of the first pull.
-pub fn quick(r: &Readings) -> Vec<Tile> {
-    let tile = |key, icon, label, on: bool, available: bool, accent: bool| Tile {
-        key,
-        icon,
-        label,
-        on,
-        available,
-        accent,
-    };
-    vec![
-        tile("wifi", "network-wireless-symbolic", "Wi-Fi", r.wifi == Some(true), r.wifi.is_some(), false),
-        tile(
-            "bluetooth",
-            "bluetooth-active-symbolic",
-            "Bluetooth",
-            r.bluetooth == Some(true),
-            r.bluetooth.is_some(),
-            false,
-        ),
-        tile("dnd", "notifications-disabled-symbolic", "Do not disturb", r.dnd, true, false),
-        tile("torch", "media-flash-symbolic", "Flashlight", r.torch == Some(true), r.torch.is_some(), false),
-        tile(
-            "rotate",
-            "rotation-allowed-symbolic",
-            "Rotation",
-            r.rotate_auto == Some(true),
-            r.rotate_auto.is_some(),
-            false,
-        ),
-        tile("pen", "document-edit-symbolic", "Finger writes", r.finger_writes, true, true),
-    ]
-}
 
 fn on_off(on: bool) -> String {
     if on { "On" } else { "Off" }.to_owned()
@@ -284,7 +233,7 @@ pub fn parse_notes(v: &Value) -> Vec<Note> {
 /// Which face a panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Face {
-    /// The first pull: the quick icons, the notifications, what plays.
+    /// The first pull: the notifications, what plays.
     Notes,
     /// The second: brightness and every setting.
     Settings,
@@ -333,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_icons_and_settings_as_folio_had_them() {
+    fn settings_as_folio_had_them() {
         let r = Readings {
             wifi: Some(true),
             wifi_name: "Home".into(),
@@ -344,14 +293,6 @@ mod tests {
             mobile: Mobile { present: true, locked: false, data_on: true, tech: "lte".into() },
             ..Readings::default()
         };
-        let q = quick(&r);
-        assert_eq!(
-            q.iter().map(|t| t.key).collect::<Vec<_>>(),
-            vec!["wifi", "bluetooth", "dnd", "torch", "rotate", "pen"]
-        );
-        assert!(q[0].on && !q[1].on);
-        assert!(!q[3].available, "no torch: not available");
-        assert!(q[5].accent && q[5].on);
         let s = settings(&r);
         let sub = |k: &str| s.iter().find(|t| t.key == k).unwrap().subtitle.clone();
         assert_eq!(sub("wifi"), "Home");

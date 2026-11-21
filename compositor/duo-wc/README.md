@@ -465,7 +465,12 @@ notifications, dock, lock screen client, the overview's card labels) is
     back panel's touches stay ignored.
   - The rounded boxes (preview, shadow, the arrow's ring, the overview's
     card frames and corners) are one small GLES pixel shader (`fx.rs`;
-    rounded-box distance, border, soft edge, or the corner mask).
+    rounded-box distance, border, soft edge, or the corner mask). Smithay
+    hands the shader its area in logical px; the shader scales it to
+    physical px itself (`scale`), the unit of its radius, border and
+    softness. Until 2026-11-21 it took the area for physical px, so every
+    radius, border and shadow was drawn `scale` times too large (2.5 x on
+    the phone): Folio's 8 px corners measured 20 px on a screenshot.
 - **Two windows on one panel** (`split.rs` pure, `tiling.rs` live;
   milestone 5). A panel can be shared by two windows, **side by side or one
   above the other**; otherwise the phone rule stays (one window per panel,
@@ -1192,6 +1197,14 @@ shared with Folio's keyboard). The design: `docs/superpowers/specs/2026-11-21-fo
   labels, shape, hidden apps), written by the dock and by Duo Settings > Dock & apps, read again
   when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) for testing.
 
+- **Closing with a swipe.** A finger on the open drawer that goes back towards the edge the
+  drawer came in from, or down (stacked the drawer comes in from the side, the phone's hardware
+  bottom), carries it away: the drawer first, then the dock, the opening pull backwards (a grid
+  scrolled down scrolls back first). Let go, the drawer settles on the drawers' rules and the
+  dock stays unless the finger took it more than half away (`carry_axes`, `carried`).
+  Tried on the phone stacked: a swipe down on the drawer slid it out to its side and left the
+  dock (2026-11-21).
+
 Tried on the phone (2026-11-21, stacked, synthetic touches): the dock and the drawer drawn with
 the real icons, the hinge between two rows, a launch (on the panel touched, under half a second),
 the short swipe over an app bringing the dock, the long swipe on the home screen, search typed
@@ -1199,6 +1212,31 @@ with the keyboard, back closing the drawer then the dock. Not tried: side by sid
 menu, moving icons, scrolling, the frame times while the dock follows the finger (duo-wc logs
 frame timings only during rotations).
 
+
+## Folio's look: corners and colours
+
+Everything duo-wc draws for Folio (the shade, the dock and the app drawer, the keyboard,
+multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
+
+- **One corner radius**, `CORNER` = 8 logical px (the owner, 2026-11-21: the corners "should all
+  be 8px", they felt haphazard). What is square on purpose stays square (windows, multitasking
+  cards, the glass over a whole panel); a shape smaller than two corners (a slider's track, a
+  dot) rounds to its half. The shade's round quick icons are gone: every one was also a tile on
+  the settings face.
+- **The interface's colours** by role (background, surface, raised, text, muted, accent,
+  attention), Night's by default, from `~/.config/duo-folio/colours.json`, which Duo Settings >
+  Appearance > Interface colours writes (presets Night, Ink, Forest, Plum, Ember, Paper, or each
+  colour by hand). duo-wc looks at the file at most every 2 s and draws again in the new colours
+  (the keyboard, the dock and the drawer, the shade and its tinted icons); a role the file lacks
+  or gets wrong keeps Night's. Folio's own screens and the apps' look follow the same file
+  (shell/duo-folio `tokens.apply_colours`); the Journal's paper, the keyboard's Paper theme and
+  the pens keep their own colours.
+
+Tried on the phone (2026-11-21, stacked): the shade and the drawer at 8 px, Plum written through
+Settings' module reaching the shade, the drawer, Today and the bar within seconds and the apps'
+stylesheet, and back to Night when the file went. Not tried: the Paper preset on the phone, a
+colour picked in Settings by hand on the phone (tried in Settings' GTK test), the keyboard in
+other colours.
 ## Folio's notification shade (2026-11-21)
 
 With Folio as the shell duo-wc draws and drives the notification shade itself (`shadestate.rs`,
@@ -1210,7 +1248,7 @@ with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`; mockup board 9
   the lower's; a finger let go near the hinge is picked up by a finger on the lower panel's top
   within 300 ms (the two digitizers see two touches). Side by side both panels come down
   together. A second pull on one panel turns its notes to every setting.
-- **Faces.** Two panels: the notes (date, quick icons, notifications, what plays) on one, every
+- **Faces.** Two panels: the notes (date, notifications, what plays) on one, every
   setting (the time, the gear, brightness, tiles; four across on a wide panel) on the other,
   stacked the settings above. One panel: the notes first.
 - **Readings** are duo-wc's own, read on a thread every 3 s while the screen is lit and Folio is
@@ -1220,7 +1258,7 @@ with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`; mockup board 9
   (busctl on the session bus). **Switches** go through `duo-shell-helper` (sudo -n), gsettings,
   the torch LED and MPRIS; a tile shows the new state at once and is read back after.
 - **Touches** while it is down are its own, except a pull from the top edge (the second pull) and
-  a back swipe: tiles and quick icons, the brightness slider (sent at most every 120 ms and on the
+  a back swipe: tiles, the brightness slider (sent at most every 120 ms and on the
   lift), scrolling the notes (cut at the list's edges), a card opens its notification, x dismisses
   it, its buttons, Clear all, the gear opens Settings, play and pause; a tap below the cards, a push
   up (judged on the panel under the finger) or back puts it away.

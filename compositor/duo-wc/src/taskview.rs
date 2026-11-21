@@ -273,21 +273,30 @@ pub const CLASSIC: Look = Look {
     zone: crate::fx::ZONE_CLASSIC,
 };
 
-/// Folio's (shell/duo-folio tokens): Night glass behind (half Night over the blur of the home
-/// screen: the owner, 2026-11-21, multitasking felt cut off from the rest), Slab placeholders,
-/// the Tide accent; square cards and zones, as Folio's windows are square on the panels.
-pub const FOLIO: Look = Look {
-    background: [0.059 * 0.5, 0.082 * 0.5, 0.149 * 0.5, 0.5],
-    placeholder: [0.106, 0.141, 0.251, 1.0],
-    accent: [0.180, 0.490, 0.455, 1.0],
-    radius: 0.0,
-    zone: crate::fx::ZONE_FOLIO,
-};
+/// Folio's, in the interface's colours ([`crate::look`]): Night glass behind (half Night over
+/// the blur of the home screen: the owner, 2026-11-21, multitasking felt cut off from the rest),
+/// Surface placeholders, the accent; square cards, as Folio's windows are square on the panels.
+pub fn folio() -> Look {
+    let ui = crate::look::palette();
+    // Night's glance surface; another palette's between its background and its surface
+    let night = if ui == crate::look::Palette::NIGHT {
+        [0.059, 0.082, 0.149]
+    } else {
+        crate::look::mix(ui.background, ui.surface, 0.4)
+    };
+    Look {
+        background: [night[0] * 0.5, night[1] * 0.5, night[2] * 0.5, 0.5],
+        placeholder: crate::look::rgba(ui.surface, 1.0),
+        accent: crate::look::rgba(ui.accent, 1.0),
+        radius: 0.0,
+        zone: crate::fx::ZONE_FOLIO,
+    }
+}
 
 /// Folio's look when Folio's surfaces are on the panel (pure).
 pub fn look_of<'a>(mut namespaces: impl Iterator<Item = &'a str>) -> Look {
     if namespaces.any(|n| n.starts_with("duo-folio-")) {
-        FOLIO
+        folio()
     } else {
         CLASSIC
     }
@@ -432,7 +441,7 @@ pub fn elements(
             &format!("{name}/preview"),
             crate::fx::RoundedBox {
                 rect: p.inset(4.0),
-                radius: 16.0,
+                radius: crate::look::CORNER,
                 fill: crate::fx::premul(accent, 0.20),
                 edge: crate::fx::premul(accent, 0.85),
                 border: 2.5,
@@ -615,7 +624,7 @@ impl DuoWc {
     /// scrolling column of cards (overview::column_layout) and its swipes.
     fn overview_folio(&self, output: &Output) -> bool {
         let map = layer_map_for_output(output);
-        look_of(map.layers().map(|l| l.namespace())) == FOLIO
+        look_of(map.layers().map(|l| l.namespace())) == folio()
     }
 
     /// The panel's own windows' cards in Folio's column (its scroll) and the column's length.
@@ -1899,14 +1908,14 @@ mod tests {
     #[test]
     fn folio_look_when_folio_surfaces_are_there() {
         assert_eq!(super::look_of(["duo-dock", "duo-ambient"].into_iter()), super::CLASSIC);
-        assert_eq!(super::look_of(["duo-dock", "duo-folio-home"].into_iter()), super::FOLIO);
+        assert_eq!(super::look_of(["duo-dock", "duo-folio-home"].into_iter()), super::folio());
         assert_eq!(super::look_of(std::iter::empty()), super::CLASSIC);
     }
 
     #[test]
     #[allow(clippy::assertions_on_constants)] // the looks are constants: this pins their values
     fn folio_cards_square_drop_zones_fluent() {
-        let folio = super::FOLIO;
+        let folio = super::folio();
         assert_eq!(folio.radius, 0.0); // the cards stay square (the owner's)
                                        // the zones as Windows 11's: small rounded corners, a hairline, a quiet frosted
                                        // panel at rest that lifts in the accent when targeted, a shadow under the landing

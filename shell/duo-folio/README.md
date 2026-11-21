@@ -17,7 +17,7 @@ overview. The shade, the dock and the app drawer are duo-wc's own (Rust; see
 compositor/duo-wc/README.md, "Folio's notification shade"): Folio sends it the notifications
 (`shadefeed.py`, the trusted `set_notifications` request, on every change) and acts on what is
 tapped there (`shade_action`: open a notification, its buttons, dismiss, clear all, the pen
-setting, the SIM PIN). The shade follows mockup board 9: notes and quick icons on one panel,
+setting, the SIM PIN). The shade follows mockup board 9: the notes on one panel,
 every setting on the other (stacked: the settings above, one sheet over both panels); on one panel
 the notes come first and a second pull turns it to settings. Tried on the phone stacked with
 synthetic touches (2026-11-21); not side by side.
@@ -48,7 +48,15 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   `gesture.rs` (HOLD_MS), and Folio's span band in install.sh.
 
 The Folio look for every app: `duo-folio-theme apply|remove` (GTK 4 / libadwaita, GTK 3, Qt
-colours; square windows, no title-bar buttons); install.sh enable applies it, disable removes it.
+colours; square windows, 8 px corners on cards and buttons, no title-bar buttons); install.sh
+enable applies it, disable removes it.
+
+Colours: the interface's are the owner's (Settings > Appearance > Interface colours writes
+`~/.config/duo-folio/colours.json`). `tokens.apply_colours` puts them in Folio's tokens at the
+start and whenever the file changes (a file monitor): Folio's stylesheet is made again and the
+apps' look is written again (apps take it when they start again). duo-wc reads the same file
+(compositor/duo-wc/README.md, "Folio's look"). The Journal's paper and the pens keep their own
+colours. Every rounded corner in Folio's stylesheet is 8 px (tests/test_tokens.py checks it).
 
 The aim: Folio replaces the stock (classic) UI entirely, as an image or package the user switches
 to. Still classic underneath: notification banners, the volume display, the SIM PIN dialog, the

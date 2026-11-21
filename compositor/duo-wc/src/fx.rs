@@ -37,8 +37,11 @@ pub fn premul(c: [f32; 4], alpha: f32) -> [f32; 4] {
     [c[0] * alpha, c[1] * alpha, c[2] * alpha, alpha]
 }
 
-/// The rounded box shader. `size` (physical px), `alpha` come from the
-/// renderer; the rest are ours.
+/// The rounded box shader. `size` and `alpha` come from the renderer: `size` is the element's
+/// area in LOGICAL px (smithay's PixelShaderElement hands its logical area over unscaled), so
+/// `scale` (ours) turns it into physical px, the unit of `radius`, `border` and `soft` (and of
+/// the one-pixel edge smoothing). Until 2026-11-21 the shader took `size` for physical px: every
+/// radius, border and shadow came out `scale` times too large (2.5 x on the phone).
 const ROUNDED_SRC: &str = r#"
 precision mediump float;
 varying vec2 v_coords;
@@ -50,6 +53,7 @@ uniform float radius;
 uniform float border;
 uniform float soft;
 uniform float invert;
+uniform float scale;
 #if defined(DEBUG_FLAGS)
 uniform float tint;
 #endif
@@ -60,9 +64,10 @@ float box(vec2 p, vec2 b, float r) {
 }
 
 void main() {
-    vec2 p = v_coords * size - size * 0.5;
-    float r = min(radius, min(size.x, size.y) * 0.5 - soft);
-    float d = box(p, size * 0.5 - vec2(soft), max(r, 0.0));
+    vec2 px = size * (scale > 0.0 ? scale : 1.0);
+    vec2 p = v_coords * px - px * 0.5;
+    float r = min(radius, min(px.x, px.y) * 0.5 - soft);
+    float d = box(p, px * 0.5 - vec2(soft), max(r, 0.0));
     float cover = soft > 0.5 ? 1.0 - smoothstep(-soft, soft, d) : clamp(0.5 - d, 0.0, 1.0);
     if (invert > 0.5) {
         // Only outside the rounded box (corner masks).
@@ -147,6 +152,7 @@ impl Gfx {
                     UniformName::new("border", UniformType::_1f),
                     UniformName::new("soft", UniformType::_1f),
                     UniformName::new("invert", UniformType::_1f),
+                    UniformName::new("scale", UniformType::_1f),
                 ],
             ) {
                 Ok(program) => self.rounded = Some(program),
@@ -183,6 +189,7 @@ impl Gfx {
                 Uniform::new("border", (b.border * scale) as f32),
                 Uniform::new("soft", (b.soft * scale) as f32),
                 Uniform::new("invert", if b.invert { 1.0f32 } else { 0.0 }),
+                Uniform::new("scale", scale as f32),
             ]
         };
         match self.boxes.get_mut(key) {
@@ -446,13 +453,13 @@ pub fn back_arrow_elements(
         out.push(e);
     }
     let ring = Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0);
-    let fill = if arrow.armed { premul(ACCENT, 1.0) } else { [0.0, 0.0, 0.0, 0.0] };
+    let fill = if arrow.armed { premul(crate::look::accent(), 1.0) } else { [0.0, 0.0, 0.0, 0.0] };
     out.push(gfx.rounded(
         renderer,
         &format!("{}/back", arrow.output),
         RoundedBox {
             rect: ring,
-            radius: ring.w / 2.0,
+            radius: crate::look::CORNER,
             fill,
             edge: premul([1.0, 1.0, 1.0, 1.0], 0.25 * alpha),
             border: if arrow.armed { 0.0 } else { 1.5 },

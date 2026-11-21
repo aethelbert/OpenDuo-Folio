@@ -32,6 +32,7 @@ use crate::dockprefs::{self, Prefs};
 use crate::dockview::{self, Hit, Shown};
 use crate::drawermodel::{self, Edit, Layout, Space};
 use crate::gesture::Edge;
+use crate::look::{palette as pal, CORNER};
 use crate::overview::Rect;
 use crate::paint::{Item, Painter};
 use crate::render::Element;
@@ -71,6 +72,34 @@ struct DockTouch {
     gen: u64,
     /// It caught the drawer's grid while a fling still moved it.
     stopped_fling: bool,
+    /// It went down on the open drawer (its grid, an icon in it, its search field).
+    in_drawer: bool,
+    /// Carrying the drawer away ([`starts_closing`]).
+    closing: Option<Carry>,
+    /// Where the finger is from where it went down, over time (the speed it is let go at).
+    moves: Vec<(Instant, f64, f64)>,
+}
+
+/// A finger carrying the drawer away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Carry {
+    /// The direction it carries it ([`carry_axes`]).
+    axis: (f64, f64),
+    /// The finger's travel that takes it all the way.
+    depth: f64,
+}
+
+impl Carry {
+    /// How far the finger moved along the carry, `dx`, `dy` from where it went down.
+    fn along(&self, dx: f64, dy: f64) -> f64 {
+        dx * self.axis.0 + dy * self.axis.1
+    }
+
+    /// Its speed along the carry (px/s) from the finger's `moves`.
+    fn speed(&self, moves: &[(Instant, f64, f64)]) -> f64 {
+        let along: Vec<(Instant, f64)> = moves.iter().map(|(t, dx, dy)| (*t, self.along(*dx, *dy))).collect();
+        velocity(&along)
+    }
 }
 
 /// An icon's menu, open.
@@ -221,6 +250,55 @@ pub fn lift_action(scrolling: bool, moved: bool, stopped_fling: bool) -> Lift {
     } else {
         Lift::Tap
     }
+}
+
+/// Whether a finger on the open drawer starts to carry it away: `toward` its edge (the dock's,
+/// where it came in from) and `across` px from where it went down, `free` when the grid does not
+/// scroll that way first (a grid scrolled down: a swipe down scrolls it back). Past the slop,
+/// more towards the edge than across.
+pub fn starts_closing(toward: f64, across: f64, free: bool) -> bool {
+    free && toward > SLOP && toward > across.abs()
+}
+
+/// The directions a finger carries the open drawer away in, first tried first: back towards the
+/// edge it came in from (the opening pull backwards), and, when that edge is a side (stacked
+/// panels: the phone's hardware bottom), down as well (the owner: "swiping down on the app
+/// drawer should close it").
+pub fn carry_axes(edge: Edge) -> Vec<(f64, f64)> {
+    let back = away(edge);
+    if edge.is_side() {
+        vec![back, (0.0, 1.0)]
+    } else {
+        vec![back]
+    }
+}
+
+/// Whether the drawer's grid lets a carry along `axis` go first: the grid scrolls up and down
+/// (`scroll` of `max`), so down only at its top and up only at its end; sideways always.
+pub fn carry_free(axis: (f64, f64), scroll: f64, max: f64) -> bool {
+    if axis.1 > 0.5 {
+        scroll <= 0.5
+    } else if axis.1 < -0.5 {
+        scroll >= max - 0.5
+    } else {
+        true
+    }
+}
+
+/// (drawer, dock) shown, 0..1, while a finger carries the drawer `toward` px towards its edge:
+/// the opening pull backwards. The drawer goes first, at the finger (its sheet `depth` px
+/// deep), then, after the same gap as on the way up, the dock (`dock_depth` px).
+pub fn carried(toward: f64, depth: f64, dock_depth: f64) -> (f64, f64) {
+    let t = toward.max(0.0);
+    let drawer = (1.0 - t / depth.max(1.0)).clamp(0.0, 1.0);
+    let dock = (1.0 - (t - depth - DRAWER_AFTER) / dock_depth.max(1.0)).clamp(0.0, 1.0);
+    (drawer, dock)
+}
+
+/// Whether the dock stays when the finger that carried the drawer away lifts with the dock
+/// `shown` (0..1): unless it went more than half away (`always`: it stays).
+pub fn dock_stays_after_carry(shown: f64, always: bool) -> bool {
+    always || shown > 0.5
 }
 
 /// Whether a shell surface in the overlay layer (drawn in front of the dock) puts the dock away
@@ -681,6 +759,22 @@ impl DuoWc {
     }
 
     /// Bring the dock's state up to date for the next frame (each turn of the loop).
+    /// The interface's colours looked at again ([`crate::look::refresh`]): changed, what was
+    /// drawn with the old ones is made again (the keyboard, the dock and the drawer, the shade,
+    /// the tinted icons).
+    pub fn look_update(&mut self) {
+        if !crate::look::refresh(Instant::now()) {
+            return;
+        }
+        info!("the interface's colours changed");
+        self.osk_restyle();
+        self.dock.views.clear();
+        self.dock.painter.forget_images();
+        self.dock.pending.clear();
+        self.shade_restyle();
+        self.queue_redraw_all();
+    }
+
     pub fn dock_update(&mut self) {
         let now = Instant::now();
         // the settings (always shown?) looked at now and then while it is away
@@ -831,8 +925,8 @@ impl DuoWc {
                     if !has(key) {
                         *item = Item::Box {
                             rect: *rect,
-                            radius: rect.w * 0.25,
-                            fill: dockview::RAISED,
+                            radius: CORNER,
+                            fill: pal().raised,
                             alpha: 1.0,
                             edge: None,
                         };
@@ -963,11 +1057,13 @@ impl DuoWc {
         let hit = self.dock.views.get(output).map(|v| dockview::hit(&v.hits, x, y)).unwrap_or(Hit::Outside);
         self.dock.gen += 1;
         let gen = self.dock.gen;
+        let in_drawer = match hit {
+            Hit::Window | Hit::Search => true,
+            Hit::App(_) => self.dock_hit_in_drawer(output, x, y),
+            _ => false,
+        };
         let scrolling = match hit {
-            Hit::Window => self.dock.drawer.as_ref().map(|d| d.scroll),
-            Hit::App(_) if self.dock_hit_in_drawer(output, x, y) => {
-                self.dock.drawer.as_ref().map(|d| d.scroll)
-            }
+            Hit::Window | Hit::App(_) if in_drawer => self.dock.drawer.as_ref().map(|d| d.scroll),
             _ => None,
         };
         self.dock.touches.insert(
@@ -983,6 +1079,9 @@ impl DuoWc {
                 samples: vec![(Instant::now(), y)],
                 gen,
                 stopped_fling: false,
+                in_drawer,
+                closing: None,
+                moves: vec![(Instant::now(), 0.0, 0.0)],
             },
         );
         let mut stopped_fling = false;
@@ -1055,7 +1154,18 @@ impl DuoWc {
         let (x, y) = (at.x - origin.x as f64, at.y - origin.y as f64);
         let moved = t.moved || (x - t.start.0).hypot(y - t.start.1) > SLOP;
         let mut reorder = t.reorder;
-        if let (Some(start_scroll), Some(d), Some(l)) =
+        let (dx, dy) = (x - t.start.0, y - t.start.1);
+        let closing = t.closing.or_else(|| self.drawer_carry(&t, dx, dy));
+        if let Some(carry) = closing {
+            // the drawer follows the finger away, then the dock: the opening pull backwards
+            let (drawer, dock) = carried(carry.along(dx, dy), carry.depth, DOCK_DEPTH);
+            if let Some(d) = self.dock.drawer.as_mut() {
+                d.pulled = Some(drawer);
+                d.typing = false;
+            }
+            self.dock.menu = None;
+            self.dock.pulled = Some(if self.dock.prefs.always { 1.0 } else { dock });
+        } else if let (Some(start_scroll), Some(d), Some(l)) =
             (t.scrolling, self.dock.drawer.as_mut(), self.dock.layout.as_ref())
         {
             let max = drawermodel::max_scroll(l, self.dock.found.len());
@@ -1071,10 +1181,67 @@ impl DuoWc {
             t.at = (x, y);
             t.moved = moved;
             t.reorder = reorder;
+            t.closing = closing;
             t.samples.push((Instant::now(), y));
+            t.moves.push((Instant::now(), dx, dy));
         }
         self.queue_redraw_all();
         true
+    }
+
+    /// The carry this finger starts on the open drawer, `dx`, `dy` from where it went down
+    /// ([`carry_axes`], [`starts_closing`]), else None.
+    fn drawer_carry(&self, t: &DockTouch, dx: f64, dy: f64) -> Option<Carry> {
+        if !t.in_drawer || t.reorder || self.dock.menu.is_some() {
+            return None;
+        }
+        let d = self.dock.drawer.as_ref().filter(|d| d.on == t.output && d.open.to > 0.5)?;
+        if d.pulled.is_some() {
+            return None;
+        }
+        let l = self.dock.layout.as_ref()?;
+        let edge = self.home_edge(&t.output);
+        let scroll = t.scrolling.unwrap_or(d.scroll);
+        let max = drawermodel::max_scroll(l, self.dock.found.len());
+        carry_axes(edge).into_iter().find_map(|axis| {
+            let toward = dx * axis.0 + dy * axis.1;
+            let across = dx * axis.1.abs() + dy * axis.0.abs();
+            if !starts_closing(toward, across, carry_free(axis, scroll, max)) {
+                return None;
+            }
+            // back towards its edge: the sheet at the finger; down off a side edge: half the
+            // sheet's height takes it all the way (it slides out sideways meanwhile)
+            let back = away(edge);
+            let depth = if axis == back {
+                (if edge.is_side() { l.window.w } else { l.window.h }) + drawermodel::SHEET_SIDE
+            } else {
+                l.window.h * 0.5
+            };
+            Some(Carry { axis, depth: depth.max(1.0) })
+        })
+    }
+
+    /// The finger that carried the drawer away lifted (at `speed` px/s towards its edge, the
+    /// sheet `depth` px deep), or went: the drawer settles open or away on the drawers' rules,
+    /// the dock stays unless it was carried mostly away. Both move on from where the finger left
+    /// them, on their springs: the opening backwards.
+    fn drawer_let_go(&mut self, speed: f64, depth: f64) {
+        let now = Instant::now();
+        let mut drawer_stays = false;
+        if let Some(d) = self.dock.drawer.as_mut() {
+            if let Some(open) = d.pulled.take() {
+                let per_second = -speed / depth.max(1.0);
+                drawer_stays = crate::drawer::settles_open(open, per_second);
+                d.open = Spring::moving(open, per_second, if drawer_stays { 1.0 } else { 0.0 }, now, SETTLE);
+            }
+        }
+        if let Some(shown) = self.dock.pulled.take() {
+            let stays = drawer_stays || dock_stays_after_carry(shown, self.dock.prefs.always);
+            let per_second = if shown < 1.0 { -speed / DOCK_DEPTH } else { 0.0 };
+            self.dock.reveal = Spring::moving(shown, per_second, if stays { 1.0 } else { 0.0 }, now, SETTLE);
+        }
+        info!(drawer = drawer_stays, speed, "drawer carried and let go");
+        self.queue_redraw_all();
     }
 
     /// A pinned app moved along the dock to where the finger is.
@@ -1113,6 +1280,10 @@ impl DuoWc {
         let now = Instant::now();
         if t.reorder {
             self.dock_save();
+            return true;
+        }
+        if let Some(carry) = t.closing {
+            self.drawer_let_go(carry.speed(&t.moves), carry.depth);
             return true;
         }
         let lift = lift_action(t.scrolling.is_some(), t.moved, t.stopped_fling);
@@ -1189,6 +1360,10 @@ impl DuoWc {
 
     /// Every finger on the dock went (a cancel).
     pub fn dock_touch_cancel(&mut self) {
+        // a drawer being carried settles where the finger left it
+        if let Some(carry) = self.dock.touches.values().find_map(|t| t.closing) {
+            self.drawer_let_go(0.0, carry.depth);
+        }
         let slots: Vec<u32> = self.dock.touches.keys().copied().collect();
         for slot in slots {
             self.touch_slots.remove(&slot);
@@ -1277,6 +1452,63 @@ mod tests {
         assert_eq!(lift_action(false, false, false), Lift::Tap);
         // moved without scrolling (a menu's finger, a drag): nothing
         assert_eq!(lift_action(false, true, false), Lift::Nothing);
+    }
+
+    #[test]
+    fn a_swipe_towards_the_edge_carries_the_drawer() {
+        // down (towards the dock's edge) past the slop, more than sideways: it goes
+        assert!(starts_closing(SLOP + 1.0, 2.0, true));
+        // not yet, or mostly sideways, or away from the edge: no
+        assert!(!starts_closing(SLOP - 1.0, 0.0, true));
+        assert!(!starts_closing(30.0, 40.0, true));
+        assert!(!starts_closing(-30.0, 0.0, true));
+        // a grid scrolled down: the swipe scrolls it back first
+        assert!(!starts_closing(40.0, 0.0, false));
+    }
+
+    #[test]
+    fn a_drawer_from_a_side_also_goes_on_a_swipe_down() {
+        // up from the bottom: down carries it back; in from a side (stacked panels, the
+        // hardware bottom): back towards that side, or down
+        assert_eq!(carry_axes(Edge::Bottom), vec![(0.0, 1.0)]);
+        assert_eq!(carry_axes(Edge::Top), vec![(0.0, -1.0)]);
+        assert_eq!(carry_axes(Edge::Right), vec![(1.0, 0.0), (0.0, 1.0)]);
+        assert_eq!(carry_axes(Edge::Left), vec![(-1.0, 0.0), (0.0, 1.0)]);
+    }
+
+    #[test]
+    fn a_scrolled_grid_scrolls_before_it_goes() {
+        // the grid scrolls up and down: down only at its top, up only at its end
+        assert!(carry_free((0.0, 1.0), 0.0, 500.0));
+        assert!(!carry_free((0.0, 1.0), 120.0, 500.0));
+        assert!(carry_free((0.0, -1.0), 500.0, 500.0));
+        assert!(!carry_free((0.0, -1.0), 0.0, 500.0));
+        // sideways: always
+        assert!(carry_free((1.0, 0.0), 120.0, 500.0));
+    }
+
+    #[test]
+    fn the_drawer_goes_first_then_the_dock() {
+        // the opening pull backwards: the drawer follows the finger, then the dock goes
+        let depth = 600.0;
+        assert_eq!(carried(0.0, depth, DOCK_DEPTH), (1.0, 1.0));
+        assert_eq!(carried(-20.0, depth, DOCK_DEPTH), (1.0, 1.0));
+        let (drawer, dock) = carried(300.0, depth, DOCK_DEPTH);
+        assert!((drawer - 0.5).abs() < 1e-9 && dock == 1.0, "{drawer} {dock}");
+        // the drawer gone, the dock waits the same gap as on the way up
+        assert_eq!(carried(depth + DRAWER_AFTER, depth, DOCK_DEPTH), (0.0, 1.0));
+        let (_, half) = carried(depth + DRAWER_AFTER + DOCK_DEPTH / 2.0, depth, DOCK_DEPTH);
+        assert!((half - 0.5).abs() < 1e-9, "{half}");
+        assert_eq!(carried(depth * 3.0, depth, DOCK_DEPTH), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_carried_dock_stays_unless_mostly_gone() {
+        assert!(dock_stays_after_carry(1.0, false));
+        assert!(dock_stays_after_carry(0.6, false));
+        assert!(!dock_stays_after_carry(0.4, false));
+        // always shown: it stays
+        assert!(dock_stays_after_carry(0.0, true));
     }
 
     #[test]

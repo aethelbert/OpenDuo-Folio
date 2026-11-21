@@ -6,23 +6,9 @@
 use crate::apps::App;
 use crate::dockmodel::Slot;
 use crate::drawermodel::{self, Layout, Space};
+use crate::look::{palette as pal, CORNER};
 use crate::overview::Rect;
-use crate::paint::{Item, Rgb};
-
-const fn rgb(hex: u32) -> Rgb {
-    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
-}
-
-/// Folio's tokens (shell/duo-folio/duofolio/tokens.py).
-pub const OFF: Rgb = rgb(0x050810);
-/// Tiles on Night: the dock, the drawer.
-pub const SLAB: Rgb = rgb(0x1B2440);
-/// Buttons, the search field, the menu.
-pub const RAISED: Rgb = rgb(0x263152);
-/// Secondary text, the running dot, the divider.
-pub const MIST: Rgb = rgb(0xA3ADC2);
-/// Text on dark.
-pub const TEXT: Rgb = rgb(0xEEF1F7);
+use crate::paint::Item;
 
 /// The dock's glass: how much Slab over the blur behind it.
 pub const GLASS: f32 = 0.62;
@@ -72,7 +58,7 @@ pub fn dock(
     for (_, r) in strip.iter().filter(|(o, _)| o == output) {
         vertical = r.h > r.w;
         // glass: Slab over the blur of what is behind (crate::dockstate), as the keyboard's Glass
-        items.push(Item::Box { rect: *r, radius: 18.0, fill: SLAB, alpha: GLASS, edge: None });
+        items.push(Item::Box { rect: *r, radius: CORNER, fill: pal().surface, alpha: GLASS, edge: None });
     }
     for (i, _, r) in placed.iter().filter(|(_, o, _)| o == output) {
         let (cx, cy) = r.center();
@@ -86,7 +72,13 @@ pub fn dock(
                     } else {
                         Rect::new(cx - 3.0, icon.y + icon.h + 3.0, 6.0, 6.0)
                     };
-                    items.push(Item::Box { rect: dot, radius: 3.0, fill: MIST, alpha: 1.0, edge: None });
+                    items.push(Item::Box {
+                        rect: dot,
+                        radius: 3.0,
+                        fill: pal().muted,
+                        alpha: 1.0,
+                        edge: None,
+                    });
                 }
                 hits.push((*r, Hit::App(id.clone())));
             }
@@ -96,16 +88,28 @@ pub fn dock(
                 } else {
                     Rect::new(cx - 1.0, r.y + 14.0, 2.0, r.h - 28.0)
                 };
-                items.push(Item::Box { rect: line, radius: 1.0, fill: MIST, alpha: 0.5, edge: None });
+                items.push(Item::Box { rect: line, radius: 1.0, fill: pal().muted, alpha: 0.5, edge: None });
             }
             Some(Slot::Drawer) => {
-                items.push(Item::Box { rect: icon, radius: 12.0, fill: RAISED, alpha: 1.0, edge: None });
+                items.push(Item::Box {
+                    rect: icon,
+                    radius: CORNER,
+                    fill: pal().raised,
+                    alpha: 1.0,
+                    edge: None,
+                });
                 // a 3 x 3 grid of dots: the apps
                 for row in 0..3 {
                     for col in 0..3 {
                         let d =
                             Rect::new(cx - 13.0 + col as f64 * 10.0, cy - 13.0 + row as f64 * 10.0, 6.0, 6.0);
-                        items.push(Item::Box { rect: d, radius: 1.5, fill: MIST, alpha: 1.0, edge: None });
+                        items.push(Item::Box {
+                            rect: d,
+                            radius: 1.5,
+                            fill: pal().muted,
+                            alpha: 1.0,
+                            edge: None,
+                        });
                     }
                 }
                 hits.push((*r, Hit::Drawer));
@@ -173,25 +177,28 @@ pub fn drawer(
     let mut v = DrawerView::default();
     let window = loc(l.window);
     let shadow = Rect::new(window.x, window.y + 6.0, window.w, window.h);
-    v.frame.push(Item::Box { rect: shadow, radius: drawermodel::RADIUS, fill: OFF, alpha: 0.2, edge: None });
+    v.frame.push(Item::Box {
+        rect: shadow,
+        radius: drawermodel::RADIUS,
+        fill: pal().background,
+        alpha: 0.2,
+        edge: None,
+    });
     v.frame.push(Item::Box {
         rect: window,
         radius: drawermodel::RADIUS,
-        fill: SLAB,
+        fill: pal().surface,
         alpha: SHEET_GLASS,
         edge: None,
     });
     let search = loc(l.search);
     if shows(&search) {
-        v.frame.push(Item::Box {
-            rect: search,
-            radius: drawermodel::SEARCH_H / 2.0,
-            fill: RAISED,
-            alpha: 1.0,
-            edge: None,
-        });
-        let (text, colour) =
-            if query.is_empty() { ("Search apps".to_owned(), MIST) } else { (query.to_owned(), TEXT) };
+        v.frame.push(Item::Box { rect: search, radius: CORNER, fill: pal().raised, alpha: 1.0, edge: None });
+        let (text, colour) = if query.is_empty() {
+            ("Search apps".to_owned(), pal().muted)
+        } else {
+            (query.to_owned(), pal().text)
+        };
         v.frame.push(Item::Text { rect: search, text, size: 15.0, colour });
     }
     if let Some((_, _, clip)) =
@@ -212,7 +219,7 @@ pub fn drawer(
                     rect: label,
                     text: cut(&app.name, cell.w - 6.0, LABEL),
                     size: LABEL,
-                    colour: TEXT,
+                    colour: pal().text,
                 });
             }
             // the part of the cell inside the grid's clip takes the touch
@@ -269,17 +276,17 @@ pub fn menu(
     let mut items = vec![
         Item::Box {
             rect: Rect::new(x, y + 4.0, card_w, card_h),
-            radius: 14.0,
-            fill: OFF,
+            radius: CORNER,
+            fill: pal().background,
             alpha: 0.35,
             edge: None,
         },
-        Item::Box { rect: card, radius: 14.0, fill: RAISED, alpha: 1.0, edge: None },
+        Item::Box { rect: card, radius: CORNER, fill: pal().raised, alpha: 1.0, edge: None },
     ];
     let mut hits = Vec::new();
     for (n, (label, hit)) in rows.into_iter().enumerate() {
         let r = Rect::new(x, y + 4.0 + n as f64 * row_h, card_w, row_h);
-        items.push(Item::Text { rect: r, text: label.to_owned(), size: 15.0, colour: TEXT });
+        items.push(Item::Text { rect: r, text: label.to_owned(), size: 15.0, colour: pal().text });
         hits.push((r, hit));
     }
     (items, hits)
@@ -425,7 +432,7 @@ mod tests {
         let mist_boxes = |slots: &Vec<Slot>| {
             let (placed, strip) = side_dock(slots);
             let (items, _) = dock(&placed, slots, &strip, "DSI-1", &key);
-            items.iter().filter(|i| matches!(i, Item::Box { fill, .. } if *fill == MIST)).count()
+            items.iter().filter(|i| matches!(i, Item::Box { fill, .. } if *fill == pal().muted)).count()
         };
         assert_eq!(mist_boxes(&open), mist_boxes(&shut) + 1);
     }

@@ -47,8 +47,9 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::{Logical, Physical, Point, Rectangle};
 use tracing::{debug, info, warn};
 
-use crate::fx::{premul, RoundedBox, ACCENT};
+use crate::fx::{premul, RoundedBox};
 use crate::laptop::{self, AutoStep, Board, Ev, Kind, Layout, Menu, Mods, Origin};
+use crate::look::CORNER;
 use crate::render::Element;
 use crate::state::{window_data, DuoWc, Placement};
 use crate::trackpad::{Out, Pad};
@@ -1023,9 +1024,9 @@ fn key_elements(
             .collect();
         for (i, item) in menu.items.iter().enumerate() {
             let (fill, edge) = if touched.contains(&i) {
-                (premul(ACCENT, 0.85), premul(ACCENT, 1.0))
+                (premul(crate::look::accent(), 0.85), premul(crate::look::accent(), 1.0))
             } else if item.active {
-                (premul(ACCENT, 0.45), premul(ACCENT, 1.0))
+                (premul(crate::look::accent(), 0.45), premul(crate::look::accent(), 1.0))
             } else if item.configured {
                 (white(0.12), white(0.30))
             } else {
@@ -1034,7 +1035,15 @@ fn key_elements(
             out.push(laptop.gfx.rounded(
                 renderer,
                 &format!("lt/menu/{i}"),
-                RoundedBox { rect: item.cap, radius: 9.0, fill, edge, border: 1.0, soft: 0.0, invert: false },
+                RoundedBox {
+                    rect: item.cap,
+                    radius: CORNER,
+                    fill,
+                    edge,
+                    border: 1.0,
+                    soft: 0.0,
+                    invert: false,
+                },
                 scale,
             ));
         }
@@ -1043,9 +1052,9 @@ fn key_elements(
             "lt/menu",
             RoundedBox {
                 rect: menu.rect,
-                radius: 14.0,
+                radius: CORNER,
                 fill: [0.045, 0.05, 0.065, 1.0],
-                edge: premul(ACCENT, 0.6),
+                edge: premul(crate::look::accent(), 0.6),
                 border: 1.5,
                 soft: 0.0,
                 invert: false,
@@ -1062,11 +1071,11 @@ fn key_elements(
         };
         let special = !matches!(key.def.kind, Kind::Char);
         let (fill, edge, border) = if pressed {
-            (premul(ACCENT, 0.85), premul(ACCENT, 1.0), 1.0)
+            (premul(crate::look::accent(), 0.85), premul(crate::look::accent(), 1.0), 1.0)
         } else if on {
-            (premul(ACCENT, 0.32), premul(ACCENT, 0.95), 1.5)
+            (premul(crate::look::accent(), 0.32), premul(crate::look::accent(), 0.95), 1.5)
         } else if key.def.kind == Kind::Layout {
-            (premul(ACCENT, 0.16), premul(ACCENT, 0.38), 1.0)
+            (premul(crate::look::accent(), 0.16), premul(crate::look::accent(), 0.38), 1.0)
         } else if special {
             (white(0.05), white(0.10), 1.0)
         } else {
@@ -1075,7 +1084,7 @@ fn key_elements(
         out.push(laptop.gfx.rounded(
             renderer,
             &format!("lt/{i}"),
-            RoundedBox { rect: key.cap, radius: 7.0, fill, edge, border, soft: 0.0, invert: false },
+            RoundedBox { rect: key.cap, radius: CORNER, fill, edge, border, soft: 0.0, invert: false },
             scale,
         ));
     }
@@ -1083,7 +1092,15 @@ fn key_elements(
     out.push(laptop.gfx.rounded(
         renderer,
         "lt/pad",
-        RoundedBox { rect: layout.touchpad, radius: 18.0, fill, edge, border: 1.0, soft: 0.0, invert: false },
+        RoundedBox {
+            rect: layout.touchpad,
+            radius: CORNER,
+            fill,
+            edge,
+            border: 1.0,
+            soft: 0.0,
+            invert: false,
+        },
         scale,
     ));
     out

@@ -178,6 +178,11 @@ impl Osk {
 }
 
 impl DuoWc {
+    /// The interface's colours changed: the keyboard is drawn again in them.
+    pub fn osk_restyle(&mut self) {
+        self.osk.dirty = true;
+    }
+
     /// Folio claims the keyboard and (`draw`) asks duo-wc to draw it.
     pub fn set_osk_draw(&mut self, draw: bool) {
         if self.osk.draw != draw {

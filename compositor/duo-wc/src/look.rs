@@ -1,0 +1,238 @@
+//! Folio's look: one radius for every rounded corner, and the interface's colours.
+//!
+//! The owner picks the colours in Settings > Appearance (duo-settings colourprefs.py writes
+//! `$XDG_CONFIG_HOME/duo-folio/colours.json`; Folio's own GTK screens read the same file). duo-wc
+//! looks at the file at most every [`CHECK_EVERY`] ([`refresh`]) and draws with what it holds
+//! from then on; a role the file lacks or gets wrong keeps Night's colour. The Journal's paper
+//! and the keyboard's Paper theme keep their own colours: paper is paper.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde_json::Value;
+
+/// A colour, 0..1 per channel.
+pub type Rgb = [f32; 3];
+
+/// Every rounded corner, in logical px (the owner: "all 8px"). What was square on purpose (the
+/// apps' windows, the multitasking cards, the glass over a whole panel) stays square, and a
+/// shape smaller than two corners (a slider's track, a dot) rounds to its half.
+pub const CORNER: f64 = 8.0;
+
+/// How often the colours file is looked at.
+pub const CHECK_EVERY: Duration = Duration::from_secs(2);
+
+/// The interface's colours, by role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    /// The deepest: the keyboard's ground, the drawer's shadow (OLED black on Night).
+    pub background: Rgb,
+    /// The glass of the shade, the dock and the drawer; the slabs.
+    pub surface: Rgb,
+    /// Cards, tiles that are off, buttons.
+    pub raised: Rgb,
+    /// Text and symbolic icons.
+    pub text: Rgb,
+    /// Secondary text.
+    pub muted: Rgb,
+    /// On, in progress (Night's Tide).
+    pub accent: Rgb,
+    /// Needs you, the pen (Night's Amber).
+    pub attention: Rgb,
+}
+
+/// The roles, as the file names them.
+pub const ROLES: [&str; 7] = ["background", "surface", "raised", "text", "muted", "accent", "attention"];
+
+/// A colour from `0xRRGGBB`.
+pub const fn rgb(hex: u32) -> Rgb {
+    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
+}
+
+impl Palette {
+    /// Folio's own colours (the mockups' Night), the default.
+    pub const NIGHT: Palette = Palette {
+        background: rgb(0x050810),
+        surface: rgb(0x1B2440),
+        raised: rgb(0x263152),
+        text: rgb(0xEEF1F7),
+        muted: rgb(0xA3ADC2),
+        accent: rgb(0x2E7D74),
+        attention: rgb(0xE0A33A),
+    };
+
+    /// The text colour as bytes: the tint of the symbolic icons.
+    pub fn tint(&self) -> [u8; 3] {
+        self.text.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
+    fn role_mut(&mut self, role: &str) -> Option<&mut Rgb> {
+        Some(match role {
+            "background" => &mut self.background,
+            "surface" => &mut self.surface,
+            "raised" => &mut self.raised,
+            "text" => &mut self.text,
+            "muted" => &mut self.muted,
+            "accent" => &mut self.accent,
+            "attention" => &mut self.attention,
+            _ => return None,
+        })
+    }
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Palette::NIGHT
+    }
+}
+
+/// `c` with an opacity (straight RGBA, as [`crate::fx`] takes colours).
+pub fn rgba(c: Rgb, alpha: f32) -> [f32; 4] {
+    [c[0], c[1], c[2], alpha]
+}
+
+/// The accent now, opaque RGBA.
+pub fn accent() -> [f32; 4] {
+    rgba(palette().accent, 1.0)
+}
+
+/// `a` towards `b` by `t` (0: `a`, 1: `b`).
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// `#RRGGBB` (the `#` may be left out) as a colour.
+pub fn hex(s: &str) -> Option<Rgb> {
+    let s = s.trim();
+    let s = s.strip_prefix('#').unwrap_or(s);
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(s, 16).ok().map(rgb)
+}
+
+/// The colours a file's JSON holds: `{"surface": "#1B2440", ...}` (see [`ROLES`]; other keys,
+/// such as Settings' `preset`, are left alone). Anything missing or wrong: Night's.
+pub fn parse(json: &str) -> Palette {
+    let mut p = Palette::NIGHT;
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(json) else {
+        return p;
+    };
+    for role in ROLES {
+        if let (Some(value), Some(slot)) =
+            (map.get(role).and_then(Value::as_str).and_then(hex), p.role_mut(role))
+        {
+            *slot = value;
+        }
+    }
+    p
+}
+
+/// The colours file.
+pub fn path() -> PathBuf {
+    crate::dockprefs::config_home().join("duo-folio").join("colours.json")
+}
+
+/// The colours `path` holds (Night without a file).
+pub fn read_from(path: &Path) -> Palette {
+    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or(Palette::NIGHT)
+}
+
+static CURRENT: RwLock<Palette> = RwLock::new(Palette::NIGHT);
+/// When the file was last looked at, and its time then.
+static SEEN: Mutex<(Option<Instant>, Option<SystemTime>)> = Mutex::new((None, None));
+
+/// The colours now.
+pub fn palette() -> Palette {
+    *CURRENT.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Look at the colours file again if [`CHECK_EVERY`] has passed: true when the colours changed
+/// (what was drawn with the old ones has to be made again).
+pub fn refresh(now: Instant) -> bool {
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.0.is_some_and(|t| now.saturating_duration_since(t) < CHECK_EVERY) {
+        return false;
+    }
+    let first = seen.0.is_none();
+    seen.0 = Some(now);
+    let file = path();
+    let mtime = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if !first && mtime == seen.1 {
+        return false;
+    }
+    seen.1 = mtime;
+    let new = read_from(&file);
+    let mut current = CURRENT.write().unwrap_or_else(|e| e.into_inner());
+    if *current == new {
+        return false;
+    }
+    *current = new;
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_colours() {
+        assert_eq!(hex("#2E7D74"), Some(rgb(0x2E7D74)));
+        assert_eq!(hex("2e7d74"), Some(rgb(0x2E7D74)));
+        assert_eq!(hex(" #FFFFFF "), Some([1.0, 1.0, 1.0]));
+        assert_eq!(hex("#FFF"), None);
+        assert_eq!(hex("#GG0000"), None);
+        assert_eq!(hex(""), None);
+    }
+
+    #[test]
+    fn a_file_sets_the_roles_it_names() {
+        let p = parse(r##"{"preset": "plum", "accent": "#9C6ADE", "surface": "#261B33"}"##);
+        assert_eq!(p.accent, rgb(0x9C6ADE));
+        assert_eq!(p.surface, rgb(0x261B33));
+        // the rest stays Night
+        assert_eq!(p.text, Palette::NIGHT.text);
+        assert_eq!(p.attention, Palette::NIGHT.attention);
+    }
+
+    #[test]
+    fn a_wrong_file_or_role_keeps_night() {
+        assert_eq!(parse("not json"), Palette::NIGHT);
+        assert_eq!(parse("[1, 2]"), Palette::NIGHT);
+        let p = parse(r##"{"accent": "teal", "text": 12, "raised": "#000000"}"##);
+        assert_eq!(p.accent, Palette::NIGHT.accent);
+        assert_eq!(p.text, Palette::NIGHT.text);
+        assert_eq!(p.raised, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn every_role_can_be_set() {
+        let json = format!(
+            "{{{}}}",
+            ROLES.iter().map(|r| format!("\"{r}\": \"#010203\"")).collect::<Vec<_>>().join(", ")
+        );
+        let p = parse(&json);
+        let c = rgb(0x010203);
+        assert_eq!(
+            p,
+            Palette { background: c, surface: c, raised: c, text: c, muted: c, accent: c, attention: c }
+        );
+    }
+
+    #[test]
+    fn the_icons_take_the_text_colour() {
+        assert_eq!(Palette::NIGHT.tint(), [0xEE, 0xF1, 0xF7]);
+    }
+
+    #[test]
+    fn mixing() {
+        assert_eq!(mix([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0.25), [0.25, 0.25, 0.25]);
+        assert_eq!(mix(Palette::NIGHT.accent, [1.0; 3], 0.0), Palette::NIGHT.accent);
+    }
+
+    #[test]
+    fn no_file_is_night() {
+        assert_eq!(read_from(Path::new("/nonexistent/colours.json")), Palette::NIGHT);
+    }
+}

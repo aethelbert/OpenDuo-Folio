@@ -21,8 +21,8 @@ pub const TOP_BAR: f64 = 48.0;
 pub const MARGIN: f64 = 16.0;
 /// The window never covers more than this share of either dimension.
 pub const MAX_SHARE: f64 = 0.9;
-/// The window's corner radius (Folio's large radius).
-pub const RADIUS: f64 = 24.0;
+/// The window's corner radius (Folio's one radius, [`crate::look::CORNER`]).
+pub const RADIUS: f64 = crate::look::CORNER;
 /// The search field's height.
 pub const SEARCH_H: f64 = 44.0;
 /// Padding inside the window.

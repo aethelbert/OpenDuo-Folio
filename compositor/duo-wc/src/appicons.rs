@@ -202,9 +202,6 @@ pub fn locate(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Opt
     find(&format!("{name}-symbolic"), size_px, themes, pixmaps).map(|p| (p, true))
 }
 
-/// A symbolic icon used for a full-colour one: drawn light (on the dock's and the shade's glass).
-const SYMBOLIC_LIGHT: [u8; 3] = [0xEE, 0xF1, 0xF7];
-
 /// An icon file larger than this is not read (a notification may name any file: the phone has
 /// no swap).
 const MAX_ICON_BYTES: u64 = 4 << 20;
@@ -471,7 +468,9 @@ fn draw(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Ve
     let found = job.icon.as_deref().and_then(|name| locate(name, job.key.size_px, themes, pixmaps));
     let symbolic = found.as_ref().is_some_and(|(_, s)| *s);
     let mut pixels = draw_plain(job, found.map(|(p, _)| p), cache);
-    if let Some(rgb) = job.key.tint.or(symbolic.then_some(SYMBOLIC_LIGHT)) {
+    // a symbolic icon used for a full-colour one: in the text colour (on the dock's and the
+    // shade's glass)
+    if let Some(rgb) = job.key.tint.or(symbolic.then(|| crate::look::palette().tint())) {
         tint(&mut pixels, rgb);
     }
     pixels

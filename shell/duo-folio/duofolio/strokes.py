@@ -20,7 +20,7 @@ MIN_WIDTH = 0.0005
 MAX_WIDTH = 0.05
 VERSION = 1
 
-PEN_COLORS = {"ink": tokens.INK, "amber": tokens.AMBER, "tide": tokens.TIDE}
+PEN_COLORS = {"ink": tokens.INK, "amber": tokens.INK_AMBER, "tide": tokens.INK_TIDE}
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 

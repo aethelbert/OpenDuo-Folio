@@ -311,7 +311,7 @@ fn read_slow(r: &mut Readings) -> Option<bool> {
 /// A switch the shade flips.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Switch {
-    /// A quick icon or a setting tile (its key), turned to `on`.
+    /// A setting tile (its key), turned to `on`.
     Toggle(String, bool),
     /// The backlight, percent.
     Brightness(u32),

@@ -86,6 +86,39 @@ def main():
     spin(200)
     if calls[-1][2] != "light" or page.light.get_visible():
         failures.append("Light: %r, times visible %s" % (calls[-1], page.light.get_visible()))
+    # the interface's colours: a preset writes them all, a colour changed by hand is Custom
+    import json
+
+    from duosettings import colourprefs as cp
+
+    t = texts(win)
+    for want in ("Interface colours", "Accent", "Surfaces", "Secondary text"):
+        if not any(want in (s or "") for s in t):
+            failures.append("missing: " + want)
+    if page.preset.get_selected() != page.colour_presets.index("night"):
+        failures.append("no file: not Night (%d)" % page.preset.get_selected())
+    page.preset.set_selected(page.colour_presets.index("plum"))
+    spin(200)
+    try:
+        with open(cp.PATH) as f:
+            data = json.load(f)
+    except OSError:
+        data = {}
+    if data.get("preset") != "plum" or data.get("accent") != cp.PRESETS["plum"][1]["accent"]:
+        failures.append("Plum wrote %r" % data)
+    rgba = Gdk.RGBA()
+    rgba.parse("#123456")
+    page.colour_buttons["accent"].set_rgba(rgba)
+    spin(200)
+    with open(cp.PATH) as f:
+        data = json.load(f)
+    if data.get("accent") != "#123456" or data.get("preset") != "custom":
+        failures.append("a colour by hand wrote %r" % data)
+    if page.preset.get_selected() != len(page.colour_presets):
+        failures.append("a colour by hand: not Custom")
+    if data.get("surface") != cp.PRESETS["plum"][1]["surface"]:
+        failures.append("the other colours were not kept: %r" % data)
+    render(win, os.path.join(OUT, "appearance-colours.png"))
     for f in failures:
         print("FAIL", f)
     print("appearance page: %s" % ("ok" if not failures else "%d failures" % len(failures)))
