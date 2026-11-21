@@ -492,6 +492,13 @@ pub(crate) fn touch_down(
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
     }
+    // Folio's dock and app drawer: their icons near an edge are theirs, not the edge's.
+    if !state.lock.locked
+        && state.dock_hits(&output, location)
+        && state.dock_touch_down(slot_id, &output, location, time)
+    {
+        return;
+    }
     if state.edge_swipe && !state.lock.locked {
         let roles = edge_roles(state, &output);
         let zone = state.edge_zone;
@@ -784,6 +791,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                     && panel_h > 0.0;
                 if dock_pull {
                     state.dock_pull(&held.output, swipe.travel(), panel_h);
+                } else if carry_window.is_some() {
+                    // not drawn while a window is carried (a short let-go brings it again)
+                    state.dock_hide("a window is carried");
                 }
                 state.swipes.insert(
                     slot_id,
@@ -1035,7 +1045,15 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         // ... and on: the up below lifts it.
     }
     if let Some(held) = state.held_touches.remove(&slot_id) {
-        // Lifted before anything was decided: a tap at the edge.
+        // Lifted before anything was decided: a tap at the edge. While Folio's dock is up it is
+        // the dock's (a tap beside it puts it away), never the app's under it.
+        if held.held.lifted() == Verdict::Release
+            && state.dock_up()
+            && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
+        {
+            state.dock_touch_up(slot_id, time);
+            return;
+        }
         if held.held.lifted() == Verdict::Release && state.panel_shows(&held.output) {
             debug!(slot = slot_id, "edge touch lifted: delivered as a tap");
             if begin_touch(state, slot_id, &held.output, held.start, held.start_time) {
@@ -1487,7 +1505,11 @@ fn arm_held_expiry(state: &mut DuoWc, slot_id: u32, start_time: u32) {
         let still = state.held_touches.get(&slot_id).map(|h| h.start_time == start_time).unwrap_or(false);
         if still {
             if let Some(held) = state.held_touches.remove(&slot_id) {
-                if state.panel_shows(&held.output) {
+                if state.dock_up()
+                    && state.dock_touch_down(slot_id, &held.output, held.start, held.start_time)
+                {
+                    // Folio's dock is up: the finger is its own (its lift goes there)
+                } else if state.panel_shows(&held.output) {
                     debug!(slot = slot_id, edge = held.held.edge.name(), "edge touch held still: delivered");
                     if !begin_touch(state, slot_id, &held.output, held.start, held.start_time)
                         && held.at != held.start

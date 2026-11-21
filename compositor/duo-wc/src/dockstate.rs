@@ -67,6 +67,8 @@ struct DockTouch {
     reorder: bool,
     samples: Vec<(Instant, f64)>,
     gen: u64,
+    /// It caught the drawer's grid while a fling still moved it.
+    stopped_fling: bool,
 }
 
 /// An icon's menu, open.
@@ -132,6 +134,8 @@ pub struct Dock {
     space: Option<Space>,
     layout: Option<Layout>,
     found: Vec<String>,
+    /// The newest window when it came: a window opening later (a call, an app) puts it away.
+    windows_seen: u64,
 }
 
 impl Default for Dock {
@@ -158,6 +162,7 @@ impl Default for Dock {
             space: None,
             layout: None,
             found: Vec::new(),
+            windows_seen: 0,
         }
     }
 }
@@ -178,6 +183,42 @@ pub fn velocity(samples: &[(Instant, f64)]) -> f64 {
         return 0.0;
     }
     (x1 - x0) / dt
+}
+
+/// What a finger's lift does on the dock or the drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lift {
+    /// The drawer's grid comes to rest on a whole row (after a scroll, or a touch that only
+    /// stopped a fling: never left with a row under the hinge).
+    Rest,
+    /// A tap on what is under the finger.
+    Tap,
+    /// Nothing (it moved: a menu's finger, a drag along the dock).
+    Nothing,
+}
+
+/// What a lift does: `scrolling` the drawer's grid, `moved` past the slop, `stopped_fling` a
+/// touch that caught the grid while it was still moving.
+pub fn lift_action(scrolling: bool, moved: bool, stopped_fling: bool) -> Lift {
+    if stopped_fling || (scrolling && moved) {
+        Lift::Rest
+    } else if moved {
+        Lift::Nothing
+    } else {
+        Lift::Tap
+    }
+}
+
+/// Whether a shell surface in the overlay layer (drawn in front of the dock) puts the dock away
+/// when it shows: a banner, the power menu, a question, the shade pulled down. The surfaces kept
+/// mapped all the time (the ambient strips, the shade while closed) and the volume's passing
+/// sign do not.
+pub fn in_front(namespace: &str, shade_open: bool) -> bool {
+    match namespace {
+        "duo-ambient" | "osk" | "duo-volume" | "duo-overview-labels" => false,
+        "duo-folio-shade" => shade_open,
+        _ => true,
+    }
 }
 
 /// A key for the panels' layout: a turn, a fold or a panel going dark changes it.
@@ -214,6 +255,19 @@ fn away(edge: Edge) -> (f64, f64) {
 impl Dock {
     fn reveal_now(&self, now: Instant) -> f64 {
         self.pulled.unwrap_or_else(|| self.reveal.value(now)).clamp(0.0, 1.0)
+    }
+
+    /// Settled hidden: forget the drawer (its search, its scroll, its panel), the menu and what
+    /// was drawn, whatever put it away. True when there was something to forget.
+    pub fn settle_hidden(&mut self, now: Instant) -> bool {
+        if self.up() || self.animating(now) {
+            return false;
+        }
+        let had = !self.views.is_empty() || self.drawer.is_some() || self.menu.is_some();
+        self.views.clear();
+        self.drawer = None;
+        self.menu = None;
+        had
     }
 
     /// Whether it is up (or coming): its touches are its own.
@@ -288,6 +342,23 @@ impl DuoWc {
             .collect()
     }
 
+    /// The newest window's id (ids only grow).
+    fn dock_newest_window(&self) -> u64 {
+        self.space.elements().map(|w| crate::state::window_data(w).id).max().unwrap_or(0)
+    }
+
+    /// Whether a shell surface drawn in front of the dock shows ([`in_front`]).
+    fn dock_covered(&self) -> bool {
+        let now = Instant::now();
+        self.outputs.iter().any(|o| {
+            let shade_open = crate::drawer::with(|d| d.interactive_on(&o.name(), now)).is_some();
+            smithay::desktop::layer_map_for_output(o).layers().any(|l| {
+                l.layer() == smithay::wayland::shell::wlr_layer::Layer::Overlay
+                    && in_front(l.namespace(), shade_open)
+            })
+        })
+    }
+
     /// The panels' scale (they share one).
     fn dock_scale(&self) -> f64 {
         self.outputs
@@ -352,6 +423,7 @@ impl DuoWc {
         self.dock.pulled = None;
         self.dock.reveal.retarget(1.0, now);
         self.dock.layout_key = layout_key(&self.dock_panels());
+        self.dock.windows_seen = self.dock_newest_window();
         info!(output, "dock shown");
         self.queue_redraw_all();
     }
@@ -366,6 +438,7 @@ impl DuoWc {
         if self.dock.pulled.is_none() {
             self.dock_refresh();
             self.dock.layout_key = layout_key(&self.dock_panels());
+            self.dock.windows_seen = self.dock_newest_window();
             self.dock.pull_samples.clear();
         }
         self.dock.pulled = Some((travel / DOCK_DEPTH).clamp(0.0, 1.0));
@@ -426,6 +499,13 @@ impl DuoWc {
             query: String::new(),
             typing: false,
         });
+        if d.open.to < 0.5 && d.pulled.is_none() {
+            // it was going: a new one (no old search or scroll)
+            d.query.clear();
+            d.scroll = 0.0;
+            d.scroll_spring = None;
+            d.typing = false;
+        }
         d.on = output.to_owned();
         d.open.retarget(1.0, now);
         self.queue_redraw_all();
@@ -477,6 +557,14 @@ impl DuoWc {
     /// The search field takes the keyboard's keys.
     pub fn dock_typing(&self) -> bool {
         self.dock.typing()
+    }
+
+    /// The search field lets the keyboard go (its put-away button).
+    pub fn dock_stop_typing(&mut self) {
+        if let Some(d) = self.dock.drawer.as_mut() {
+            d.typing = false;
+        }
+        self.queue_redraw_all();
     }
 
     /// The keyboard's keys, into the search field.
@@ -551,10 +639,7 @@ impl DuoWc {
     pub fn dock_update(&mut self) {
         let now = Instant::now();
         if !self.dock.up() && !self.dock.animating(now) {
-            if !self.dock.views.is_empty() {
-                self.dock.views.clear();
-                self.dock.drawer = None;
-                self.dock.menu = None;
+            if self.dock.settle_hidden(now) {
                 self.queue_redraw_all();
             }
             return;
@@ -564,6 +649,12 @@ impl DuoWc {
             self.dock_hide("not now");
             self.dock.views.clear();
             return;
+        }
+        if self.dock.up() && self.dock_newest_window() > self.dock.windows_seen {
+            self.dock_hide("a window opened");
+        }
+        if self.dock.up() && self.dock_covered() {
+            self.dock_hide("something came in front");
         }
         if layout_key(&panels) != self.dock.layout_key {
             self.dock_hide("the panels changed");
@@ -730,6 +821,19 @@ impl DuoWc {
         self.dock.found = found_ids;
     }
 
+    /// Whether `at` on `output` is on the dock, the drawer or a menu (not beside them).
+    pub fn dock_hits(&self, output: &str, at: Point<f64, Logical>) -> bool {
+        if !self.dock_takes(output, at) {
+            return false;
+        }
+        let origin = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o)).map(|g| g.loc);
+        let Some(origin) = origin else {
+            return false;
+        };
+        let (x, y) = (at.x - origin.x as f64, at.y - origin.y as f64);
+        self.dock.views.get(output).is_some_and(|v| dockview::hit(&v.hits, x, y) != Hit::Outside)
+    }
+
     /// Whether a touch at `at` on `output` is the dock's (while it is up: every touch).
     pub fn dock_takes(&self, _output: &str, _at: Point<f64, Logical>) -> bool {
         self.dock.up() && !self.dock.views.is_empty()
@@ -767,12 +871,19 @@ impl DuoWc {
                 reorder: false,
                 samples: vec![(Instant::now(), y)],
                 gen,
+                stopped_fling: false,
             },
         );
+        let mut stopped_fling = false;
         if let Some(d) = self.dock.drawer.as_mut() {
             if scrolling.is_some() {
+                let now = Instant::now();
+                stopped_fling = d.scroll_spring.is_some_and(|s| !s.done(now));
                 d.scroll_spring = None;
             }
+        }
+        if let Some(t) = self.dock.touches.get_mut(&slot) {
+            t.stopped_fling = stopped_fling;
         }
         if let Hit::App(app) = hit {
             // held: the icon's menu
@@ -893,9 +1004,10 @@ impl DuoWc {
             self.dock_save();
             return true;
         }
-        if let (Some(_), true) = (t.scrolling, t.moved) {
-            // let go: on with its speed, to rest on a whole row
-            let speed = velocity(&t.samples);
+        let lift = lift_action(t.scrolling.is_some(), t.moved, t.stopped_fling);
+        if lift == Lift::Rest {
+            // let go: on with its speed (none if it did not move), to rest on a whole row
+            let speed = if t.moved { velocity(&t.samples) } else { 0.0 };
             if let (Some(d), Some(l)) = (self.dock.drawer.as_mut(), self.dock.layout.as_ref()) {
                 let target = drawermodel::rest(l, self.dock.found.len(), d.scroll - speed * 0.3);
                 d.scroll_spring = Some(Spring::moving(d.scroll, -speed, target, now, SETTLE));
@@ -903,7 +1015,7 @@ impl DuoWc {
             self.queue_redraw_all();
             return true;
         }
-        if t.moved {
+        if lift == Lift::Nothing {
             return true;
         }
         match t.hit {
@@ -1006,6 +1118,54 @@ mod tests {
         // one panel going dark changes it too
         let both = [upright[0].clone(), dockmodel::Panel { name: "DSI-2".into(), ..upright[0].clone() }];
         assert_ne!(layout_key(&upright), layout_key(&both));
+    }
+
+    #[test]
+    fn what_comes_in_front_puts_the_dock_away() {
+        // a banner, the power menu, a question, the shade pulled down: in front
+        for ns in ["duo-banner", "duo-folio-power", "duo-confirm", "duo-sim-pin", "duo-android-start"] {
+            assert!(in_front(ns, false), "{ns}");
+        }
+        assert!(in_front("duo-folio-shade", true));
+        // kept mapped, or not in the way: not
+        assert!(!in_front("duo-folio-shade", false));
+        assert!(!in_front("duo-ambient", false));
+        assert!(!in_front("osk", false));
+        assert!(!in_front("duo-volume", false));
+    }
+
+    #[test]
+    fn a_settled_hidden_dock_forgets_its_drawer() {
+        // put away by a lock, the overview, an ambient screen: the next drawer starts afresh
+        let now = Instant::now();
+        let mut dock = Dock {
+            drawer: Some(Drawer {
+                on: "DSI-2".into(),
+                open: Spring::at(0.0, now, SETTLE),
+                pulled: None,
+                scroll: 300.0,
+                scroll_spring: None,
+                query: "xyz".into(),
+                typing: true,
+            }),
+            ..Dock::default()
+        };
+        assert!(dock.settle_hidden(now));
+        assert!(dock.drawer.is_none() && dock.menu.is_none() && dock.views.is_empty());
+        assert!(!dock.settle_hidden(now), "nothing left to forget");
+    }
+
+    #[test]
+    fn a_lift_after_scrolling_or_stopping_a_fling_only_rests() {
+        assert_eq!(lift_action(true, true, false), Lift::Rest);
+        // a touch that only stopped a fling: rests on a whole row, launches nothing
+        assert_eq!(lift_action(true, false, true), Lift::Rest);
+        assert_eq!(lift_action(false, false, true), Lift::Rest);
+        // a plain tap
+        assert_eq!(lift_action(true, false, false), Lift::Tap);
+        assert_eq!(lift_action(false, false, false), Lift::Tap);
+        // moved without scrolling (a menu's finger, a drag): nothing
+        assert_eq!(lift_action(false, true, false), Lift::Nothing);
     }
 
     #[test]

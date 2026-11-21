@@ -284,6 +284,8 @@ impl DuoWc {
         }
         // While resizing or moving, the apps keep their room until the end
         // (an app laid out again at every move of the finger).
+        // typed into the drawer's search (crate::dockstate): over the apps, which keep their room
+        let rooms = if self.dock_typing() { Vec::new() } else { rooms };
         if self.osk.adjust == Adjust::No && rooms != self.osk.rooms {
             self.osk.rooms = rooms;
             self.place_all();
@@ -299,7 +301,8 @@ impl DuoWc {
             }
             debug!(shown, "Folio's keyboard");
         }
-        let stacked_up = shown && ctx == Context::Stacked && mode != Mode::Float;
+        // (not for the drawer's search: no window is typed in)
+        let stacked_up = shown && ctx == Context::Stacked && mode != Mode::Float && !self.dock_typing();
         self.osk_stacked(stacked_up, &panels);
         if std::mem::take(&mut self.osk.blur.catch_up) {
             // a blur held back (blurred a moment ago): drawn again once the wait is over
@@ -622,7 +625,12 @@ impl DuoWc {
         match hit {
             Hit::Button(Button::Hide) => {
                 self.osk.menu = false;
-                self.put_keyboard_away();
+                if self.dock_typing() {
+                    // the drawer's search lets the keyboard go (the app under it keeps its own)
+                    self.dock_stop_typing();
+                } else {
+                    self.put_keyboard_away();
+                }
             }
             Hit::Button(Button::Menu) => self.osk.menu = true,
             Hit::Button(Button::Close) | Hit::Beside => self.osk.menu = false,

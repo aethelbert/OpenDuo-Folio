@@ -144,6 +144,15 @@ class Manifest(unittest.TestCase):
             for chk in spec.get("check", []):
                 self.assertTrue(chk.startswith(("/", "enabled:", "enabled-global:")), (name, chk))
 
+    def test_duo_wc_installs_the_docks_launcher(self):
+        # Folio's dock and app drawer start apps through it (compositor/duo-wc/src/dockstate.rs):
+        # an image or a package without it starts nothing (the final review, 2026-11-21)
+        spec = self.pkgs["openduo-duo-wc"]
+        self.assertIn("/usr/local/lib/duo-wc/duo-wc-launch", spec["check"])
+        self.assertIn("libglib2.0-bin", spec["depends"])  # gio
+        files = text("compositor/duo-wc/install-files.sh")
+        self.assertRegex(files, r"install -m 0755 [^\n]*duo-wc-launch[^\n]* /usr/local/lib/duo-wc/")
+
     def test_the_device_packages(self):
         device = sorted(n for n, s in self.pkgs.items() if s.get("device"))
         self.assertIn("openduo-touch-surface-duo2", device)

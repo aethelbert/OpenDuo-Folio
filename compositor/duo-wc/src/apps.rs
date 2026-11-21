@@ -29,13 +29,29 @@ pub struct App {
     pub exec: Option<String>,
 }
 
-/// The XDG data directories, the user's first.
+/// `XDG_DATA_DIRS` as the session script exported it for apps (`session.env`: with the user's
+/// Flatpak exports, which duo-wc's own service environment lacks), or None.
+pub fn session_data_dirs(session_env: &str) -> Option<String> {
+    session_env.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("export XDG_DATA_DIRS=")?;
+        let value = value.trim().trim_matches('\'').trim_matches('"');
+        (!value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+/// The XDG data directories, the user's first: the session's for apps (session.env), else
+/// duo-wc's own, else the defaults.
 pub fn data_dirs() -> Vec<PathBuf> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = var("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share")
     });
-    let rest = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+    let run = var("XDG_RUNTIME_DIR").unwrap_or_else(|| "/run/duo-wc".to_owned());
+    let session = std::fs::read_to_string(Path::new(&run).join("session.env"))
+        .ok()
+        .and_then(|text| session_data_dirs(&text));
+    let rest =
+        session.or_else(|| var("XDG_DATA_DIRS")).unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
     std::iter::once(home).chain(rest.split(':').filter(|d| !d.is_empty()).map(PathBuf::from)).collect()
 }
 
@@ -214,6 +230,20 @@ mod tests {
         let path = dir.join("applications").join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_sessions_data_dirs_come_first() {
+        // the session script's XDG_DATA_DIRS (with the user's Flatpak exports), not duo-wc's own
+        let env = "export WAYLAND_DISPLAY=wayland-1\n\
+                   export XDG_DATA_DIRS='/home/u/.local/share/flatpak/exports/share:/usr/local/share:/usr/share'\n";
+        assert_eq!(
+            session_data_dirs(env).as_deref(),
+            Some("/home/u/.local/share/flatpak/exports/share:/usr/local/share:/usr/share")
+        );
+        assert_eq!(session_data_dirs("export XDG_DATA_DIRS=/a:/b\n").as_deref(), Some("/a:/b"));
+        assert_eq!(session_data_dirs("export WAYLAND_DISPLAY=x\n"), None);
+        assert_eq!(session_data_dirs("export XDG_DATA_DIRS=''\n"), None);
     }
 
     #[test]

@@ -41,11 +41,12 @@ description = """duo-wc drives both panels: windows span or snap across the hing
 and desktop layouts, rotation, screen casting, XWayland. Its session starts
 the shell and the on-screen keyboard."""
 depends = ["foot", "seatd", "libseat1", "libdisplay-info2", "xwayland", "libinput10", "libgbm1",
-           "libegl1", "libgles2", "libwayland-server0", "libxkbcommon0", "systemd"]
+           "libegl1", "libgles2", "libwayland-server0", "libxkbcommon0", "systemd",
+           "libglib2.0-bin"]
 enable = ["seatd.service", "duo-wc.service"]
 reboot = true
 check = ["/usr/local/bin/duo-wc", "/usr/local/bin/duoctl", "/usr/local/lib/duo-wc/session",
-         "/usr/local/lib/duo-wc/xwayland/Xwayland", "/etc/duo-wc/duo-wc.conf",
+         "/usr/local/lib/duo-wc/duo-wc-launch", "/usr/local/lib/duo-wc/xwayland/Xwayland", "/etc/duo-wc/duo-wc.conf",
          "/etc/systemd/system/duo-wc.service", "enabled:duo-wc.service", "enabled:seatd.service"]
 
 [package.openduo-duo-shell]
