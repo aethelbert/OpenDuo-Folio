@@ -79,6 +79,10 @@ pub struct Osk {
     texts: HashMap<TextKey, (MemoryRenderBuffer, (i32, i32))>,
     board: Option<(String, crate::laptop::Board)>,
     drawn: HashMap<String, usize>,
+    /// The blur under it (crate::blur).
+    pub blur: crate::blur::Blur,
+    /// The settings file's time when last read or written (another writer: Settings).
+    settings_mtime: Option<std::time::SystemTime>,
 }
 
 impl Default for Osk {
@@ -104,6 +108,8 @@ impl Default for Osk {
             texts: HashMap::new(),
             board: None,
             drawn: HashMap::new(),
+            blur: Default::default(),
+            settings_mtime: fkplace::mtime(),
         }
     }
 }
@@ -146,6 +152,17 @@ fn us(code: u32, shifted: bool) -> String {
 }
 
 impl Osk {
+    /// Where to blur under the keyboard on `output` and how much, when its
+    /// theme asks for it.
+    pub fn blur_area(&self, output: &str) -> Option<(crate::overview::Rect, f64)> {
+        let theme = &self.settings.theme;
+        if !theme.blur {
+            return None;
+        }
+        let view = self.views.get(output)?.first()?;
+        Some((view.ground, theme.blur_strength))
+    }
+
     /// What `output` shows of the keyboard, front first.
     pub fn elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<Element> {
         let name = output.name();
@@ -297,10 +314,26 @@ impl DuoWc {
         self.osk.rooms.iter().find(|(o, _)| o == output).map(|(_, r)| r.round() as i32).unwrap_or(0)
     }
 
+    /// Keep the settings (and know the file's time, so a change by another
+    /// writer, the Settings app, is told from our own).
+    fn osk_save(&mut self) {
+        fkplace::save(&self.osk.settings);
+        self.osk.settings_mtime = fkplace::mtime();
+    }
+
     /// Once per turn of the event loop: where the keyboard is (or that it is
     /// not), the apps' room, its picture.
     pub fn osk_update(&mut self) {
         let wanted = self.osk_wanted();
+        if wanted.is_some() && self.osk.surfaces.is_empty() {
+            // coming up: the settings again if the Settings app changed them
+            let now = fkplace::mtime();
+            if now != self.osk.settings_mtime {
+                self.osk.settings = fkplace::load();
+                self.osk.settings_mtime = now;
+                self.osk.dirty = true;
+            }
+        }
         let panels = if wanted.is_some() { self.osk_panels() } else { Vec::new() };
         let ctx = if panels.is_empty() { self.osk.ctx } else { fkplace::context(&panels) };
         let mode = self.osk.settings.mode(ctx);
@@ -332,6 +365,14 @@ impl DuoWc {
         }
         let stacked_up = shown && ctx == Context::Stacked && mode != Mode::Float;
         self.osk_stacked(stacked_up, &panels);
+        if std::mem::take(&mut self.osk.blur.catch_up) {
+            // a blur held back (blurred a moment ago): drawn again once the wait is over
+            let timer = Timer::from_duration(crate::blur::MIN_GAP);
+            let _ = self.loop_handle.insert_source(timer, |_, _, state: &mut DuoWc| {
+                state.queue_redraw_all();
+                TimeoutAction::Drop
+            });
+        }
         if self.osk.dirty {
             self.osk.dirty = false;
             self.osk_build_views();
@@ -408,9 +449,19 @@ impl DuoWc {
         let labels = self.osk_label();
         let label = |code: u32, shifted: bool| labels.get(&(code, shifted)).cloned().unwrap_or_default();
         let numbers = self.osk.settings.numbers;
+        let ctrl_row = self.osk.settings.ctrl_row;
         let page = self.osk.typist.page;
-        let rows = fkmodel::rows(page, numbers);
-        let split = fkmodel::split_rows(page, numbers);
+        let opts = fkmodel::Opts { numbers, fnkeys: self.osk.typist.fnkeys, ctrl_row };
+        let rows = fkmodel::rows(page, opts);
+        let split = fkmodel::split_rows(page, opts);
+        let theme = self.osk.settings.theme.clone();
+        let palette = fkview::palette(&theme);
+        let t = &self.osk.typist;
+        let mods = [
+            t.latch(fkmodel::Modifier::Ctrl),
+            t.latch(fkmodel::Modifier::Alt),
+            t.latch(fkmodel::Modifier::Super),
+        ];
         let pressed: Vec<String> = self
             .osk
             .touches
@@ -422,18 +473,22 @@ impl DuoWc {
             pressed: &pressed,
             shift: self.osk.typist.shift,
             caps: self.osk.typist.caps,
+            mods,
+            fnkeys: self.osk.typist.fnkeys,
             page,
             menu: self.osk.menu,
             adjust: self.osk.adjust,
             suggestions: &self.osk.suggestions,
             numbers,
+            ctrl_row,
+            theme: &theme,
             mode: self.osk.settings.mode(self.osk.ctx),
             offered: &offered,
             label: &label,
         };
         let mut views: HashMap<String, Vec<View>> = HashMap::new();
         for s in &self.osk.surfaces {
-            views.entry(s.output.clone()).or_default().push(fkview::view(s, &rows, &split, &st));
+            views.entry(s.output.clone()).or_default().push(fkview::view(s, &rows, &split, &st, &palette));
         }
         let parts: Vec<(String, usize)> =
             views.iter().map(|(o, v)| (o.clone(), v.iter().map(|v| v.items.len()).sum())).collect();
@@ -451,6 +506,11 @@ impl DuoWc {
         let o = self.output_by_name(output)?;
         let g = self.space.output_geometry(&o)?;
         Some((at.x - g.loc.x as f64, at.y - g.loc.y as f64))
+    }
+
+    /// Whether the keyboard's put-away button is under (global) `at` on `output`.
+    pub fn osk_button_at(&self, output: &str, at: Point<f64, Logical>) -> bool {
+        self.osk_local(output, at).and_then(|l| self.osk_hit(output, l)) == Some(Hit::Button(Button::Hide))
     }
 
     /// Whether the keyboard is under (global) `at` on `output`.
@@ -554,7 +614,7 @@ impl DuoWc {
         self.osk.settings.set_tweak(self.osk.ctx, t);
         if done {
             self.osk.drag_base = None;
-            fkplace::save(&self.osk.settings);
+            self.osk_save();
         }
         self.osk_update();
     }
@@ -567,10 +627,15 @@ impl DuoWc {
         self.touch_slots.remove(&slot);
         match touch {
             Touch::Key { key, held, .. } => {
+                let shortcut = self.osk.typist.any_mod();
                 let before = (self.osk.typist.page, self.osk.typist.shift, self.osk.typist.caps);
                 let events = self.osk.typist.release(&key, held, time as u64);
                 self.osk_type(&events, time);
-                if !held {
+                if shortcut {
+                    // Ctrl+C and the like are not text: no word being typed after one
+                    self.osk.words = Default::default();
+                    self.osk_words_changed();
+                } else if !held {
                     self.osk_track(&key);
                 }
                 if before != (self.osk.typist.page, self.osk.typist.shift, self.osk.typist.caps) {
@@ -621,7 +686,7 @@ impl DuoWc {
             Hit::Button(Button::Mode(m)) => {
                 self.osk.menu = false;
                 self.osk.settings.set_mode(ctx, m);
-                fkplace::save(&self.osk.settings);
+                self.osk_save();
             }
             Hit::Button(Button::Resize) => {
                 self.osk.menu = false;
@@ -634,15 +699,30 @@ impl DuoWc {
             Hit::Button(Button::Numbers) => {
                 self.osk.menu = false;
                 self.osk.settings.numbers = !self.osk.settings.numbers;
-                fkplace::save(&self.osk.settings);
+                self.osk_save();
+            }
+            Hit::Button(Button::CtrlRow) => {
+                self.osk.settings.ctrl_row = !self.osk.settings.ctrl_row;
+                self.osk_save();
+            }
+            Hit::Button(Button::Theme) => {
+                let t = &mut self.osk.settings.theme;
+                t.preset = t.preset.next();
+                // Glass is the see-through one: over the blur
+                t.blur = t.preset == fkplace::Preset::Glass || (t.blur && t.preset != fkplace::Preset::Night);
+                self.osk_save();
+            }
+            Hit::Button(Button::Blur) => {
+                self.osk.settings.theme.blur = !self.osk.settings.theme.blur;
+                self.osk_save();
             }
             Hit::Button(Button::Done) => {
                 self.osk.adjust = Adjust::No;
-                fkplace::save(&self.osk.settings);
+                self.osk_save();
             }
             Hit::Button(Button::Reset) => {
                 self.osk.settings.reset(ctx);
-                fkplace::save(&self.osk.settings);
+                self.osk_save();
             }
             Hit::Suggest(i) => {
                 if let Some(word) = self.osk.suggestions.get(i).cloned() {

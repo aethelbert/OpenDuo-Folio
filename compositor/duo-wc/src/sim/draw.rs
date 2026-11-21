@@ -72,6 +72,7 @@ pub fn frame(state: &mut DuoWc) {
             None,
             &x11_popups,
             osk,
+            &mut None,
         );
         tracing::debug!(output = name, elements = elements.len(), geometry = ?state.space.output_geometry(output), "simulator: panel picture");
         let clear = if ambient == Ambient::Off { crate::backend::BACKGROUND } else { [0.0, 0.0, 0.0, 1.0] };

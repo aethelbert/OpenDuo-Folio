@@ -481,6 +481,16 @@ pub(crate) fn touch_down(
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
     }
+    // Folio's keyboard's put-away button sits in the handle's strip, inside the
+    // bottom edge's swipe zone: a finger on it is the button's (a swipe up from
+    // anywhere else along the edge is still the edge's).
+    if !state.lock.locked
+        && state.osk_button_at(&output, location)
+        && state.osk_touch_down(slot_id, &output, location, time)
+    {
+        state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
+        return;
+    }
     if state.edge_swipe && !state.lock.locked {
         let arms = edge_arms(state, &output);
         let zone = state.edge_zone;

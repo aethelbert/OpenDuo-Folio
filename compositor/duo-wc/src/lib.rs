@@ -46,6 +46,7 @@ pub mod tint;
 pub mod trust;
 
 mod backend;
+mod blur;
 mod capture;
 mod devicestate;
 mod fkmodel;

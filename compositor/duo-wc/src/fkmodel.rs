@@ -40,8 +40,61 @@ pub enum Kind {
     Space,
     /// The page key: to the symbols, or back to the letters.
     Page(Page),
+    /// Ctrl, Alt or Super: tapped, the next key; twice, locked; held, a chord.
+    Mod(Modifier),
+    /// The function keys on or off (the number row turns into F1-F12).
+    Fn,
+    /// A key that goes down and up with the finger (Esc, F1-F12).
+    Plain,
     /// Room in a row, no key.
     Gap,
+}
+
+/// A modifier of the Linux row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Modifier {
+    Ctrl,
+    Alt,
+    Super,
+}
+
+impl Modifier {
+    /// Its evdev code (the left one's).
+    pub fn code(self) -> u32 {
+        match self {
+            Modifier::Ctrl => LEFTCTRL,
+            Modifier::Alt => LEFTALT,
+            Modifier::Super => LEFTMETA,
+        }
+    }
+
+    const ALL: [Modifier; 3] = [Modifier::Ctrl, Modifier::Alt, Modifier::Super];
+}
+
+/// A modifier's state: off, for the next key, locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Latch {
+    #[default]
+    Off,
+    Once,
+    Locked,
+}
+
+/// What rows a keyboard has besides its letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opts {
+    /// The number row over the letters.
+    pub numbers: bool,
+    /// The number row is F1-F12 (shown even when the number row is off).
+    pub fnkeys: bool,
+    /// The Linux row under the space bar (Esc, Ctrl, Super, Alt, Fn).
+    pub ctrl_row: bool,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Opts { numbers: true, fnkeys: false, ctrl_row: true }
+    }
 }
 
 /// A key.
@@ -61,11 +114,13 @@ pub struct Key {
     /// Drawn without a cap: its sign alone (the Fold's Shift, page key,
     /// Backspace and Return).
     pub bare: bool,
+    /// What it shows when that is fixed (Esc, Ctrl, F1 ...).
+    pub cap: Option<&'static str>,
 }
 
 impl Key {
     fn new(id: impl Into<String>, kind: Kind, code: u32, units: f64) -> Self {
-        Key { id: id.into(), kind, code, shifted: false, units, hint: None, bare: false }
+        Key { id: id.into(), kind, code, shifted: false, units, hint: None, bare: false, cap: None }
     }
 
     fn ch(id: impl Into<String>, code: u32) -> Self {
@@ -192,9 +247,20 @@ fn sign_rows() -> (Vec<Key>, Vec<Key>) {
 }
 
 /// The keys of a page, row by row (top first), the whole keyboard: the
-/// number row over the letters when `numbers` (the symbols page has its
-/// digits already).
-pub fn rows(page: Page, numbers: bool) -> Vec<Vec<Key>> {
+/// number row over the letters when asked (the symbols page has its digits
+/// already), F1-F12 instead with Fn, the Linux row under the space bar.
+pub fn rows(page: Page, opts: Opts) -> Vec<Vec<Key>> {
+    let mut out = page_rows(page, opts.numbers && !opts.fnkeys);
+    if opts.fnkeys {
+        out.insert(0, fkeys(0..12, ROW_UNITS / 12.0));
+    }
+    if opts.ctrl_row {
+        out.push(ctrl_row());
+    }
+    out
+}
+
+fn page_rows(page: Page, numbers: bool) -> Vec<Vec<Key>> {
     match page {
         Page::Symbols => {
             let (signs, more) = sign_rows();
@@ -236,9 +302,91 @@ fn shift_less_gap() -> Vec<Key> {
     vec![Key::gap("sym", 0.5)]
 }
 
+const F_CODES: [u32; 12] = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12];
+const F_NAMES: [&str; 12] = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"];
+
+fn fkeys(range: std::ops::Range<usize>, units: f64) -> Vec<Key> {
+    range
+        .map(|i| Key {
+            cap: Some(F_NAMES[i]),
+            ..Key::new(F_NAMES[i].to_lowercase(), Kind::Plain, F_CODES[i], units)
+        })
+        .collect()
+}
+
+fn named(id: &str, kind: Kind, code: u32, cap: &'static str, units: f64) -> Key {
+    Key { cap: Some(cap), ..Key::new(id, kind, code, units) }
+}
+
+fn esc(units: f64) -> Key {
+    named("esc", Kind::Plain, ESC, "Esc", units)
+}
+
+fn modkey(id: &str, m: Modifier, units: f64) -> Key {
+    let cap = match m {
+        Modifier::Ctrl => "Ctrl",
+        Modifier::Alt => "Alt",
+        Modifier::Super => "Super",
+    };
+    named(id, Kind::Mod(m), m.code(), cap, units)
+}
+
+fn fn_key(units: f64) -> Key {
+    named("fn", Kind::Fn, 0, "Fn", units)
+}
+
+/// The Linux row of the whole keyboard: Esc Ctrl Super Alt ... Alt Ctrl Fn.
+fn ctrl_row() -> Vec<Key> {
+    let u = 1.25;
+    vec![
+        esc(u),
+        modkey("ctrl", Modifier::Ctrl, u),
+        modkey("super", Modifier::Super, u),
+        modkey("alt", Modifier::Alt, u),
+        Key::gap("ctrl-row", 2.0),
+        modkey("alt-r", Modifier::Alt, u),
+        modkey("ctrl-r", Modifier::Ctrl, u),
+        fn_key(u),
+    ]
+}
+
+/// A row's height, in rows: the Linux row is lower.
+pub fn row_weight(row: &[Key]) -> f64 {
+    if row.iter().any(|k| matches!(k.kind, Kind::Mod(_) | Kind::Fn) || k.id == "esc") {
+        0.7
+    } else {
+        1.0
+    }
+}
+
 /// A page split for two thumbs, the Fold's way (see the module): (left rows,
-/// right rows), each row from its block's left edge.
-pub fn split_rows(page: Page, numbers: bool) -> (Vec<Vec<Key>>, Vec<Vec<Key>>) {
+/// right rows), each row from its block's left edge; F1-F6 and F7-F12 over
+/// them with Fn, the Linux row's halves under them.
+pub fn split_rows(page: Page, opts: Opts) -> (Vec<Vec<Key>>, Vec<Vec<Key>>) {
+    let (mut left, mut right) = split_page(page, opts.numbers && !opts.fnkeys);
+    if opts.fnkeys {
+        left.insert(0, fkeys(0..6, BLOCK_UNITS / 6.0));
+        right.insert(0, fkeys(6..12, BLOCK_UNITS / 6.0));
+    }
+    if opts.ctrl_row {
+        let u = BLOCK_UNITS / 4.0;
+        left.push(vec![
+            esc(u),
+            modkey("ctrl", Modifier::Ctrl, u),
+            modkey("super", Modifier::Super, u),
+            modkey("alt", Modifier::Alt, u),
+        ]);
+        right.push(vec![
+            Key::gap("r-ctrl", u),
+            modkey("alt-r", Modifier::Alt, u),
+            modkey("ctrl-r", Modifier::Ctrl, u),
+            fn_key(u),
+        ]);
+    }
+    (left, right)
+}
+
+fn split_page(page: Page, numbers: bool) -> (Vec<Vec<Key>>, Vec<Vec<Key>>) {
     match page {
         Page::Symbols => {
             let (signs, more) = sign_rows();
@@ -310,26 +458,34 @@ impl Laid {
 /// The keys of a whole keyboard `width` x `keys_h` starting at `top` (under
 /// the toolbar), each row centred.
 pub fn lay_out(rows: &[Vec<Key>], width: f64, top: f64, keys_h: f64) -> Vec<Laid> {
-    let row_h = keys_h / rows.len().max(1) as f64;
+    let tops = row_tops(rows, top, keys_h);
     let unit = width / ROW_UNITS;
     let mut out = Vec::new();
-    for (r, row) in rows.iter().enumerate() {
+    for (row, (y, row_h)) in rows.iter().zip(tops) {
         let total: f64 = row.iter().map(|k| k.units).sum();
         let mut x = (width - total * unit) / 2.0;
         for key in row {
             if key.kind != Kind::Gap {
-                out.push(Laid {
-                    key: key.clone(),
-                    x,
-                    y: top + r as f64 * row_h,
-                    w: key.units * unit,
-                    h: row_h,
-                });
+                out.push(Laid { key: key.clone(), x, y, w: key.units * unit, h: row_h });
             }
             x += key.units * unit;
         }
     }
     out
+}
+
+/// Each row's top and height, the rows sharing `keys_h` by their weights.
+fn row_tops(rows: &[Vec<Key>], top: f64, keys_h: f64) -> Vec<(f64, f64)> {
+    let total: f64 = rows.iter().map(|r| row_weight(r)).sum::<f64>().max(1.0);
+    let mut y = top;
+    rows.iter()
+        .map(|r| {
+            let h = keys_h * row_weight(r) / total;
+            let out = (y, h);
+            y += h;
+            out
+        })
+        .collect()
 }
 
 /// A split keyboard: the left block from `left_x`, the right block ending at
@@ -342,21 +498,17 @@ pub fn lay_out_split(
     top: f64,
     keys_h: f64,
 ) -> Vec<Laid> {
-    let row_h = keys_h / left.len().max(right.len()).max(1) as f64;
+    // both blocks' rows the same heights (the longer block's weights)
+    let model = if left.len() >= right.len() { left } else { right };
+    let tops = row_tops(model, top, keys_h);
     let unit = block_w / BLOCK_UNITS;
     let mut out = Vec::new();
     for (rows, x0) in [(left, left_x), (right, right_end - block_w)] {
-        for (r, row) in rows.iter().enumerate() {
+        for (row, &(y, row_h)) in rows.iter().zip(&tops) {
             let mut x = x0;
             for key in row {
                 if key.kind != Kind::Gap {
-                    out.push(Laid {
-                        key: key.clone(),
-                        x,
-                        y: top + r as f64 * row_h,
-                        w: key.units * unit,
-                        h: row_h,
-                    });
+                    out.push(Laid { key: key.clone(), x, y, w: key.units * unit, h: row_h });
                 }
                 x += key.units * unit;
             }
@@ -382,24 +534,78 @@ pub type KeyEvent = (u32, bool);
 /// tapped again. A character key types when the finger lifts (a key held
 /// types its hint instead); Backspace, Space and Return go down and up with
 /// the finger (the app repeats a held Backspace).
+///
+/// Ctrl, Alt and Super work as Shift does (tapped: the next key; twice: locked)
+/// and as a held key does (held while another finger types: that key with it).
+/// Fn turns the number row into F1-F12.
 #[derive(Debug, Clone)]
 pub struct Typist {
     pub page: Page,
     pub shift: bool,
     pub caps: bool,
+    /// The function keys are on.
+    pub fnkeys: bool,
     last_shift: Option<u64>,
+    latch: std::collections::HashMap<Modifier, (Latch, u64)>,
+    /// Modifiers under a finger, and whether a key was typed with them.
+    held: std::collections::HashMap<Modifier, bool>,
+    /// The modifiers a down-and-up key went down with (let go with it).
+    down_with: std::collections::HashMap<String, Vec<u32>>,
 }
 
 impl Default for Typist {
     fn default() -> Self {
-        Typist { page: Page::Letters, shift: false, caps: false, last_shift: None }
+        Typist {
+            page: Page::Letters,
+            shift: false,
+            caps: false,
+            fnkeys: false,
+            last_shift: None,
+            latch: Default::default(),
+            held: Default::default(),
+            down_with: Default::default(),
+        }
     }
 }
 
 impl Typist {
-    fn with_shift(&self, code: u32, shifted: bool) -> Vec<KeyEvent> {
+    /// A modifier's state (held counts as locked, for the picture).
+    pub fn latch(&self, m: Modifier) -> Latch {
+        if self.held.contains_key(&m) {
+            return Latch::Locked;
+        }
+        self.latch.get(&m).map(|(l, _)| *l).unwrap_or_default()
+    }
+
+    /// Whether a modifier is in force (a key typed now goes with it): a
+    /// shortcut, not text.
+    pub fn any_mod(&self) -> bool {
+        Modifier::ALL.iter().any(|m| self.latch(*m) != Latch::Off)
+    }
+
+    /// The modifiers in force, their codes; the held ones count as used.
+    fn take_mods(&mut self) -> Vec<u32> {
+        let mods: Vec<u32> =
+            Modifier::ALL.iter().filter(|m| self.latch(**m) != Latch::Off).map(|m| m.code()).collect();
+        for used in self.held.values_mut() {
+            *used = true;
+        }
+        mods
+    }
+
+    /// A key typed: the modifiers for one key go off.
+    fn spend_once(&mut self) {
+        for (l, _) in self.latch.values_mut() {
+            if *l == Latch::Once {
+                *l = Latch::Off;
+            }
+        }
+    }
+
+    fn with_shift(&mut self, code: u32, shifted: bool) -> Vec<KeyEvent> {
         let shift = shifted || (self.shift && self.page == Page::Letters);
-        let mut out = Vec::new();
+        let mods = self.take_mods();
+        let mut out: Vec<KeyEvent> = mods.iter().map(|&m| (m, true)).collect();
         if shift {
             out.push((LEFTSHIFT, true));
         }
@@ -408,13 +614,25 @@ impl Typist {
         if shift {
             out.push((LEFTSHIFT, false));
         }
+        out.extend(mods.iter().rev().map(|&m| (m, false)));
+        self.spend_once();
         out
     }
 
-    /// A finger goes down on `key` (`now`: ms).
+    /// A finger goes down on `key`.
     pub fn press(&mut self, key: &Key) -> Vec<KeyEvent> {
         match key.kind {
-            Kind::Backspace | Kind::Space | Kind::Enter => vec![(key.code, true)],
+            Kind::Backspace | Kind::Space | Kind::Enter | Kind::Plain => {
+                let mods = self.take_mods();
+                let mut out: Vec<KeyEvent> = mods.iter().map(|&m| (m, true)).collect();
+                out.push((key.code, true));
+                self.down_with.insert(key.id.clone(), mods);
+                out
+            }
+            Kind::Mod(m) => {
+                self.held.insert(m, false);
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -422,7 +640,31 @@ impl Typist {
     /// The finger lifts from `key`; `held`: it typed the hint already.
     pub fn release(&mut self, key: &Key, held: bool, now: u64) -> Vec<KeyEvent> {
         match key.kind {
-            Kind::Backspace | Kind::Space | Kind::Enter => vec![(key.code, false)],
+            Kind::Backspace | Kind::Space | Kind::Enter | Kind::Plain => {
+                let mods = self.down_with.remove(&key.id).unwrap_or_default();
+                let mut out = vec![(key.code, false)];
+                out.extend(mods.iter().rev().map(|&m| (m, false)));
+                self.spend_once();
+                out
+            }
+            Kind::Mod(m) => {
+                let chord = self.held.remove(&m).unwrap_or(false);
+                if !chord {
+                    let (state, last) = self.latch.get(&m).copied().unwrap_or_default();
+                    let quick = now.saturating_sub(last) < DOUBLE_TAP_MS;
+                    let next = match state {
+                        Latch::Off => Latch::Once,
+                        Latch::Once if quick => Latch::Locked,
+                        _ => Latch::Off,
+                    };
+                    self.latch.insert(m, (next, now));
+                }
+                Vec::new()
+            }
+            Kind::Fn => {
+                self.fnkeys = !self.fnkeys;
+                Vec::new()
+            }
             Kind::Shift => {
                 let quick = self.last_shift.is_some_and(|t| now.saturating_sub(t) < DOUBLE_TAP_MS);
                 if self.shift && !self.caps && quick {
@@ -528,6 +770,15 @@ impl Words {
 mod tests {
     use super::*;
 
+    /// The number row, no Fn, no Linux row (the letters as the Fold has them).
+    fn nums() -> Opts {
+        Opts { numbers: true, fnkeys: false, ctrl_row: false }
+    }
+
+    fn plain() -> Opts {
+        Opts { numbers: false, fnkeys: false, ctrl_row: false }
+    }
+
     fn visible(row: &[Key]) -> Vec<&Key> {
         row.iter().filter(|k| k.kind != Kind::Gap).collect()
     }
@@ -538,7 +789,7 @@ mod tests {
 
     #[test]
     fn the_split_letters_as_the_fold_has_them() {
-        let (left, right) = split_rows(Page::Letters, true);
+        let (left, right) = split_rows(Page::Letters, nums());
         assert_eq!(codes(&left[0]), vec![N1, N2, N3, N4, N5]);
         assert_eq!(codes(&right[0]), vec![N6, N7, N8, N9, N0]);
         assert_eq!(codes(&left[1]), vec![Q, W, E, R, T]);
@@ -564,7 +815,7 @@ mod tests {
 
     #[test]
     fn the_halves_against_the_edges_rows_in_as_on_the_fold() {
-        let (left, right) = split_rows(Page::Letters, true);
+        let (left, right) = split_rows(Page::Letters, nums());
         let laid = lay_out_split(&left, &right, (8.0, 749.0), 275.0, BAR_H, 300.0);
         let at = |code| laid.iter().find(|k| k.key.code == code).unwrap();
         let unit = 275.0 / BLOCK_UNITS;
@@ -582,10 +833,10 @@ mod tests {
 
     #[test]
     fn the_whole_keyboard_ten_across_the_number_row_when_asked() {
-        let page = rows(Page::Letters, true);
+        let page = rows(Page::Letters, nums());
         assert_eq!(codes(&page[0]), DIGITS.to_vec());
         assert_eq!(codes(&page[1]), ROW_Q.to_vec());
-        assert_eq!(rows(Page::Letters, false).len(), 4);
+        assert_eq!(rows(Page::Letters, plain()).len(), 4);
         let laid = lay_out(&page, 538.0, BAR_H, 260.0);
         let q = laid.iter().find(|k| k.key.code == Q).unwrap();
         let p = laid.iter().find(|k| k.key.code == P).unwrap();
@@ -596,9 +847,9 @@ mod tests {
 
     #[test]
     fn ids_are_their_own() {
-        for numbers in [false, true] {
+        for (numbers, fnkeys, ctrl_row) in [(false, false, false), (true, false, true), (true, true, true)] {
             for page in [Page::Letters, Page::Symbols] {
-                let (l, r) = split_rows(page, numbers);
+                let (l, r) = split_rows(page, Opts { numbers, fnkeys, ctrl_row });
                 let ids: Vec<&String> = l.iter().chain(&r).flatten().map(|k| &k.id).collect();
                 let unique: std::collections::HashSet<_> = ids.iter().collect();
                 assert_eq!(ids.len(), unique.len(), "{page:?} {numbers}");
@@ -608,7 +859,7 @@ mod tests {
 
     #[test]
     fn shift_once_then_caps() {
-        let (left, _) = split_rows(Page::Letters, false);
+        let (left, _) = split_rows(Page::Letters, plain());
         let shift = left[2].iter().find(|k| k.kind == Kind::Shift).unwrap().clone();
         let a = left[1].iter().find(|k| k.code == A).unwrap().clone();
         let mut t = Typist::default();
@@ -664,5 +915,98 @@ mod tests {
         assert_eq!((w.previous.as_str(), w.current.as_str()), ("the", "qu"));
         w.backspace();
         assert_eq!(w.current, "q");
+    }
+
+    #[test]
+    fn the_linux_row_under_the_space_bar() {
+        let (left, right) = split_rows(Page::Letters, Opts::default());
+        let kinds = |row: &[Key]| visible(row).iter().map(|k| (k.kind, k.cap)).collect::<Vec<_>>();
+        assert_eq!(
+            kinds(left.last().unwrap()),
+            vec![
+                (Kind::Plain, Some("Esc")),
+                (Kind::Mod(Modifier::Ctrl), Some("Ctrl")),
+                (Kind::Mod(Modifier::Super), Some("Super")),
+                (Kind::Mod(Modifier::Alt), Some("Alt")),
+            ]
+        );
+        assert_eq!(
+            kinds(right.last().unwrap()),
+            vec![
+                (Kind::Mod(Modifier::Alt), Some("Alt")),
+                (Kind::Mod(Modifier::Ctrl), Some("Ctrl")),
+                (Kind::Fn, Some("Fn")),
+            ]
+        );
+        let whole = rows(Page::Letters, Opts::default());
+        assert_eq!(visible(whole.last().unwrap()).len(), 7);
+        // a lower row than the others
+        let laid = lay_out(&whole, 538.0, BAR_H, 300.0);
+        let esc = laid.iter().find(|k| k.key.id == "esc").unwrap();
+        let q = laid.iter().find(|k| k.key.code == Q).unwrap();
+        assert!((esc.h / q.h - 0.7).abs() < 1e-9);
+        assert!((esc.y + esc.h - (BAR_H + 300.0)).abs() < 1e-9); // the bottom row
+    }
+
+    #[test]
+    fn fn_turns_the_number_row_into_f1_to_f12() {
+        let opts = Opts { fnkeys: true, ..Opts::default() };
+        let (left, right) = split_rows(Page::Letters, opts);
+        assert_eq!(codes(&left[0]), vec![F1, F2, F3, F4, F5, F6]);
+        assert_eq!(codes(&right[0]), vec![F7, F8, F9, F10, F11, F12]);
+        assert_eq!(codes(&left[1]), vec![Q, W, E, R, T]); // no number row besides
+        let whole = rows(Page::Letters, Opts { numbers: false, fnkeys: true, ctrl_row: false });
+        assert_eq!(codes(&whole[0]).len(), 12); // even with the number row off
+        let mut t = Typist::default();
+        t.release(&fn_key(1.0), false, 0);
+        assert!(t.fnkeys);
+        let f5 = fkeys(4..5, 1.0).remove(0);
+        assert_eq!(t.press(&f5), vec![(F5, true)]);
+        assert_eq!(t.release(&f5, false, 0), vec![(F5, false)]);
+    }
+
+    #[test]
+    fn ctrl_tapped_once_goes_with_the_next_key_only() {
+        let mut t = Typist::default();
+        let ctrl = modkey("ctrl", Modifier::Ctrl, 1.0);
+        let c = letters(&[C]).remove(0);
+        t.press(&ctrl);
+        t.release(&ctrl, false, 1000);
+        assert_eq!(t.latch(Modifier::Ctrl), Latch::Once);
+        assert!(t.any_mod());
+        assert_eq!(
+            t.release(&c, false, 2000),
+            vec![(LEFTCTRL, true), (C, true), (C, false), (LEFTCTRL, false)]
+        );
+        assert_eq!(t.latch(Modifier::Ctrl), Latch::Off);
+        assert_eq!(t.release(&c, false, 2100), vec![(C, true), (C, false)]);
+    }
+
+    #[test]
+    fn a_modifier_tapped_twice_stays_and_held_it_is_a_chord() {
+        let mut t = Typist::default();
+        let alt = modkey("alt", Modifier::Alt, 1.0);
+        let sup = modkey("super", Modifier::Super, 1.0);
+        let tab = Key::new("bs", Kind::Backspace, BACKSPACE, 1.0);
+        t.press(&alt);
+        t.release(&alt, false, 1000);
+        t.press(&alt);
+        t.release(&alt, false, 1200);
+        assert_eq!(t.latch(Modifier::Alt), Latch::Locked);
+        assert_eq!(t.press(&tab), vec![(LEFTALT, true), (BACKSPACE, true)]);
+        assert_eq!(t.release(&tab, false, 1300), vec![(BACKSPACE, false), (LEFTALT, false)]);
+        assert_eq!(t.latch(Modifier::Alt), Latch::Locked); // still
+        t.press(&alt);
+        t.release(&alt, false, 3000);
+        assert_eq!(t.latch(Modifier::Alt), Latch::Off);
+        // Super held by one finger while another types: Super with it, then nothing latched
+        t.press(&sup);
+        let a = letters(&[A]).remove(0);
+        assert_eq!(
+            t.release(&a, false, 4000),
+            vec![(LEFTMETA, true), (A, true), (A, false), (LEFTMETA, false)]
+        );
+        t.release(&sup, false, 4100);
+        assert_eq!(t.latch(Modifier::Super), Latch::Off);
     }
 }

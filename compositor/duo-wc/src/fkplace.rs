@@ -192,8 +192,12 @@ pub struct Surface {
     pub block_w: f64,
     /// Floating over the app.
     pub floating: bool,
-    /// The handle's strip under the keys (0: none).
+    /// The handle's strip at the bottom of the background (0: none).
     pub nav: f64,
+    /// The keys' distance from the background's left and right edges.
+    pub inset: (f64, f64),
+    /// The keys lifted this far above the handle's strip.
+    pub lift: f64,
     /// Its toolbar has the put-away button.
     pub hide: bool,
     /// Its toolbar has the menu.
@@ -252,13 +256,17 @@ pub fn surfaces(
             block_w: 0.0,
             floating: true,
             nav: 0.0,
+            inset: (0.0, 0.0),
+            lift: 0.0,
             hide: true,
             menu: true,
         };
         return (vec![s], Vec::new());
     }
-    let bottom = clamp(t.bottom.round(), 0.0, 10_000.0);
-    let nav = if bottom == 0.0 { NAV_H } else { 0.0 };
+    // The background always reaches the screen's bottom and sides; the lift
+    // and the indents move the keys inside it (the app never shows under them).
+    let lift = clamp(t.bottom.round(), 0.0, 10_000.0);
+    let nav = NAV_H;
     let (lo, hi) = half_range(ctx);
     let out = if mode == Mode::Split && ctx == Context::Book {
         let mut pair = two.to_vec();
@@ -266,44 +274,50 @@ pub fn surfaces(
         pair.iter()
             .enumerate()
             .map(|(i, p)| {
-                let h = height(t, p.h, bottom);
+                let content = height(t, p.h, nav + lift);
+                let h = content + nav + lift;
                 let left = i == 0;
+                let inset = if left { (t.left.round(), 0.0) } else { (0.0, t.right.round()) };
+                let room_w = p.w - inset.0 - inset.1;
                 Surface {
                     output: p.name.clone(),
                     x: 0.0,
-                    y: p.h - bottom - h,
+                    y: p.h - h,
                     w: p.w,
                     h,
                     part: if left { Part::Left } else { Part::Right },
-                    block_w: (p.w * clamp(t.half, lo, hi) - if left { t.left } else { t.right })
-                        .round()
-                        .max(40.0),
+                    block_w: (p.w * clamp(t.half, lo, hi)).round().min(room_w).max(40.0),
                     floating: false,
                     nav,
+                    inset,
+                    lift,
                     hide: left,
                     menu: !left,
                 }
             })
             .collect()
     } else {
-        let h = height(t, here.h, bottom);
-        let x = t.left.round();
-        let w = (here.w - t.left.round() - t.right.round()).max(1.0);
+        let content = height(t, here.h, nav + lift);
+        let h = content + nav + lift;
+        let inset = (t.left.round(), t.right.round());
+        let room_w = (here.w - inset.0 - inset.1).max(1.0);
         let split = mode == Mode::Split;
         vec![Surface {
             output: here.name.clone(),
-            x,
-            y: here.h - bottom - h,
-            w,
+            x: 0.0,
+            y: here.h - h,
+            w: here.w,
             h,
             part: if split { Part::Split } else { Part::All },
             block_w: if split {
-                (here.w * clamp(t.half, lo, hi)).round().min((w / 2.0).floor())
+                (here.w * clamp(t.half, lo, hi)).round().min((room_w / 2.0).floor())
             } else {
                 0.0
             },
             floating: false,
             nav,
+            inset,
+            lift,
             hide: true,
             menu: true,
         }]
@@ -378,9 +392,83 @@ pub struct Settings {
     /// The number row over the letters.
     #[serde(default = "yes")]
     pub numbers: bool,
+    /// The Linux row under the space bar (Esc, Ctrl, Super, Alt, Fn).
+    #[serde(default = "yes")]
+    pub ctrl_row: bool,
+    /// Its look.
+    #[serde(default)]
+    pub theme: Theme,
     /// By way of holding.
     #[serde(default)]
     pub contexts: std::collections::HashMap<Context, Entry>,
+}
+
+/// A theme's starting point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    /// Folio's dark keys on OLED black (as before).
+    #[default]
+    Night,
+    /// Light, the Journal's paper.
+    Paper,
+    /// See-through, over the blurred app (Folio's Fluent-like glass).
+    Glass,
+}
+
+impl Preset {
+    /// The next one (the menu's Theme chip cycles them).
+    pub fn next(self) -> Preset {
+        match self {
+            Preset::Night => Preset::Paper,
+            Preset::Paper => Preset::Glass,
+            Preset::Glass => Preset::Night,
+        }
+    }
+}
+
+/// The keyboard's look: a preset, its colours changed where set, the blur.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    /// The starting point.
+    pub preset: Preset,
+    /// The keys' colour, `#rrggbb` (none: the preset's).
+    pub key: Option<String>,
+    /// The accent (a pressed key, a mode in force), `#rrggbb`.
+    pub accent: Option<String>,
+    /// The keys' opacity, 0.3 .. 1.
+    pub key_alpha: f64,
+    /// What is behind the keyboard blurred under it.
+    pub blur: bool,
+    /// How much, 0 .. 1.
+    pub blur_strength: f64,
+    /// The background's opacity over the blur, 0 .. 1.
+    pub tint: f64,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme {
+            preset: Preset::Night,
+            key: None,
+            accent: None,
+            key_alpha: 1.0,
+            blur: false,
+            blur_strength: 0.5,
+            tint: 0.6,
+        }
+    }
+}
+
+/// A `#rrggbb` colour as straight RGB.
+pub fn parse_colour(text: &str) -> Option<[f32; 3]> {
+    let h = text.trim().strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    Some([((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0])
 }
 
 fn yes() -> bool {
@@ -389,7 +477,13 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { v: 2, numbers: true, contexts: Default::default() }
+        Settings {
+            v: 2,
+            numbers: true,
+            ctrl_row: true,
+            theme: Theme::default(),
+            contexts: Default::default(),
+        }
     }
 }
 
@@ -407,6 +501,10 @@ impl Settings {
             }
             s.v = 2;
         }
+        let t = &mut s.theme;
+        t.key_alpha = clamp(t.key_alpha, 0.3, 1.0);
+        t.blur_strength = clamp(t.blur_strength, 0.0, 1.0);
+        t.tint = clamp(t.tint, 0.0, 1.0);
         for (ctx, e) in s.contexts.iter_mut() {
             if !modes(*ctx).contains(&e.mode) {
                 e.mode = Mode::Full;
@@ -456,6 +554,11 @@ pub fn settings_path() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
     Some(base.join("duo-folio/keyboard.json"))
+}
+
+/// When the settings file last changed (None: no file).
+pub fn mtime() -> Option<std::time::SystemTime> {
+    settings_path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
 }
 
 /// The settings as kept (the defaults without a file).
@@ -518,12 +621,16 @@ mod tests {
         let t = Tweak { height: 0.4, left: 10.0, right: 30.0, ..Tweak::default() };
         let (s, room) = surfaces(&tall(), Some("DSI-1"), Mode::Full, &t);
         assert_eq!(s.len(), 1);
-        assert_eq!((s[0].x, s[0].w, s[0].h), (10.0, 498.0, (757.0f64 * 0.4).round()));
+        // the background across the whole screen, the keys indented inside it
+        assert_eq!((s[0].x, s[0].w, s[0].inset), (0.0, 538.0, (10.0, 30.0)));
+        assert_eq!(s[0].h, (757.0f64 * 0.4).round() + NAV_H);
         assert_eq!(s[0].y + s[0].h, 757.0);
         assert_eq!(s[0].nav, NAV_H);
         assert_eq!(room, vec![("DSI-1".to_string(), s[0].h)]);
-        let (s, _) = surfaces(&tall(), None, Mode::Full, &Tweak { bottom: 40.0, ..t });
-        assert_eq!(s[0].nav, 0.0); // lifted: the app's own handle under it
+        // lifted: the keys go up, the background still reaches the bottom
+        let (s, room) = surfaces(&tall(), None, Mode::Full, &Tweak { bottom: 40.0, ..t });
+        assert_eq!((s[0].lift, s[0].y + s[0].h), (40.0, 757.0));
+        assert_eq!(room[0].1, s[0].h);
     }
 
     #[test]
@@ -538,6 +645,7 @@ mod tests {
         let (s, room) = surfaces(&wide(), None, Mode::Split, &default_tweak(Context::Wide));
         let s = &s[0];
         assert_eq!((s.x, s.w, s.part), (0.0, 757.0, Part::Split));
+        assert_eq!(s.y + s.h, 538.0);
         assert_eq!(s.block_w, (757.0f64 * 0.36).round());
         assert!(s.w - 2.0 * s.block_w > 200.0); // the background between them
         assert_eq!(room.len(), 1);
@@ -603,6 +711,11 @@ mod tests {
         assert_eq!(s.tweak(Context::Stacked).half, default_tweak(Context::Stacked).half);
         assert!(s.numbers);
         assert_eq!(Settings::parse("{nonsense"), Settings::default());
+        let themed = r##"{"v":2,"theme":{"preset":"glass","key":"#336699","blur":true,"tint":7}}"##;
+        let t = Settings::parse(themed).theme;
+        assert_eq!((t.preset, t.blur, t.tint, t.key_alpha), (Preset::Glass, true, 1.0, 1.0));
+        assert_eq!(parse_colour(t.key.as_deref().unwrap()), Some([0.2, 0.4, 0.6]));
+        assert!(Settings::parse("{}").ctrl_row);
         let tall_split = r#"{"v":2,"contexts":{"tall":{"mode":"split","tweak":{}}}}"#;
         assert_eq!(Settings::parse(tall_split).mode(Context::Tall), Mode::Full);
     }

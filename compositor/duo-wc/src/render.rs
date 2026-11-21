@@ -90,6 +90,7 @@ pub fn elements(
     front: Option<Element>,
     x11_popups: &[crate::xwayland::Overlay],
     osk: Vec<Element>,
+    osk_end: &mut Option<usize>,
 ) -> Vec<Element> {
     let Some(output_geometry) = space.output_geometry(output) else {
         return Vec::new();
@@ -227,8 +228,10 @@ pub fn elements(
     // the status bar, under the shell's drawers; not in the overview (nor
     // while a window is carried: fkstate leaves it out then). Not
     // `hide_osk`: that is the stock keyboard's, hidden while Folio's claim holds.
-    if !showing_overview {
+    if !showing_overview && !osk.is_empty() {
         elements.extend(osk);
+        // what follows is behind it (its blur goes there: crate::blur)
+        *osk_end = Some(elements.len());
     }
     // X11's menus and tooltips (override-redirect, crate::xwayland), where
     // the app put them: in front of the windows and the status bar.

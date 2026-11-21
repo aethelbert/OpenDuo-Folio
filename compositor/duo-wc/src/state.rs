@@ -1813,6 +1813,7 @@ impl DuoWc {
             has_pointer,
         );
         let osk = self.osk.elements(&mut device.renderer, output);
+        let mut osk_end = None;
         let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, plan));
         let split = split.as_ref().map(|plan| (&mut self.split_gfx, plan));
         let carry = carry.as_ref().map(|plan| (&mut self.carry.gfx, plan));
@@ -1828,7 +1829,25 @@ impl DuoWc {
             front,
             &x11_popups,
             osk,
+            &mut osk_end,
         );
+        if let Some(at) = osk_end {
+            let scale = output.current_scale().fractional_scale();
+            let size = self.space.output_geometry(output).map(|g| g.size.to_physical_precise_round(scale));
+            if let (Some((rect, strength)), Some(phys)) = (self.osk.blur_area(&output.name()), size) {
+                if let Some(blur) = self.osk.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    strength,
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+        }
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);
         }

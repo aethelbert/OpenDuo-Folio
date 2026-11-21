@@ -848,6 +848,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         mirror.unwrap_or_default()
     } else {
         let osk = state.osk.elements(&mut device.renderer, &output);
+        let mut osk_end = None;
         let mut elements = crate::render::elements(
             &mut device.renderer,
             &state.space,
@@ -860,7 +861,26 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             front,
             &x11_popups,
             osk,
+            &mut osk_end,
         );
+        // The blur under Folio's keyboard (crate::blur), behind its elements.
+        if let Some(at) = osk_end {
+            let scale = output.current_scale().fractional_scale();
+            let size = state.space.output_geometry(&output).map(|g| g.size.to_physical_precise_round(scale));
+            if let (Some((rect, strength)), Some(phys)) = (state.osk.blur_area(&output.name()), size) {
+                if let Some(blur) = state.osk.blur.element(
+                    &mut device.renderer,
+                    &output.name(),
+                    phys,
+                    scale,
+                    &elements[at..],
+                    rect,
+                    strength,
+                ) {
+                    elements.insert(at, blur);
+                }
+            }
+        }
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {
             let size = size.to_physical_precise_round(output.current_scale().fractional_scale());

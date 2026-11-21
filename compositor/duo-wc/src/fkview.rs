@@ -3,45 +3,130 @@
 //! draws them with [`crate::fx`]'s box shader and [`crate::glyphs`]), and
 //! the touch areas, in the screen's own logical px.
 //!
-//! As the Fold's keyboard: dark keys with their letter and, small in a
-//! corner, the sign they type when held; Shift, the page key, Backspace and
-//! Return without a cap; the toolbar over the keys (the suggestions, the
-//! menu); docked at the bottom, a strip under the keys with the handle and
-//! the put-away button. The menu offers the modes, Resize, Move and the
-//! number row. Resize shows the keyboard's frame with a handle on each side
-//! (Split: the blocks' inner edges too; floating: its corner); Move lets a
-//! drag anywhere move it.
+//! As the Fold's keyboard: keys with their letter and, small in a corner, the
+//! sign they type when held; Shift, the page key, Backspace and Return
+//! without a cap; the toolbar over the keys (the suggestions, the menu); the
+//! Linux row under the space bar (Esc, Ctrl, Super, Alt, Fn: a modifier for
+//! one key lit, a locked one filled). A docked keyboard's background reaches
+//! the screen's bottom and sides; the keys sit inside it at their indents and
+//! lift, and the strip at the bottom has the handle and the put-away button.
+//! The menu offers the modes, Resize, Move, the number row, the Linux row,
+//! the theme and the blur. Resize shows the frame of the keys with a handle
+//! on each side (Split: the blocks' inner edges too; floating: its corner);
+//! Move lets a drag anywhere move them. The colours are the theme's
+//! ([`palette`]).
 
-use crate::fkmodel::{self, Key, Kind, Laid, Page, BAR_H};
-use crate::fkplace::{Mode, Part, Surface, GRAB_H};
+use crate::fkmodel::{self, Key, Kind, Laid, Latch, Modifier, Page, BAR_H};
+use crate::fkplace::{parse_colour, Mode, Part, Preset, Surface, Theme, GRAB_H};
 use crate::overview::Rect;
 
-/// Straight RGB (Folio's tokens).
+/// Straight RGB.
 pub type Rgb = [f32; 3];
 
 const fn rgb(hex: u32) -> Rgb {
     [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
 }
 
-/// OLED black: the keyboard's ground.
-pub const OFF: Rgb = rgb(0x050810);
-/// A key's cap.
-pub const RAISED: Rgb = rgb(0x263152);
-/// A button, a capless key pressed.
-pub const SLAB: Rgb = rgb(0x1B2440);
-/// Pressed, the mode in force.
-pub const TIDE: Rgb = rgb(0x2E7D74);
-/// Shift on, the frame of Resize and Move.
-pub const TIDE_LIGHT: Rgb = rgb(0x4FC3B5);
-/// Text.
-pub const TEXT: Rgb = rgb(0xEEF1F7);
-/// Hints, the handle, a second suggestion.
-pub const MIST: Rgb = rgb(0xA3ADC2);
+/// The keyboard's colours (from its theme).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Palette {
+    /// The background.
+    pub ground: Rgb,
+    /// The background's opacity (less over a blur).
+    pub ground_alpha: f32,
+    /// A key's cap.
+    pub key: Rgb,
+    /// A key's opacity.
+    pub key_alpha: f32,
+    /// A button, the Linux row's caps.
+    pub special: Rgb,
+    /// Pressed, the mode in force, a locked modifier.
+    pub accent: Rgb,
+    /// Shift or a modifier on for one key, the frame of Resize and Move.
+    pub accent_light: Rgb,
+    /// Text.
+    pub text: Rgb,
+    /// Hints, the handle, a second suggestion.
+    pub dim: Rgb,
+}
+
+/// Folio's tokens (shell/duo-folio/duofolio/tokens.py).
+mod tokens {
+    use super::{rgb, Rgb};
+    pub const OFF: Rgb = rgb(0x050810);
+    pub const NIGHT: Rgb = rgb(0x0F1526);
+    pub const SLAB: Rgb = rgb(0x1B2440);
+    pub const RAISED: Rgb = rgb(0x263152);
+    pub const PAPER: Rgb = rgb(0xF3EFE6);
+    pub const WRITING: Rgb = rgb(0xF7F4EC);
+    pub const DOTS: Rgb = rgb(0xD9D1BF);
+    pub const INK: Rgb = rgb(0x1E2B4F);
+    pub const TIDE: Rgb = rgb(0x2E7D74);
+    pub const TIDE_LIGHT: Rgb = rgb(0x4FC3B5);
+    pub const MIST: Rgb = rgb(0xA3ADC2);
+    pub const PAPER_DIM: Rgb = rgb(0x8C8573);
+    pub const TEXT: Rgb = rgb(0xEEF1F7);
+    pub const WHITE: Rgb = rgb(0xFFFFFF);
+}
+
+/// The colours of `theme`: its preset's, its own key and accent colours,
+/// its keys' opacity; over a blur the background as see-through as its tint.
+pub fn palette(theme: &Theme) -> Palette {
+    use tokens::*;
+    let mut p = match theme.preset {
+        Preset::Night => Palette {
+            ground: OFF,
+            ground_alpha: 1.0,
+            key: RAISED,
+            key_alpha: 1.0,
+            special: SLAB,
+            accent: TIDE,
+            accent_light: TIDE_LIGHT,
+            text: TEXT,
+            dim: MIST,
+        },
+        Preset::Paper => Palette {
+            ground: PAPER,
+            ground_alpha: 1.0,
+            key: WRITING,
+            key_alpha: 1.0,
+            special: DOTS,
+            accent: TIDE,
+            accent_light: TIDE,
+            text: INK,
+            dim: PAPER_DIM,
+        },
+        Preset::Glass => Palette {
+            ground: NIGHT,
+            ground_alpha: 0.55,
+            key: WHITE,
+            key_alpha: 0.14,
+            special: WHITE,
+            accent: TIDE,
+            accent_light: TIDE_LIGHT,
+            text: TEXT,
+            dim: MIST,
+        },
+    };
+    if let Some(c) = theme.key.as_deref().and_then(parse_colour) {
+        p.key = c;
+    }
+    if let Some(c) = theme.accent.as_deref().and_then(parse_colour) {
+        p.accent = c;
+        p.accent_light = c;
+    }
+    p.key_alpha = (p.key_alpha * theme.key_alpha as f32).clamp(0.05, 1.0);
+    if theme.blur {
+        p.ground_alpha = p.ground_alpha.min(theme.tint as f32);
+    }
+    p
+}
 
 const GAP: f64 = 6.0; // between key caps
 const RADIUS: f64 = 5.0;
 const BUTTON_W: f64 = 56.0;
 const CHIP_W: f64 = 96.0;
+const CHIP_MIN: f64 = 66.0;
 const HANDLE: f64 = 44.0;
 const NARROW: f64 = 320.0;
 /// The handle's pill (the shell's: tokens.px(112) x tokens.px(5)).
@@ -50,7 +135,7 @@ const PILL: (f64, f64) = (139.0, 6.0);
 /// Something to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    /// A rounded box; `edge`: a border of that width and colour, unfilled.
+    /// A rounded box; `edge`: a border of that width and colour.
     Box { rect: Rect, radius: f64, fill: Rgb, alpha: f32, edge: Option<(f64, Rgb)> },
     /// Text centred in `rect`, `size` px high.
     Text { rect: Rect, text: String, size: f64, colour: Rgb },
@@ -73,6 +158,12 @@ pub enum Button {
     Move,
     /// The number row on or off.
     Numbers,
+    /// The Linux row on or off.
+    CtrlRow,
+    /// The next theme preset.
+    Theme,
+    /// The blur on or off.
+    Blur,
     /// Resizing or moving done.
     Done,
     /// The adjustments as they started.
@@ -113,10 +204,14 @@ pub enum Adjust {
 pub struct State<'a> {
     /// The ids of the keys under a finger.
     pub pressed: &'a [String],
-    /// Shift on (once), and caps.
+    /// Shift on (once).
     pub shift: bool,
     /// Caps lock.
     pub caps: bool,
+    /// Ctrl, Alt, Super.
+    pub mods: [Latch; 3],
+    /// The function keys on.
+    pub fnkeys: bool,
     /// The page.
     pub page: Page,
     /// The menu is open.
@@ -127,12 +222,26 @@ pub struct State<'a> {
     pub suggestions: &'a [String],
     /// The number row is on.
     pub numbers: bool,
-    /// The mode in force, and those offered.
+    /// The Linux row is on.
+    pub ctrl_row: bool,
+    /// The theme (its preset's name on the Theme chip, the Blur chip lit).
+    pub theme: &'a Theme,
+    /// The mode in force.
     pub mode: Mode,
     /// The modes offered.
     pub offered: &'a [Mode],
     /// What a character key shows: (code, shifted) -> its character.
     pub label: &'a dyn Fn(u32, bool) -> String,
+}
+
+impl State<'_> {
+    fn latch(&self, m: Modifier) -> Latch {
+        match m {
+            Modifier::Ctrl => self.mods[0],
+            Modifier::Alt => self.mods[1],
+            Modifier::Super => self.mods[2],
+        }
+    }
 }
 
 /// A part of the keyboard laid out: what to draw and where it is touched.
@@ -144,6 +253,8 @@ pub struct View {
     pub hits: Vec<(Rect, Hit)>,
     /// The keys.
     pub laid: Vec<Laid>,
+    /// The background (the blur goes under it).
+    pub ground: Rect,
 }
 
 impl View {
@@ -163,6 +274,9 @@ fn mode_name(m: Mode) -> &'static str {
 
 /// What a key shows: its character, or its sign.
 pub fn key_label(key: &Key, st: &State) -> String {
+    if let Some(cap) = key.cap {
+        return cap.into();
+    }
     match key.kind {
         Kind::Char => {
             let shift = key.shifted || (st.shift && st.page == Page::Letters);
@@ -176,29 +290,41 @@ pub fn key_label(key: &Key, st: &State) -> String {
         Kind::Shift => "⇧".into(),
         Kind::Backspace => "⌫".into(),
         Kind::Enter => "⏎".into(),
-        Kind::Space => String::new(),
         Kind::Page(Page::Symbols) => "!#1".into(),
         Kind::Page(Page::Letters) => "ABC".into(),
-        Kind::Gap => String::new(),
+        _ => String::new(),
     }
 }
 
+/// The rectangle the keys and the toolbar take inside `s`'s background.
+pub fn content(s: &Surface) -> Rect {
+    Rect::new(s.x + s.inset.0, s.y, s.w - s.inset.0 - s.inset.1, s.h - s.nav - s.lift)
+}
+
 /// The keyboard part `s` with `rows` (the whole keyboard's) and `split`
-/// (the page split for two thumbs), in state `st`.
-pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>>), st: &State) -> View {
+/// (the page split for two thumbs), in state `st`, coloured `p`.
+pub fn view(
+    s: &Surface,
+    rows: &[Vec<Key>],
+    split: &(Vec<Vec<Key>>, Vec<Vec<Key>>),
+    st: &State,
+    p: &Palette,
+) -> View {
     let mut v = View::default();
-    let (x0, y0, w, h) = (s.x, s.y, s.w, s.h);
-    let whole = Rect::new(x0, y0, w, h);
+    let whole = Rect::new(s.x, s.y, s.w, s.h);
+    v.ground = whole;
+    let c = content(s);
+    let (x0, y0, w) = (c.x, c.y, c.w);
     v.items.push(Item::Box {
         rect: whole,
         radius: if s.floating { 14.0 } else { 0.0 },
-        fill: OFF,
-        alpha: 1.0,
+        fill: p.ground,
+        alpha: p.ground_alpha,
         edge: None,
     });
     let grab = if s.floating { GRAB_H } else { 0.0 };
     let keys_top = y0 + BAR_H;
-    let keys_h = h - BAR_H - grab - s.nav;
+    let keys_h = c.h - BAR_H - grab;
     let (left_rows, right_rows) = split;
     v.laid = match s.part {
         Part::All => fkmodel::lay_out(rows, w, keys_top, keys_h)
@@ -211,14 +337,14 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
         Part::Left => fkmodel::lay_out_split(left_rows, &[], (x0, x0 + w), s.block_w, keys_top, keys_h),
         Part::Right => fkmodel::lay_out_split(&[], right_rows, (x0, x0 + w), s.block_w, keys_top, keys_h),
     };
-    // the rows of the other block count for the row height: the same keys on both screens
+    // Side by side: each screen's rows as high as the longer block's.
     if matches!(s.part, Part::Left | Part::Right) {
-        let n = left_rows.len().max(right_rows.len()).max(1) as f64;
-        let row_h = keys_h / n;
+        let model = fkmodel::lay_out_split(left_rows, right_rows, (x0, x0 + w), s.block_w, keys_top, keys_h);
         for k in v.laid.iter_mut() {
-            let r = ((k.y - keys_top) / k.h).round();
-            k.y = keys_top + r * row_h;
-            k.h = row_h;
+            if let Some(m) = model.iter().find(|m| m.key.id == k.key.id) {
+                k.y = m.y;
+                k.h = m.h;
+            }
         }
     }
 
@@ -227,23 +353,37 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
         let key = &laid.key;
         let cap = Rect::new(laid.x + GAP / 2.0, laid.y + GAP / 2.0, laid.w - GAP, laid.h - GAP);
         let pressed = st.pressed.contains(&key.id);
-        let caps_on = key.kind == Kind::Shift && st.caps;
-        if !key.bare || pressed || caps_on {
-            let fill = if pressed || caps_on {
-                TIDE
-            } else if key.bare {
-                SLAB
-            } else {
-                RAISED
-            };
-            v.items.push(Item::Box { rect: cap, radius: RADIUS, fill, alpha: 1.0, edge: None });
+        let latch = match key.kind {
+            Kind::Mod(m) => st.latch(m),
+            Kind::Fn if st.fnkeys => Latch::Locked,
+            Kind::Shift if st.caps => Latch::Locked,
+            Kind::Shift if st.shift => Latch::Once,
+            _ => Latch::Off,
+        };
+        let linux = matches!(key.kind, Kind::Mod(_) | Kind::Fn | Kind::Plain);
+        if pressed || latch == Latch::Locked {
+            v.items.push(Item::Box { rect: cap, radius: RADIUS, fill: p.accent, alpha: 1.0, edge: None });
+        } else if !key.bare {
+            let fill = if linux { p.special } else { p.key };
+            v.items.push(Item::Box { rect: cap, radius: RADIUS, fill, alpha: p.key_alpha, edge: None });
         }
         let text = key_label(key, st);
         if !text.is_empty() {
             let one = text.chars().count() == 1 && key.kind == Kind::Char;
-            let size =
-                if one { (laid.h * 0.42).clamp(14.0, 26.0) } else { (laid.h * 0.32).clamp(12.0, 20.0) };
-            let colour = if key.kind == Kind::Shift && st.shift && !st.caps { TIDE_LIGHT } else { TEXT };
+            let size = if one {
+                (laid.h * 0.42).clamp(14.0, 26.0)
+            } else if linux {
+                (laid.h * 0.36).clamp(11.0, 15.0)
+            } else {
+                (laid.h * 0.32).clamp(12.0, 20.0)
+            };
+            let colour = if latch == Latch::Once {
+                p.accent_light
+            } else if pressed || latch == Latch::Locked {
+                tokens::TEXT
+            } else {
+                p.text
+            };
             v.items.push(Item::Text { rect: cap, text, size, colour });
         }
         if let (Some((code, shifted)), Page::Letters) = (key.hint, st.page) {
@@ -251,44 +391,43 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
             if !hint.is_empty() {
                 let size = (laid.h * 0.2).clamp(8.0, 12.0);
                 let corner = Rect::new(cap.x + cap.w - size * 1.4 - 2.0, cap.y + 2.0, size * 1.4, size * 1.4);
-                v.items.push(Item::Text { rect: corner, text: hint, size, colour: MIST });
+                v.items.push(Item::Text { rect: corner, text: hint, size, colour: p.dim });
             }
         }
     }
 
-    // -- the handle's strip: the handle, the put-away button (as the Fold) --
+    // -- the handle's strip, at the screen's bottom: the handle, the put-away button --
     let mut hide_in_strip = false;
     if s.nav > 0.0 {
-        let strip = Rect::new(x0, y0 + h - s.nav, w, s.nav);
-        // where the shell's own handle is, on each screen the keyboard covers
+        let strip = Rect::new(s.x, s.y + s.h - s.nav, s.w, s.nav);
         v.items.push(Item::Box {
             rect: Rect::new(
-                x0 + w / 2.0 - PILL.0 / 2.0,
+                s.x + s.w / 2.0 - PILL.0 / 2.0,
                 strip.y + strip.h / 2.0 - PILL.1 / 2.0,
                 PILL.0,
                 PILL.1,
             ),
             radius: 3.0,
-            fill: MIST,
+            fill: p.dim,
             alpha: 0.75,
             edge: None,
         });
         if s.hide {
             hide_in_strip = true;
-            let r = Rect::new(x0 + w - 48.0, strip.y - 4.0, 44.0, strip.h + 4.0);
             let r = if matches!(s.part, Part::Left) {
-                Rect::new(x0 + 4.0, strip.y - 4.0, 44.0, strip.h + 4.0)
+                Rect::new(s.x + 4.0, strip.y - 4.0, 44.0, strip.h + 4.0)
             } else {
-                r
+                Rect::new(s.x + s.w - 48.0, strip.y - 4.0, 44.0, strip.h + 4.0)
             };
-            v.items.push(Item::Text { rect: r, text: "⌄".into(), size: 18.0, colour: MIST });
+            v.items.push(Item::Text { rect: r, text: "⌄".into(), size: 18.0, colour: p.dim });
             v.hits.push((r, Hit::Button(Button::Hide)));
         }
     }
 
-    // -- the toolbar --
+    // -- the toolbar and the menu --
     let bar_h = BAR_H - 8.0;
     let mut bar: Vec<(Rect, Button)> = Vec::new();
+    let mut chip_rows = 0;
     if st.adjust == Adjust::No && !st.menu {
         let (mut left, mut right) = (x0 + 6.0, x0 + w - 6.0);
         if s.hide && !hide_in_strip {
@@ -307,49 +446,66 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
                     rect: r,
                     text: word.clone(),
                     size: 15.0,
-                    colour: if i == 0 { TEXT } else { MIST },
+                    colour: if i == 0 { p.text } else { p.dim },
                 });
                 v.hits.push((r, Hit::Suggest(i)));
             }
         }
     } else if st.menu {
         let mut chips: Vec<Button> = st.offered.iter().map(|m| Button::Mode(*m)).collect();
-        chips.extend([Button::Resize, Button::Move, Button::Numbers]);
+        chips.extend([
+            Button::Resize,
+            Button::Move,
+            Button::Numbers,
+            Button::CtrlRow,
+            Button::Theme,
+            Button::Blur,
+        ]);
         bar.push((Rect::new(x0 + w - BUTTON_W - 6.0, y0 + 4.0, BUTTON_W, bar_h), Button::Close));
         if w < NARROW {
             let cw = (w - 24.0 - 8.0) / 2.0;
-            for (i, c) in chips.iter().enumerate() {
+            for (i, chip) in chips.iter().enumerate() {
                 let r = Rect::new(
                     x0 + 12.0 + (i % 2) as f64 * (cw + 8.0),
                     y0 + BAR_H + 6.0 + (i / 2) as f64 * (bar_h + 8.0),
                     cw,
                     bar_h,
                 );
-                bar.push((r, *c));
+                bar.push((r, *chip));
             }
+            chip_rows = chips.len().div_ceil(2) + 1;
         } else {
+            // as many in the toolbar as fit, the rest in rows over the keys
             let room = w - BUTTON_W - 18.0;
-            let n = chips.len() as f64;
-            let cw = (84.0f64).min((room - 6.0 * (n - 1.0)) / n);
-            for (i, c) in chips.iter().enumerate() {
-                bar.push((Rect::new(x0 + 6.0 + i as f64 * (cw + 6.0), y0 + 4.0, cw, bar_h), *c));
+            let per_row = (((room + 6.0) / (CHIP_MIN + 6.0)).floor() as usize).clamp(1, chips.len());
+            let cw = ((room - 6.0 * (per_row as f64 - 1.0)) / per_row as f64).min(84.0);
+            for (i, chip) in chips.iter().enumerate() {
+                let (row, col) = (i / per_row, i % per_row);
+                let y = y0 + 4.0 + row as f64 * (bar_h + 8.0);
+                bar.push((Rect::new(x0 + 6.0 + col as f64 * (cw + 6.0), y, cw, bar_h), *chip));
             }
+            chip_rows = chips.len().div_ceil(per_row);
         }
     }
-    if st.menu && w < NARROW {
+    if st.menu && chip_rows > 1 {
         // the chips over the keys: the keys dimmed under them
         v.items.push(Item::Box {
             rect: Rect::new(x0, keys_top, w, keys_h),
             radius: 0.0,
-            fill: OFF,
-            alpha: 0.85,
+            fill: p.ground,
+            alpha: 0.88,
             edge: None,
         });
     }
     for (r, b) in &bar {
-        let current = *b == Button::Mode(st.mode) || (*b == Button::Numbers && st.numbers);
-        let fill = if current { TIDE } else { SLAB };
-        v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha: 1.0, edge: None });
+        let on = *b == Button::Mode(st.mode)
+            || (*b == Button::Numbers && st.numbers)
+            || (*b == Button::CtrlRow && st.ctrl_row)
+            || (*b == Button::Blur && st.theme.blur);
+        let fill = if on { p.accent } else { p.special };
+        // as see-through as the keys (Glass: white at a fifth, the text readable on it)
+        let alpha = if on { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
+        v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha, edge: None });
         let text = match b {
             Button::Hide => "⌄".to_string(),
             Button::Menu => "⋯".into(),
@@ -358,21 +514,29 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
             Button::Resize => "Resize".into(),
             Button::Move => "Move".into(),
             Button::Numbers => "123".into(),
+            Button::CtrlRow => "Ctrl".into(),
+            Button::Theme => match st.theme.preset {
+                Preset::Night => "Night".into(),
+                Preset::Paper => "Paper".into(),
+                Preset::Glass => "Glass".into(),
+            },
+            Button::Blur => "Blur".into(),
             Button::Done => "Done".into(),
             Button::Reset => "Reset".into(),
         };
         let size = if text.chars().count() == 1 { 17.0 } else { 13.0 };
-        v.items.push(Item::Text { rect: *r, text, size, colour: TEXT });
+        let colour = if on { tokens::TEXT } else { p.text };
+        v.items.push(Item::Text { rect: *r, text, size, colour });
         v.hits.push((*r, Hit::Button(*b)));
     }
 
     // -- a floating keyboard's grab bar --
     if s.floating {
-        let g = Rect::new(x0, y0 + h - GRAB_H, w, GRAB_H);
+        let g = Rect::new(s.x, s.y + s.h - GRAB_H, s.w, GRAB_H);
         v.items.push(Item::Box {
-            rect: Rect::new(x0 + w / 2.0 - 30.0, g.y + g.h / 2.0 - 2.5, 60.0, 5.0),
+            rect: Rect::new(s.x + s.w / 2.0 - 30.0, g.y + g.h / 2.0 - 2.5, 60.0, 5.0),
             radius: 2.5,
-            fill: MIST,
+            fill: p.dim,
             alpha: 1.0,
             edge: None,
         });
@@ -381,68 +545,64 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
         }
     }
 
-    // -- resizing, moving --
-    match st.adjust {
-        Adjust::No => {}
-        Adjust::Resize | Adjust::Move => {
-            v.hits.clear();
-            v.items.push(Item::Box { rect: whole, radius: 0.0, fill: OFF, alpha: 0.72, edge: None });
-            v.items.push(Item::Box {
-                rect: whole.inset(2.0),
-                radius: RADIUS,
-                fill: OFF,
-                alpha: 0.0,
-                edge: Some((2.0, TIDE_LIGHT)),
-            });
-            let by = y0 + h / 2.0 - BAR_H / 2.0;
-            let bw = CHIP_W.min((w - 24.0) / 2.0);
-            let buttons = if st.adjust == Adjust::Move {
-                vec![(Rect::new(x0 + w / 2.0 - bw / 2.0, by, bw, BAR_H), Button::Done)]
-            } else {
-                vec![
-                    (Rect::new(x0 + w / 2.0 - bw - 4.0, by, bw, BAR_H), Button::Reset),
-                    (Rect::new(x0 + w / 2.0 + 4.0, by, bw, BAR_H), Button::Done),
-                ]
+    // -- resizing, moving: over the keys' area --
+    if st.adjust != Adjust::No {
+        v.hits.clear();
+        v.items.push(Item::Box { rect: whole, radius: 0.0, fill: p.ground, alpha: 0.72, edge: None });
+        v.items.push(Item::Box {
+            rect: c.inset(2.0),
+            radius: RADIUS,
+            fill: p.ground,
+            alpha: 0.0,
+            edge: Some((2.0, p.accent_light)),
+        });
+        let by = c.y + c.h / 2.0 - BAR_H / 2.0;
+        let bw = CHIP_W.min((w - 24.0) / 2.0);
+        let moving = st.adjust == Adjust::Move;
+        let buttons = if moving {
+            vec![(Rect::new(x0 + w / 2.0 - bw / 2.0, by, bw, BAR_H), Button::Done)]
+        } else {
+            vec![
+                (Rect::new(x0 + w / 2.0 - bw - 4.0, by, bw, BAR_H), Button::Reset),
+                (Rect::new(x0 + w / 2.0 + 4.0, by, bw, BAR_H), Button::Done),
+            ]
+        };
+        let hint = match (moving, s.floating) {
+            (true, _) => "✥  Drag to move the keys",
+            (_, true) => "Drag the corner to resize",
+            _ => "Drag the edges: height, lift, side indents",
+        };
+        v.items.push(Item::Text {
+            rect: Rect::new(x0, by - 34.0, w, 28.0),
+            text: hint.into(),
+            size: 13.0,
+            colour: p.text,
+        });
+        for (r, b) in &buttons {
+            let fill = if *b == Button::Done { p.accent } else { p.special };
+            let alpha = if *b == Button::Done { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
+            v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha, edge: None });
+            let text = match (b, moving) {
+                (Button::Done, true) => "Done",
+                (Button::Done, false) => "OK",
+                _ => "Reset",
             };
-            let hint = match (st.adjust, s.floating) {
-                (Adjust::Move, _) => "✥  Drag to move the keyboard",
-                (_, true) => "Drag the corner to resize",
-                _ => "Drag the edges",
-            };
-            v.items.push(Item::Text {
-                rect: Rect::new(x0, by - 34.0, w, 28.0),
-                text: hint.into(),
-                size: 13.0,
-                colour: TEXT,
-            });
-            for (r, b) in &buttons {
-                let fill = if *b == Button::Done { TIDE } else { SLAB };
-                v.items.push(Item::Box { rect: *r, radius: r.h / 2.0, fill, alpha: 1.0, edge: None });
-                let text = if *b == Button::Done {
-                    if st.adjust == Adjust::Move {
-                        "Done"
-                    } else {
-                        "OK"
-                    }
-                } else {
-                    "Reset"
-                };
-                v.items.push(Item::Text { rect: *r, text: text.into(), size: 13.0, colour: TEXT });
-                v.hits.push((*r, Hit::Button(*b)));
-            }
-            if st.adjust == Adjust::Resize {
-                for (name, r, bar) in handles(s) {
-                    v.items.push(Item::Box {
-                        rect: bar,
-                        radius: 3.0,
-                        fill: TIDE_LIGHT,
-                        alpha: 1.0,
-                        edge: None,
-                    });
-                    v.hits.push((r, Hit::Handle(name)));
-                }
-            } else {
-                v.hits.push((whole, Hit::Handle("move")));
+            let colour = if *b == Button::Done { tokens::TEXT } else { p.text };
+            v.items.push(Item::Text { rect: *r, text: text.into(), size: 13.0, colour });
+            v.hits.push((*r, Hit::Button(*b)));
+        }
+        if moving {
+            v.hits.push((whole, Hit::Handle("move")));
+        } else {
+            for (name, r, bar) in handles(s) {
+                v.items.push(Item::Box {
+                    rect: bar,
+                    radius: 3.0,
+                    fill: p.accent_light,
+                    alpha: 1.0,
+                    edge: None,
+                });
+                v.hits.push((r, Hit::Handle(name)));
             }
         }
     }
@@ -456,7 +616,7 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
                 v.hits.push((Rect::new(laid.x, laid.y, laid.w, laid.h), Hit::Key(i)));
             }
             if s.floating {
-                v.hits.push((Rect::new(x0, y0, w, BAR_H), Hit::Handle("move")));
+                v.hits.push((Rect::new(s.x, s.y, s.w, BAR_H), Hit::Handle("move")));
             }
         }
         v.hits.push((whole, Hit::Ground));
@@ -464,13 +624,16 @@ pub fn view(s: &Surface, rows: &[Vec<Key>], split: &(Vec<Vec<Key>>, Vec<Vec<Key>
     v
 }
 
-/// The resize handles of `s`: (name, where a finger takes it, the bar drawn).
+/// The resize handles of `s`: (name, where a finger takes it, the bar drawn),
+/// on the edges of its keys' area.
 pub fn handles(s: &Surface) -> Vec<(&'static str, Rect, Rect)> {
-    let (x0, y0, w, h) = (s.x, s.y, s.w, s.h);
     if s.floating {
+        let (x0, y0, w, h) = (s.x, s.y, s.w, s.h);
         let r = Rect::new(x0 + w - HANDLE, y0 + h - HANDLE - GRAB_H, HANDLE, HANDLE);
         return vec![("corner", r, Rect::new(x0 + w - 26.0, y0 + h - GRAB_H - 26.0, 18.0, 18.0))];
     }
+    let c = content(s);
+    let (x0, y0, w, h) = (c.x, c.y, c.w, c.h);
     let side = HANDLE / 2.0 + 6.0;
     let mid = y0 + h / 2.0 - HANDLE;
     let vbar = |x: f64| Rect::new(x, y0 + h / 2.0 - 30.0, 6.0, 60.0);
@@ -503,7 +666,7 @@ pub fn handles(s: &Surface) -> Vec<(&'static str, Rect, Rect)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fkmodel::{rows, split_rows};
+    use crate::fkmodel::{rows, split_rows, Opts};
     use crate::fkplace::{default_tweak, surfaces, Context, Panel, Tweak};
 
     fn us(code: u32, shifted: bool) -> String {
@@ -523,67 +686,92 @@ mod tests {
         }
     }
 
+    fn opts() -> Opts {
+        Opts { numbers: true, fnkeys: false, ctrl_row: false }
+    }
+
     fn state<'a>(
         pressed: &'a [String],
         adjust: Adjust,
         menu: bool,
+        theme: &'a Theme,
         label: &'a dyn Fn(u32, bool) -> String,
     ) -> State<'a> {
         State {
             pressed,
             shift: false,
             caps: false,
+            mods: [Latch::Off; 3],
+            fnkeys: false,
             page: Page::Letters,
             menu,
             adjust,
             suggestions: &[],
             numbers: true,
+            ctrl_row: false,
+            theme,
             mode: Mode::Split,
             offered: &[Mode::Full, Mode::Split, Mode::Float],
             label,
         }
     }
 
-    fn wide_split() -> Surface {
-        let panel = vec![
+    fn stacked() -> Vec<Panel> {
+        vec![
             Panel { name: "DSI-1".into(), x: 0.0, y: 538.0, w: 757.0, h: 538.0 },
             Panel { name: "DSI-2".into(), x: 0.0, y: 0.0, w: 757.0, h: 538.0 },
-        ];
-        let t = Tweak { height: 0.6, ..default_tweak(Context::Stacked) };
-        surfaces(&panel, None, Mode::Split, &t).0.remove(0)
+        ]
+    }
+
+    fn wide_split(t: Tweak) -> Surface {
+        surfaces(&stacked(), None, Mode::Split, &t).0.remove(0)
+    }
+
+    fn base() -> Tweak {
+        Tweak { height: 0.6, ..default_tweak(Context::Stacked) }
+    }
+
+    fn render(s: &Surface, st: &State, o: Opts) -> View {
+        view(s, &rows(Page::Letters, o), &split_rows(Page::Letters, o), st, &palette(st.theme))
     }
 
     #[test]
     fn the_split_keyboard_its_keys_and_its_hints() {
-        let s = wide_split();
-        let label = us;
-        let v = view(
-            &s,
-            &rows(Page::Letters, true),
-            &split_rows(Page::Letters, true),
-            &state(&[], Adjust::No, false, &label),
-        );
+        let s = wide_split(base());
+        let theme = Theme::default();
+        let v = render(&s, &state(&[], Adjust::No, false, &theme, &us), opts());
         let q = v.laid.iter().position(|k| k.key.code == 16).unwrap();
         let (qx, qy) = (v.laid[q].x + 5.0, v.laid[q].y + 5.0);
         assert_eq!(v.hit(qx, qy), Some(Hit::Key(q)));
         assert!(v.items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "!")), "the hint on A");
-        // the middle is ground: no key, nothing typed
         assert_eq!(v.hit(s.x + s.w / 2.0, s.y + s.h / 2.0), Some(Hit::Ground));
-        // the put-away button in the handle's strip, as on the Fold
         assert_eq!(v.hit(s.x + s.w - 20.0, s.y + s.h - 8.0), Some(Hit::Button(Button::Hide)));
         assert!(v.laid.iter().all(|k| k.y + k.h <= s.y + s.h - s.nav + 1e-9));
     }
 
     #[test]
-    fn the_menu_resize_and_move() {
-        let s = wide_split();
-        let label = us;
-        let v = view(
-            &s,
-            &rows(Page::Letters, true),
-            &split_rows(Page::Letters, true),
-            &state(&[], Adjust::No, true, &label),
-        );
+    fn lifted_and_indented_the_background_still_covers_to_the_edges() {
+        let s = wide_split(Tweak { bottom: 37.0, left: 30.0, right: 20.0, ..base() });
+        let theme = Theme::default();
+        let v = render(&s, &state(&[], Adjust::No, false, &theme, &us), opts());
+        // the background: the whole width, to the screen's bottom
+        assert_eq!((v.ground.x, v.ground.w, v.ground.y + v.ground.h), (0.0, 757.0, 538.0));
+        assert!(matches!(v.items[0], Item::Box { rect, alpha, .. } if rect == v.ground && alpha == 1.0));
+        // the keys inside it, indented and lifted
+        let q = v.laid.iter().find(|k| k.key.code == 16).unwrap();
+        let p = v.laid.iter().find(|k| k.key.code == 25).unwrap();
+        assert!((q.x - 30.0).abs() < 1e-9 && (p.x + p.w - (757.0 - 20.0)).abs() < 1e-9);
+        let bottom = v.laid.iter().map(|k| k.y + k.h).fold(0.0, f64::max);
+        assert!((bottom - (538.0 - s.nav - 37.0)).abs() < 1e-6);
+        // under the lift: the ground, not the app
+        assert_eq!(v.hit(300.0, 538.0 - s.nav - 10.0), Some(Hit::Ground));
+    }
+
+    #[test]
+    fn the_menu_wraps_resize_and_move() {
+        let s = wide_split(base());
+        let theme = Theme::default();
+        let v = render(&s, &state(&[], Adjust::No, true, &theme, &us), opts());
         let chips: Vec<Hit> = v.hits.iter().map(|(_, h)| *h).collect();
         for b in [
             Button::Mode(Mode::Full),
@@ -591,42 +779,69 @@ mod tests {
             Button::Resize,
             Button::Move,
             Button::Numbers,
+            Button::CtrlRow,
+            Button::Theme,
+            Button::Blur,
             Button::Close,
         ] {
             assert!(chips.contains(&Hit::Button(b)), "{b:?}");
         }
-        assert_eq!(v.hit(s.x + s.w / 2.0, s.y + s.h - 60.0), Some(Hit::Beside));
-        let v = view(
-            &s,
-            &rows(Page::Letters, true),
-            &split_rows(Page::Letters, true),
-            &state(&[], Adjust::Resize, false, &label),
-        );
+        assert!(v.hits.iter().all(|(r, _)| r.x >= 0.0 && r.x + r.w <= 757.0 + 1e-9), "the chips fit");
+        let v = render(&s, &state(&[], Adjust::Resize, false, &theme, &us), opts());
         let names: Vec<_> =
             v.hits.iter().filter_map(|(_, h)| if let Hit::Handle(n) = h { Some(*n) } else { None }).collect();
         assert_eq!(names, vec!["top", "bottom", "left", "inner-left", "inner-right", "right"]);
-        let v = view(
-            &s,
-            &rows(Page::Letters, true),
-            &split_rows(Page::Letters, true),
-            &state(&[], Adjust::Move, false, &label),
-        );
+        let v = render(&s, &state(&[], Adjust::Move, false, &theme, &us), opts());
         assert_eq!(v.hit(s.x + 30.0, s.y + 60.0), Some(Hit::Handle("move")));
     }
 
     #[test]
-    fn a_pressed_key_lights_up() {
-        let s = wide_split();
-        let label = us;
+    fn a_pressed_key_and_a_locked_ctrl_light_up() {
+        let s = wide_split(base());
+        let theme = Theme::default();
         let pressed = vec!["k16".to_string()];
-        let v = view(
-            &s,
-            &rows(Page::Letters, true),
-            &split_rows(Page::Letters, true),
-            &state(&pressed, Adjust::No, false, &label),
-        );
-        let q = v.laid.iter().find(|k| k.key.code == 16).unwrap();
-        assert!(v.items.iter().any(|i| matches!(i, Item::Box { rect, fill, .. } if *fill == TIDE && rect.contains(q.x + 5.0, q.y + 5.0))));
+        let mut st = state(&pressed, Adjust::No, false, &theme, &us);
+        st.mods = [Latch::Locked, Latch::Once, Latch::Off];
+        st.ctrl_row = true;
+        let o = Opts { ctrl_row: true, ..opts() };
+        let v = render(&s, &st, o);
+        let p = palette(&theme);
+        let lit = |id: &str| {
+            let k = v.laid.iter().find(|k| k.key.id == id).unwrap();
+            v.items.iter().any(
+                |i| matches!(i, Item::Box { rect, fill, .. } if *fill == p.accent && rect.contains(k.x + 5.0, k.y + 5.0)),
+            )
+        };
+        assert!(lit("k16") && lit("ctrl") && !lit("alt"));
+        assert!(v.items.iter().any(
+            |i| matches!(i, Item::Text { text, colour, .. } if text == "Alt" && *colour == p.accent_light)
+        ));
+    }
+
+    #[test]
+    fn glass_menu_chips_stay_see_through() {
+        let s = wide_split(base());
+        let theme = Theme { preset: Preset::Glass, blur: true, ..Theme::default() };
+        let v = render(&s, &state(&[], Adjust::No, true, &theme, &us), opts());
+        let resize = v.hits.iter().find(|(_, h)| *h == Hit::Button(Button::Resize)).unwrap().0;
+        let chip = v.items.iter().find(|i| matches!(i, Item::Box { rect, .. } if *rect == resize)).unwrap();
+        assert!(matches!(chip, Item::Box { alpha, .. } if *alpha < 0.5), "{chip:?}");
+    }
+
+    #[test]
+    fn themes() {
+        let night = palette(&Theme::default());
+        let paper = palette(&Theme { preset: Preset::Paper, ..Theme::default() });
+        assert!(paper.ground[0] > 0.9 && night.ground[0] < 0.1);
+        let glass = palette(&Theme { preset: Preset::Glass, blur: true, tint: 0.3, ..Theme::default() });
+        assert!(glass.ground_alpha <= 0.3 && glass.key_alpha < 0.5);
+        let mine = palette(&Theme {
+            key: Some("#336699".into()),
+            accent: Some("#ff0000".into()),
+            key_alpha: 0.5,
+            ..Theme::default()
+        });
+        assert_eq!((mine.key, mine.accent, mine.key_alpha), ([0.2, 0.4, 0.6], [1.0, 0.0, 0.0], 0.5));
     }
 
     #[test]
@@ -636,10 +851,10 @@ mod tests {
             Panel { name: "DSI-2".into(), x: 564.0, y: 0.0, w: 538.0, h: 757.0 },
         ];
         let (s, _) = surfaces(&panels, Some("DSI-1"), Mode::Split, &default_tweak(Context::Book));
-        let label = us;
-        let split = split_rows(Page::Letters, true);
-        let right = view(&s[1], &rows(Page::Letters, true), &split, &state(&[], Adjust::No, false, &label));
-        let left = view(&s[0], &rows(Page::Letters, true), &split, &state(&[], Adjust::No, false, &label));
+        let theme = Theme::default();
+        let st = state(&[], Adjust::No, false, &theme, &us);
+        let right = render(&s[1], &st, opts());
+        let left = render(&s[0], &st, opts());
         let p = right.laid.iter().find(|k| k.key.code == 25).unwrap();
         assert!((p.x + p.w - 538.0).abs() < 1e-9);
         assert!(right.laid.iter().all(|k| k.key.code != 16));

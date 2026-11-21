@@ -71,7 +71,7 @@ const MAX_COLUMNS: usize = 3;
 pub const LIFT_MS: u64 = 350;
 
 /// A rectangle in logical px.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
     /// Left.
     pub x: f64,

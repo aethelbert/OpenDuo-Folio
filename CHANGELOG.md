@@ -54,7 +54,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   its keys into the seat in the same turn of its event loop; Folio keeps
   the claim, the haptic and the word suggestions (`keyglue`). Its layout is
   the Fold's as measured from the owner's photo, with each letter's second
-  sign in its corner (held, it types that).
+  sign in its corner (held, it types that). Docked, its background now
+  always reaches the screen's bottom and sides (the lift and the side
+  indents move the keys inside it); a Linux row under the space bar (Esc,
+  Ctrl, Super, Alt, Fn: modifiers for one key, locked, or held; Fn turns
+  the number row into F1-F12); themes (Night, Paper, Glass; key and accent
+  colours, key opacity) and an optional blur of what is behind it (an
+  offscreen two-pass blur, made again only when what is behind changed, at
+  most ~15 times a second); Settings > Keyboard has them all. Tried on the
+  phone, panels stacked: the background under a lifted keyboard, Ctrl+A,
+  Fn, Paper, Glass with the blur, the put-away button in the handle's
+  strip. Not tried: Super and Alt shortcuts, held chords, the blur's cost
+  on the battery.
   With the panels stacked the handle is only at the bottom of the device.
   Tried on the phone with the panels stacked (synthetic touches: typing
   from both halves, Move, Done; the handle); side by side and one wide
