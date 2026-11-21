@@ -54,7 +54,7 @@ mod backend;
 mod blur;
 mod capture;
 mod devicestate;
-#[allow(dead_code)] // the dock's (crate::dockstate), from its own commit on
+mod dockstate;
 mod dockview;
 mod fkmodel;
 mod fkplace;
@@ -329,6 +329,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         device_state: Default::default(),
         keyboard_claim: Default::default(),
         osk: Default::default(),
+        dock: Default::default(),
         handle_gfx: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
@@ -613,6 +614,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.pacing_refresh();
             // Folio's keyboard (crate::fkstate): where it is, the apps' room.
             state.osk_update();
+            // Folio's dock and app drawer (crate::dockstate).
+            state.dock_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })

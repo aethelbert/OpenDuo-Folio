@@ -136,18 +136,22 @@ impl crate::state::DuoWc {
         }
     }
 
+    /// Whether Folio is the shell (its layer surfaces are there).
+    pub fn folio_shell(&self) -> bool {
+        self.outputs.iter().any(|o| {
+            smithay::desktop::layer_map_for_output(o)
+                .layers()
+                .any(|l| l.namespace().starts_with("duo-folio-"))
+        })
+    }
+
     /// Where the handle goes on `output` (output-local), when Folio is the
     /// shell and the panel shows an app.
     pub fn handle_plan(&self, output: &str) -> Vec<Rect> {
         if self.lock.locked || self.taskview.open || self.ambient.is_some() {
             return Vec::new();
         }
-        let folio = self.outputs.iter().any(|o| {
-            smithay::desktop::layer_map_for_output(o)
-                .layers()
-                .any(|l| l.namespace().starts_with("duo-folio-"))
-        });
-        if !folio {
+        if !self.folio_shell() {
             return Vec::new();
         }
         let lit: Vec<smithay::output::Output> = self

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Start an app for Folio's dock and app drawer (compositor/duo-wc/src/dockstate.rs):
+# duo-wc runs this with the app's .desktop file and an XDG activation token in
+# XDG_ACTIVATION_TOKEN. The app gets what apps the shell starts get: the
+# session's environment (session.env: the Wayland and D-Bus sockets, the data
+# dirs with the Flatpak exports, the language) and the image's app settings
+# (/etc/environment.d/*duo2*.conf: Qt's Wayland platform, the phone layout,
+# dark Breeze). GLib's gio then starts it the way GNOME does (the Exec line's
+# field codes, D-Bus activation).
+set -eu
+[ $# -eq 1 ] || {
+    echo "usage: duo-wc-launch <path of a .desktop file>" >&2
+    exit 2
+}
+run=${XDG_RUNTIME_DIR:-/run/duo-wc}
+set -a
+if [ -r "$run/session.env" ]; then
+    # shellcheck disable=SC1091 # written by the session (dist/session)
+    . "$run/session.env"
+fi
+for f in /etc/environment.d/*duo2*.conf; do
+    if [ -r "$f" ]; then
+        # shellcheck disable=SC1090 # the env files are on the device only
+        . "$f"
+    fi
+done
+set +a
+exec gio launch "$1"

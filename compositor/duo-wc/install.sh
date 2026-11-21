@@ -52,7 +52,7 @@ stage=$(duo2_stage duo-wc)
 duo2_ssh "rm -rf $stage && mkdir -p $stage"
 duo2_scp "$here/out/duo-wc" "$here/dist/duoctl" "$here/dist/session" "$here/dist/osk" "$here/dist/hello" \
     "$here/dist/duo-wc.conf" "$here/dist/duo-wc.service" "$here/dist/logind-power-key.conf" \
-    "$here/dist/xwayland-wrapper" \
+    "$here/dist/xwayland-wrapper" "$here/dist/duo-wc-launch" \
     "$here/tools/touch.py" "$here/tools/key.py" "$here/tools/toplevels.py" \
     "$DUO2_HOST:$stage/"
 
@@ -77,7 +77,7 @@ sudo install -m 0755 duo-wc /usr/local/bin/duo-wc.new
 sudo mv -f /usr/local/bin/duo-wc.new /usr/local/bin/duo-wc
 sudo install -m 0755 duoctl /usr/local/bin/duoctl
 sudo install -d /usr/local/lib/duo-wc /etc/duo-wc
-sudo install -m 0755 session osk hello /usr/local/lib/duo-wc/
+sudo install -m 0755 session osk hello duo-wc-launch /usr/local/lib/duo-wc/
 sudo install -d /usr/local/lib/duo-wc/tools
 sudo install -m 0755 touch.py key.py toplevels.py /usr/local/lib/duo-wc/tools/
 sudo install -D -m 0755 xwayland-wrapper /usr/local/lib/duo-wc/xwayland/Xwayland

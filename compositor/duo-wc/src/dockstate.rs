@@ -1,0 +1,1007 @@
+//! Folio's dock and app drawer, the live part: duo-wc shows them, draws them, takes their
+//! touches and starts apps itself (no shell on the way). What they hold and where is pure:
+//! [`crate::apps`], [`crate::appicons`], [`crate::dockprefs`], [`crate::dockmodel`],
+//! [`crate::drawermodel`], [`crate::dockview`].
+//!
+//! - **Showing.** The edge swipe from the handle edge pulls the dock in with the finger (on
+//!   the home screen; going on, the drawer window follows: [`DuoWc::dock_pull`],
+//!   [`DuoWc::dock_release`]); over an app, a short carry let go with nothing targeted brings
+//!   it on a spring ([`DuoWc::dock_show`]). Only when Folio is the shell, unlocked, without
+//!   the overview, an ambient screen or laptop mode; a change of the panels' layout (a turn,
+//!   a fold) puts it away.
+//! - **Touches.** While it is up every touch is its own: a tap on an icon starts the app or
+//!   brings its window forward, the drawer button opens the drawer, a touch held on an icon
+//!   opens its menu (pin, unpin, hide), a pinned icon dragged along the dock moves, the drawer
+//!   scrolls with the finger and rests on whole rows, and a tap anywhere else puts it away.
+//! - **Starting an app**: `duo-wc-launch` (session environment, then `gio launch`), with an
+//!   XDG activation token and duo-wc's launch hint for the panel touched.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::output::Output;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::utils::{Logical, Point};
+use tracing::{debug, info, warn};
+
+use crate::appicons::{IconKey, IconWorker};
+use crate::apps::Apps;
+use crate::dockmodel::{self, Slot};
+use crate::dockprefs::{self, Prefs};
+use crate::dockview::{self, Hit, Shown};
+use crate::drawermodel::{self, Edit, Layout, Space};
+use crate::gesture::Edge;
+use crate::overview::Rect;
+use crate::paint::{Item, Painter};
+use crate::render::Element;
+use crate::spring::{Params, Spring};
+use crate::state::DuoWc;
+
+/// The program that starts an app in the session's environment.
+pub const LAUNCHER: &str = "/usr/local/lib/duo-wc/duo-wc-launch";
+/// The icon theme (the session's: `org.gnome.desktop.interface icon-theme`).
+const THEME: &str = "Adwaita";
+/// The dock's depth from the edge: the swipe shows it fully at this travel.
+const DOCK_DEPTH: f64 = dockmodel::FROM_EDGE + dockmodel::THICK;
+/// Past the dock, this much more travel before the drawer starts to follow.
+const DRAWER_AFTER: f64 = 24.0;
+/// The drawer is fully open after this share of the panel's depth past that.
+const DRAWER_SPAN: f64 = 0.5;
+/// A finger that moved this far is not a tap.
+const SLOP: f64 = 10.0;
+/// How the dock and the drawer settle.
+const SETTLE: Params = Params::SNAPPY;
+
+/// One finger on the dock or the drawer.
+#[derive(Debug, Clone)]
+struct DockTouch {
+    output: String,
+    start: (f64, f64),
+    at: (f64, f64),
+    hit: Hit,
+    moved: bool,
+    /// Scrolling the drawer: the scroll when the finger went down.
+    scrolling: Option<f64>,
+    /// Moving a pinned icon along the dock.
+    reorder: bool,
+    samples: Vec<(Instant, f64)>,
+    gen: u64,
+}
+
+/// An icon's menu, open.
+#[derive(Debug, Clone)]
+struct Menu {
+    output: String,
+    at: Rect,
+    app: String,
+    pinned: bool,
+    in_drawer: bool,
+}
+
+/// The drawer, open or opening.
+#[derive(Debug, Clone)]
+struct Drawer {
+    /// The panel it opened from (side by side, its panel).
+    on: String,
+    /// 0 closed .. 1 open.
+    open: Spring,
+    /// Following the finger: its value now.
+    pulled: Option<f64>,
+    scroll: f64,
+    scroll_spring: Option<Spring>,
+    query: String,
+    typing: bool,
+}
+
+/// What one output shows (output-local).
+#[derive(Default)]
+struct View {
+    dock: Vec<Item>,
+    frame: Vec<Item>,
+    grid: Vec<Item>,
+    clip: Option<Rect>,
+    menu: Vec<Item>,
+    hits: Vec<(Rect, Hit)>,
+}
+
+/// The dock's state.
+pub struct Dock {
+    prefs: Prefs,
+    prefs_mtime: Option<std::time::SystemTime>,
+    apps: Option<Apps>,
+    icons: Option<IconWorker>,
+    pending: HashSet<IconKey>,
+    painter: Painter,
+    /// 0 hidden .. 1 shown.
+    reveal: Spring,
+    /// Pulled by the finger: its value now (and the samples of the pull).
+    pulled: Option<f64>,
+    pull_samples: Vec<(Instant, f64)>,
+    drawer: Option<Drawer>,
+    menu: Option<Menu>,
+    touches: HashMap<u32, DockTouch>,
+    gen: u64,
+    views: HashMap<String, View>,
+    /// The panels when it was shown: another layout puts it away.
+    layout_key: String,
+    /// The dock's slots now (for a drag along it).
+    slots: Vec<Slot>,
+    placed: Vec<(usize, String, Rect)>,
+    /// The drawer's geometry now (for touches): the space, the layout, the apps' IDs shown.
+    space: Option<Space>,
+    layout: Option<Layout>,
+    found: Vec<String>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        let now = Instant::now();
+        Dock {
+            prefs: Prefs::default(),
+            prefs_mtime: None,
+            apps: None,
+            icons: None,
+            pending: HashSet::new(),
+            painter: Painter::default(),
+            reveal: Spring::at(0.0, now, SETTLE),
+            pulled: None,
+            pull_samples: Vec::new(),
+            drawer: None,
+            menu: None,
+            touches: HashMap::new(),
+            gen: 0,
+            views: HashMap::new(),
+            layout_key: String::new(),
+            slots: Vec::new(),
+            placed: Vec::new(),
+            space: None,
+            layout: None,
+            found: Vec::new(),
+        }
+    }
+}
+
+/// The speed of a pull (px per second) from its last samples.
+pub fn velocity(samples: &[(Instant, f64)]) -> f64 {
+    let Some(&(t1, x1)) = samples.last() else {
+        return 0.0;
+    };
+    // the samples of the last 80 ms
+    let Some(&(t0, x0)) =
+        samples.iter().find(|(t, _)| t1.saturating_duration_since(*t) <= Duration::from_millis(80))
+    else {
+        return 0.0;
+    };
+    let dt = t1.saturating_duration_since(t0).as_secs_f64();
+    if dt < 0.005 {
+        return 0.0;
+    }
+    (x1 - x0) / dt
+}
+
+/// A key for the panels' layout: a turn, a fold or a panel going dark changes it.
+pub fn layout_key(panels: &[dockmodel::Panel]) -> String {
+    panels.iter().map(|p| format!("{}:{:?}:{:?};", p.name, p.rect, p.edge)).collect()
+}
+
+/// The painter's key for an app's icon at a size and shape.
+fn icon_key(app: &str, size_px: u32, shape: dockprefs::Shape) -> String {
+    format!("{app}@{size_px}@{shape:?}")
+}
+
+/// Shift items and rectangles by (dx, dy).
+fn shifted(items: &mut [Item], dx: f64, dy: f64) {
+    for item in items {
+        let r = match item {
+            Item::Box { rect, .. } | Item::Text { rect, .. } | Item::Image { rect, .. } => rect,
+        };
+        r.x += dx;
+        r.y += dy;
+    }
+}
+
+/// Which way the dock comes in from an edge: (dx, dy) per px of its absence.
+fn away(edge: Edge) -> (f64, f64) {
+    match edge {
+        Edge::Bottom => (0.0, 1.0),
+        Edge::Top => (0.0, -1.0),
+        Edge::Right => (1.0, 0.0),
+        Edge::Left => (-1.0, 0.0),
+    }
+}
+
+impl Dock {
+    fn reveal_now(&self, now: Instant) -> f64 {
+        self.pulled.unwrap_or_else(|| self.reveal.value(now)).clamp(0.0, 1.0)
+    }
+
+    /// Whether it is up (or coming): its touches are its own.
+    pub fn up(&self) -> bool {
+        self.pulled.is_some() || self.reveal.to > 0.5 || self.drawer.as_ref().is_some_and(|d| d.open.to > 0.5)
+    }
+
+    /// Whether something of it is moving (the next frame draws again).
+    pub fn animating(&self, now: Instant) -> bool {
+        self.pulled.is_some()
+            || !self.reveal.done(now)
+            || self.drawer.as_ref().is_some_and(|d| {
+                d.pulled.is_some() || !d.open.done(now) || d.scroll_spring.is_some_and(|s| !s.done(now))
+            })
+    }
+
+    /// The search field takes the keyboard's keys.
+    pub fn typing(&self) -> bool {
+        self.drawer.as_ref().is_some_and(|d| d.typing && d.open.to > 0.5)
+    }
+
+    /// The panel the drawer is on (the keyboard goes there; stacked, the lower one).
+    pub fn drawer_output(&self) -> Option<String> {
+        let d = self.drawer.as_ref()?;
+        let space = self.space.as_ref()?;
+        if space.stacked {
+            return space.panels.last().map(|(name, _, _)| name.clone());
+        }
+        Some(d.on.clone())
+    }
+
+    /// What `output` shows of the dock, the drawer and the menu, front first.
+    pub fn elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<Element> {
+        let name = output.name();
+        let Some(view) = self.views.get(&name) else {
+            return Vec::new();
+        };
+        let scale = output.current_scale().fractional_scale();
+        let mut out = self.painter.elements(renderer, &format!("dock/{name}/menu"), &view.menu, scale, None);
+        out.extend(self.painter.elements(
+            renderer,
+            &format!("dock/{name}/grid"),
+            &view.grid,
+            scale,
+            view.clip,
+        ));
+        out.extend(self.painter.elements(renderer, &format!("dock/{name}/frame"), &view.frame, scale, None));
+        out.extend(self.painter.elements(renderer, &format!("dock/{name}/dock"), &view.dock, scale, None));
+        out
+    }
+}
+
+impl DuoWc {
+    /// The panels the dock runs along (lit, in use), with their hardware-bottom edges.
+    fn dock_panels(&self) -> Vec<dockmodel::Panel> {
+        self.outputs
+            .iter()
+            .filter(|o| o.name().starts_with("DSI") && self.is_lit(&o.name()) && self.pose.in_use(&o.name()))
+            .filter_map(|o| {
+                let g = self.space.output_geometry(o)?;
+                Some(dockmodel::Panel {
+                    name: o.name(),
+                    rect: Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64),
+                    edge: self.home_edge(&o.name()),
+                })
+            })
+            .collect()
+    }
+
+    /// The panels' scale (they share one).
+    fn dock_scale(&self) -> f64 {
+        self.outputs
+            .iter()
+            .find(|o| o.name().starts_with("DSI"))
+            .map(|o| o.current_scale().fractional_scale())
+            .unwrap_or(1.0)
+    }
+
+    /// Whether the dock may show now.
+    fn dock_allowed(&self) -> bool {
+        self.folio_shell()
+            && !self.lock.locked
+            && !self.taskview.open
+            && self.ambient.is_none()
+            && !self.laptop_on()
+    }
+
+    /// The settings and the app list, read again when changed; the icon thread started.
+    fn dock_refresh(&mut self) {
+        let mtime = dockprefs::mtime();
+        if self.dock.apps.as_ref().is_none_or(|a| a.stale()) {
+            let lang = std::env::var("LANG").unwrap_or_default();
+            self.dock.apps = Some(Apps::scan(&crate::apps::data_dirs(), &lang));
+        }
+        if self.dock.prefs_mtime != mtime || self.dock.prefs_mtime.is_none() {
+            let apps = self.dock.apps.as_ref();
+            let installed = |id: &str| apps.is_some_and(|a| a.get(id).is_some());
+            let prefs = dockprefs::load(&installed);
+            if (prefs.icon_size, prefs.shape) != (self.dock.prefs.icon_size, self.dock.prefs.shape) {
+                self.dock.painter.forget_images();
+                self.dock.pending.clear();
+            }
+            self.dock.prefs = prefs;
+            self.dock.prefs_mtime = mtime;
+        }
+        if self.dock.icons.is_none() {
+            self.dock.icons =
+                Some(IconWorker::new(&self.loop_handle, THEME, |state: &mut DuoWc, key, pixels| {
+                    state.dock_icon_ready(key, pixels)
+                }));
+        }
+    }
+
+    /// A finished icon from the icon thread.
+    pub fn dock_icon_ready(&mut self, key: IconKey, pixels: Vec<u8>) {
+        let name = icon_key(&key.app, key.size_px, key.shape);
+        self.dock.painter.set_image(&name, &pixels, (key.size_px as i32, key.size_px as i32));
+        self.dock.pending.remove(&key);
+        if self.dock.up() {
+            self.queue_redraw_all();
+        }
+    }
+
+    /// The dock comes in on a spring (a short carry let go over an app).
+    pub fn dock_show(&mut self, output: &str) {
+        if !self.dock_allowed() {
+            return;
+        }
+        self.dock_refresh();
+        let now = Instant::now();
+        self.dock.pulled = None;
+        self.dock.reveal.retarget(1.0, now);
+        self.dock.layout_key = layout_key(&self.dock_panels());
+        info!(output, "dock shown");
+        self.queue_redraw_all();
+    }
+
+    /// The finger pulls the dock in from the edge (on the home screen), then the drawer:
+    /// `travel` from the edge on a panel `panel_h` deep.
+    pub fn dock_pull(&mut self, output: &str, travel: f64, panel_h: f64) {
+        if !self.dock_allowed() {
+            return;
+        }
+        let now = Instant::now();
+        if self.dock.pulled.is_none() {
+            self.dock_refresh();
+            self.dock.layout_key = layout_key(&self.dock_panels());
+            self.dock.pull_samples.clear();
+        }
+        self.dock.pulled = Some((travel / DOCK_DEPTH).clamp(0.0, 1.0));
+        self.dock.pull_samples.push((now, travel));
+        let past = travel - DOCK_DEPTH - DRAWER_AFTER;
+        if past > 0.0 {
+            let open = (past / (panel_h * DRAWER_SPAN).max(1.0)).clamp(0.0, 1.0);
+            let drawer = self.dock.drawer.get_or_insert_with(|| Drawer {
+                on: output.to_owned(),
+                open: Spring::at(0.0, now, SETTLE),
+                pulled: None,
+                scroll: 0.0,
+                scroll_spring: None,
+                query: String::new(),
+                typing: false,
+            });
+            drawer.pulled = Some(open);
+        } else if let Some(d) = self.dock.drawer.as_mut().filter(|d| d.pulled.is_some()) {
+            d.pulled = Some(0.0);
+        }
+        self.queue_redraw_all();
+    }
+
+    /// The pulling finger lifted: the dock stays if it came far enough, the drawer settles
+    /// open or closed on the drawers' rules ([`crate::drawer::settles_open`]).
+    pub fn dock_release(&mut self, output: &str, panel_h: f64) {
+        let now = Instant::now();
+        let Some(reveal) = self.dock.pulled.take() else {
+            return;
+        };
+        let speed = velocity(&self.dock.pull_samples);
+        self.dock.pull_samples.clear();
+        let mut drawer_open = false;
+        if let Some(d) = self.dock.drawer.as_mut() {
+            if let Some(open) = d.pulled.take() {
+                let per_second = speed / (panel_h * DRAWER_SPAN).max(1.0);
+                drawer_open = crate::drawer::settles_open(open, per_second);
+                d.open = Spring::moving(open, per_second, if drawer_open { 1.0 } else { 0.0 }, now, SETTLE);
+            }
+        }
+        let stays = drawer_open || reveal > 0.3 || speed > 300.0;
+        self.dock.reveal =
+            Spring::moving(reveal, speed / DOCK_DEPTH, if stays { 1.0 } else { 0.0 }, now, SETTLE);
+        info!(output, dock = stays, drawer = drawer_open, "dock let go");
+        self.queue_redraw_all();
+    }
+
+    /// Open the drawer from the dock's button.
+    pub fn drawer_open(&mut self, output: &str) {
+        let now = Instant::now();
+        self.dock.menu = None;
+        let d = self.dock.drawer.get_or_insert_with(|| Drawer {
+            on: output.to_owned(),
+            open: Spring::at(0.0, now, SETTLE),
+            pulled: None,
+            scroll: 0.0,
+            scroll_spring: None,
+            query: String::new(),
+            typing: false,
+        });
+        d.on = output.to_owned();
+        d.open.retarget(1.0, now);
+        self.queue_redraw_all();
+    }
+
+    /// Close the drawer (the dock stays).
+    pub fn drawer_close(&mut self, why: &str) {
+        let now = Instant::now();
+        if let Some(d) = self.dock.drawer.as_mut() {
+            d.pulled = None;
+            d.typing = false;
+            d.open.retarget(0.0, now);
+            debug!(why, "drawer closes");
+        }
+        self.dock.menu = None;
+        self.queue_redraw_all();
+    }
+
+    /// Put the dock and the drawer away.
+    pub fn dock_hide(&mut self, why: &str) {
+        if !self.dock.up() && self.dock.views.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        self.dock.pulled = None;
+        self.dock.reveal.retarget(0.0, now);
+        self.drawer_close(why);
+        self.dock.touches.clear();
+        info!(why, "dock put away");
+        self.queue_redraw_all();
+    }
+
+    /// Whether the dock or the drawer is up.
+    pub fn dock_up(&self) -> bool {
+        self.dock.up()
+    }
+
+    /// The search field takes the keyboard's keys.
+    pub fn dock_typing(&self) -> bool {
+        self.dock.typing()
+    }
+
+    /// The keyboard's keys, into the search field.
+    pub fn dock_keys(&mut self, events: &[(u32, bool)], label: &dyn Fn(u32, bool) -> Option<String>) {
+        let Some(d) = self.dock.drawer.as_mut() else {
+            return;
+        };
+        match drawermodel::apply_keys(&mut d.query, events, label) {
+            Edit::None => {}
+            Edit::Changed => {
+                d.scroll = 0.0;
+                d.scroll_spring = None;
+                self.queue_redraw_all();
+            }
+            Edit::Enter => {
+                let first = self.dock.found.first().cloned();
+                let output = self.dock.drawer_output().unwrap_or_default();
+                if let Some(app) = first {
+                    self.dock_launch(&app, &output);
+                }
+            }
+        }
+    }
+
+    /// Start an app, or bring its window forward when it has one.
+    pub fn dock_launch(&mut self, app: &str, output: &str) {
+        self.dock_hide("an app was chosen");
+        let apps = self.dock.apps.as_ref().map(|a| a.list.clone()).unwrap_or_default();
+        // its most recent window (the space's front last)
+        let window = self
+            .space
+            .elements()
+            .rev()
+            .find(|w| {
+                let id = crate::state::app_id_and_title(w).0.unwrap_or_default();
+                !id.is_empty() && (crate::apps::match_window(&apps, &id).as_deref() == Some(app) || id == app)
+            })
+            .cloned();
+        if let Some(window) = window {
+            info!(app, "dock: the app's window forward");
+            self.activate_window(&window);
+            return;
+        }
+        let Some(path) = self.dock.apps.as_ref().and_then(|a| a.get(app)).map(|a| a.path.clone()) else {
+            warn!(app, "dock: no such app");
+            return;
+        };
+        let token = self.activation_state.create_external_token(None).0.clone();
+        self.launch_hint = Some(crate::state::LaunchHint {
+            output: output.to_owned(),
+            until: Instant::now() + Duration::from_secs(10),
+        });
+        let spawned = std::process::Command::new(LAUNCHER)
+            .arg(&path)
+            .env("XDG_ACTIVATION_TOKEN", token.as_str())
+            .env("DESKTOP_STARTUP_ID", token.as_str())
+            .stdin(std::process::Stdio::null())
+            .spawn();
+        match spawned {
+            Ok(mut child) => {
+                info!(app, output, "dock: starting");
+                // reaped off the loop: gio launch exits once the app is started
+                let _ = std::thread::Builder::new().name("duo-wc-launch".into()).spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(err) => warn!(app, %err, "dock: cannot start {LAUNCHER}"),
+        }
+    }
+
+    /// Bring the dock's state up to date for the next frame (each turn of the loop).
+    pub fn dock_update(&mut self) {
+        let now = Instant::now();
+        if !self.dock.up() && !self.dock.animating(now) {
+            if !self.dock.views.is_empty() {
+                self.dock.views.clear();
+                self.dock.drawer = None;
+                self.dock.menu = None;
+                self.queue_redraw_all();
+            }
+            return;
+        }
+        let panels = self.dock_panels();
+        if !self.dock_allowed() || panels.is_empty() {
+            self.dock_hide("not now");
+            self.dock.views.clear();
+            return;
+        }
+        if layout_key(&panels) != self.dock.layout_key {
+            self.dock_hide("the panels changed");
+            self.dock.views.clear();
+            self.dock.layout_key = layout_key(&panels);
+            return;
+        }
+        // a drawer closed and settled: gone
+        if self
+            .dock
+            .drawer
+            .as_ref()
+            .is_some_and(|d| d.pulled.is_none() && d.open.to < 0.5 && d.open.done(now))
+        {
+            self.dock.drawer = None;
+        }
+        if let Some(d) = self.dock.drawer.as_mut() {
+            if let Some(s) = d.scroll_spring {
+                d.scroll = s.value(now);
+                if s.done(now) {
+                    d.scroll_spring = None;
+                }
+            }
+        }
+        let scale = self.dock_scale();
+        let gap = crate::layout::HINGE_GAP_PX as f64 / scale;
+        let apps = self.dock.apps.clone().unwrap_or_default();
+        let prefs = self.dock.prefs.clone();
+        // the open apps, most recent first
+        let mut open: Vec<String> = Vec::new();
+        for w in self.space.elements().rev() {
+            let Some(id) = crate::state::app_id_and_title(w).0.filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let id = crate::apps::match_window(&apps.list, &id).unwrap_or(id);
+            if !open.contains(&id) {
+                open.push(id);
+            }
+        }
+        let installed = |id: &str| apps.get(id).is_some();
+        let slots = dockmodel::items(&prefs.pinned, &open, &installed, dockmodel::room(&panels, gap));
+        let placed = dockmodel::place(&panels, gap, &slots);
+        let strip = dockmodel::strip(&panels, gap, &slots);
+        let edge = panels[0].edge;
+        let reveal = self.dock.reveal_now(now);
+        let (ax, ay) = away(edge);
+        let off = (1.0 - reveal) * (DOCK_DEPTH + 8.0);
+
+        // the icons needed now, at the panels' scale
+        let dock_px = (dockview::DOCK_ICON * scale).round() as u32;
+        let drawer_px = (prefs.icon_size.px() * scale).round() as u32;
+        let shape = prefs.shape;
+        let mut wanted: Vec<(String, u32)> = Vec::new();
+        for slot in &slots {
+            if let Slot::App { id, .. } = slot {
+                wanted.push((id.clone(), dock_px));
+            }
+        }
+
+        // the drawer
+        let drawer_now = self.dock.drawer.as_ref().map(|d| {
+            (
+                d.pulled.unwrap_or_else(|| d.open.value(now)).clamp(0.0, 1.2),
+                d.on.clone(),
+                d.scroll,
+                d.query.clone(),
+            )
+        });
+        let globals: Vec<(String, Rect)> = panels.iter().map(|p| (p.name.clone(), p.rect)).collect();
+        let space = drawermodel::space(&globals, gap);
+        let mut found_ids = Vec::new();
+        let mut layout = None;
+        if let Some((open_value, on, _, query)) = &drawer_now {
+            let grid = if space.stacked { prefs.stacked } else { prefs.side };
+            let l = drawermodel::layout(&space, on, grid, prefs.icon_size.px(), prefs.labels, edge);
+            let found = drawermodel::search(&apps.list, &prefs.hidden, query);
+            for i in &found {
+                found_ids.push(apps.list[*i].id.clone());
+                wanted.push((apps.list[*i].id.clone(), drawer_px));
+            }
+            let _ = open_value;
+            layout = Some(l);
+        }
+        for (id, px) in &wanted {
+            let key = IconKey { app: id.clone(), size_px: *px, shape };
+            if !self.dock.painter.has_image(&icon_key(id, *px, shape)) && !self.dock.pending.contains(&key) {
+                let icon = apps.get(id).and_then(|a| a.icon.clone());
+                if let Some(worker) = self.dock.icons.as_ref() {
+                    worker.request(key.clone(), icon);
+                    self.dock.pending.insert(key);
+                }
+            }
+        }
+
+        let has = |key: &str| self.dock.painter.has_image(key);
+        // an icon not drawn yet: a quiet rounded square in its place
+        let placeholder = |items: &mut Vec<Item>| {
+            for item in items.iter_mut() {
+                if let Item::Image { rect, key } = item {
+                    if !has(key) {
+                        *item = Item::Box {
+                            rect: *rect,
+                            radius: rect.w * 0.25,
+                            fill: dockview::RAISED,
+                            alpha: 1.0,
+                            edge: None,
+                        };
+                    }
+                }
+            }
+        };
+        let mut views: HashMap<String, View> = HashMap::new();
+        for p in &panels {
+            let mut view = View::default();
+            let (mut items, mut hits) =
+                dockview::dock(&placed, &slots, &strip, &p.name, &|id: &str| icon_key(id, dock_px, shape));
+            placeholder(&mut items);
+            shifted(&mut items, ax * off, ay * off);
+            for (r, _) in hits.iter_mut() {
+                r.x += ax * off;
+                r.y += ay * off;
+            }
+            view.dock = items;
+            let dock_hits = hits;
+            let mut drawer_hits = Vec::new();
+            if let (Some((open_value, _, scroll, query)), Some(l)) = (&drawer_now, layout.as_ref()) {
+                let shown_apps: Vec<&crate::apps::App> =
+                    found_ids.iter().filter_map(|id| apps.get(id)).collect();
+                let v = dockview::drawer(
+                    &space,
+                    l,
+                    Shown { apps: &shown_apps, scroll: *scroll, query, labels: prefs.labels },
+                    &p.name,
+                    &|id: &str| icon_key(id, drawer_px, shape),
+                );
+                // the drawer slides in from the dock's edge
+                let depth = if edge.is_side() { l.window.w } else { l.window.h };
+                let doff = (1.0 - open_value.min(1.0)) * (depth + drawermodel::MARGIN * 2.0 + DOCK_DEPTH);
+                let (mut frame, mut grid) = (v.frame, v.grid);
+                placeholder(&mut grid);
+                shifted(&mut frame, ax * doff, ay * doff);
+                shifted(&mut grid, ax * doff, ay * doff);
+                view.frame = frame;
+                view.grid = grid;
+                view.clip = Some(Rect::new(v.clip.x + ax * doff, v.clip.y + ay * doff, v.clip.w, v.clip.h));
+                if *open_value > 0.9 {
+                    drawer_hits = v.hits;
+                }
+            }
+            if let Some(m) = self.dock.menu.as_ref().filter(|m| m.output == p.name) {
+                let (items, hits) = dockview::menu(m.at, (p.rect.w, p.rect.h), &m.app, m.pinned, m.in_drawer);
+                view.menu = items;
+                view.hits.extend(hits);
+            }
+            view.hits.extend(drawer_hits);
+            view.hits.extend(dock_hits);
+            views.insert(p.name.clone(), view);
+        }
+        self.dock.views = views;
+        self.dock.slots = slots;
+        self.dock.placed = placed;
+        self.dock.space = Some(space);
+        self.dock.layout = layout;
+        self.dock.found = found_ids;
+    }
+
+    /// Whether a touch at `at` on `output` is the dock's (while it is up: every touch).
+    pub fn dock_takes(&self, _output: &str, _at: Point<f64, Logical>) -> bool {
+        self.dock.up() && !self.dock.views.is_empty()
+    }
+
+    /// A finger down on the dock, the drawer or the menu (or beside them).
+    pub fn dock_touch_down(&mut self, slot: u32, output: &str, at: Point<f64, Logical>, _time: u32) -> bool {
+        if !self.dock_takes(output, at) {
+            return false;
+        }
+        let local = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o)).map(|g| g.loc);
+        let Some(origin) = local else {
+            return false;
+        };
+        let (x, y) = (at.x - origin.x as f64, at.y - origin.y as f64);
+        let hit = self.dock.views.get(output).map(|v| dockview::hit(&v.hits, x, y)).unwrap_or(Hit::Outside);
+        self.dock.gen += 1;
+        let gen = self.dock.gen;
+        let scrolling = match hit {
+            Hit::Window => self.dock.drawer.as_ref().map(|d| d.scroll),
+            Hit::App(_) if self.dock_hit_in_drawer(output, x, y) => {
+                self.dock.drawer.as_ref().map(|d| d.scroll)
+            }
+            _ => None,
+        };
+        self.dock.touches.insert(
+            slot,
+            DockTouch {
+                output: output.to_owned(),
+                start: (x, y),
+                at: (x, y),
+                hit: hit.clone(),
+                moved: false,
+                scrolling,
+                reorder: false,
+                samples: vec![(Instant::now(), y)],
+                gen,
+            },
+        );
+        if let Some(d) = self.dock.drawer.as_mut() {
+            if scrolling.is_some() {
+                d.scroll_spring = None;
+            }
+        }
+        if let Hit::App(app) = hit {
+            // held: the icon's menu
+            let hold = Duration::from_millis(crate::gesture::HOLD_MS);
+            let _ =
+                self.loop_handle.insert_source(Timer::from_duration(hold), move |_, _, state: &mut DuoWc| {
+                    state.dock_hold(slot, gen, &app);
+                    TimeoutAction::Drop
+                });
+        }
+        self.touch_slots.insert(slot, crate::state::TouchSlot::held(output, at, 0));
+        true
+    }
+
+    /// Whether an icon hit at (x, y) on `output` is in the drawer (not the dock).
+    fn dock_hit_in_drawer(&self, output: &str, x: f64, y: f64) -> bool {
+        let (Some(space), Some(l)) = (self.dock.space.as_ref(), self.dock.layout.as_ref()) else {
+            return false;
+        };
+        drawermodel::to_device(space, output, x, y).is_some_and(|(dx, dy)| l.window.contains(dx, dy))
+    }
+
+    /// A finger held still on an icon: its menu.
+    fn dock_hold(&mut self, slot: u32, gen: u64, app: &str) {
+        let Some(t) = self.dock.touches.get(&slot).filter(|t| t.gen == gen && !t.moved && !t.reorder) else {
+            return;
+        };
+        let (output, start) = (t.output.clone(), t.start);
+        let in_drawer = self.dock_hit_in_drawer(&output, start.0, start.1);
+        let at = self
+            .dock
+            .views
+            .get(&output)
+            .and_then(|v| {
+                v.hits.iter().find(|(r, h)| *h == Hit::App(app.to_owned()) && r.contains(start.0, start.1))
+            })
+            .map(|(r, _)| *r)
+            .unwrap_or(Rect::new(start.0 - 26.0, start.1 - 26.0, 52.0, 52.0));
+        let pinned = self.dock.prefs.pinned.iter().any(|p| p == app);
+        self.dock.menu = Some(Menu { output, at, app: app.to_owned(), pinned, in_drawer });
+        // the finger that opened it lifts without a tap
+        if let Some(t) = self.dock.touches.get_mut(&slot) {
+            t.moved = true;
+        }
+        self.queue_redraw_all();
+    }
+
+    /// A finger on the dock moved.
+    pub fn dock_touch_motion(&mut self, slot: u32, at: Point<f64, Logical>) -> bool {
+        let Some(t) = self.dock.touches.get(&slot).cloned() else {
+            return false;
+        };
+        let local =
+            self.output_by_name(&t.output).and_then(|o| self.space.output_geometry(&o)).map(|g| g.loc);
+        let Some(origin) = local else {
+            return true;
+        };
+        let (x, y) = (at.x - origin.x as f64, at.y - origin.y as f64);
+        let moved = t.moved || (x - t.start.0).hypot(y - t.start.1) > SLOP;
+        let mut reorder = t.reorder;
+        if let (Some(start_scroll), Some(d), Some(l)) =
+            (t.scrolling, self.dock.drawer.as_mut(), self.dock.layout.as_ref())
+        {
+            let max = drawermodel::max_scroll(l, self.dock.found.len());
+            d.scroll = (start_scroll - (y - t.start.1)).clamp(0.0, max);
+        } else if let Hit::App(app) = &t.hit {
+            // a pinned icon dragged along the dock: it moves there
+            if moved && self.dock.prefs.pinned.contains(app) && self.dock.menu.is_none() {
+                reorder = true;
+                self.dock_reorder(app, &t.output, x, y);
+            }
+        }
+        if let Some(t) = self.dock.touches.get_mut(&slot) {
+            t.at = (x, y);
+            t.moved = moved;
+            t.reorder = reorder;
+            t.samples.push((Instant::now(), y));
+        }
+        self.queue_redraw_all();
+        true
+    }
+
+    /// A pinned app moved along the dock to where the finger is.
+    fn dock_reorder(&mut self, app: &str, output: &str, x: f64, y: f64) {
+        let Some(from) = self.dock.prefs.pinned.iter().position(|p| p == app) else {
+            return;
+        };
+        // the pinned slot nearest the finger
+        let nearest = self
+            .dock
+            .placed
+            .iter()
+            .filter(|(i, o, _)| {
+                o == output && matches!(self.dock.slots.get(*i), Some(Slot::App { pinned: true, .. }))
+            })
+            .min_by(|a, b| {
+                let d = |r: &Rect| (r.center().0 - x).hypot(r.center().1 - y);
+                d(&a.2).total_cmp(&d(&b.2))
+            })
+            .and_then(|(i, _, _)| match self.dock.slots.get(*i) {
+                Some(Slot::App { id, .. }) => self.dock.prefs.pinned.iter().position(|p| p == id),
+                _ => None,
+            });
+        if let Some(to) = nearest.filter(|to| *to != from) {
+            let id = self.dock.prefs.pinned.remove(from);
+            self.dock.prefs.pinned.insert(to, id);
+        }
+    }
+
+    /// A finger on the dock lifted.
+    pub fn dock_touch_up(&mut self, slot: u32, _time: u32) -> bool {
+        let Some(t) = self.dock.touches.remove(&slot) else {
+            return false;
+        };
+        self.touch_slots.remove(&slot);
+        let now = Instant::now();
+        if t.reorder {
+            self.dock_save();
+            return true;
+        }
+        if let (Some(_), true) = (t.scrolling, t.moved) {
+            // let go: on with its speed, to rest on a whole row
+            let speed = velocity(&t.samples);
+            if let (Some(d), Some(l)) = (self.dock.drawer.as_mut(), self.dock.layout.as_ref()) {
+                let target = drawermodel::rest(l, self.dock.found.len(), d.scroll - speed * 0.3);
+                d.scroll_spring = Some(Spring::moving(d.scroll, -speed, target, now, SETTLE));
+            }
+            self.queue_redraw_all();
+            return true;
+        }
+        if t.moved {
+            return true;
+        }
+        match t.hit {
+            Hit::App(app) => {
+                self.dock.menu = None;
+                self.dock_launch(&app, &t.output);
+            }
+            Hit::Drawer => {
+                if self.dock.drawer.as_ref().is_some_and(|d| d.open.to > 0.5) {
+                    self.drawer_close("the drawer button");
+                } else {
+                    self.drawer_open(&t.output);
+                }
+            }
+            Hit::Search => {
+                if let Some(d) = self.dock.drawer.as_mut() {
+                    d.typing = true;
+                }
+            }
+            Hit::MenuPin(app) => {
+                if !self.dock.prefs.pinned.contains(&app) {
+                    self.dock.prefs.pinned.push(app);
+                }
+                self.dock.menu = None;
+                self.dock_save();
+            }
+            Hit::MenuUnpin(app) => {
+                self.dock.prefs.pinned.retain(|p| *p != app);
+                self.dock.menu = None;
+                self.dock_save();
+            }
+            Hit::MenuHide(app) => {
+                if !self.dock.prefs.hidden.contains(&app) {
+                    self.dock.prefs.hidden.push(app);
+                }
+                self.dock.menu = None;
+                self.dock_save();
+            }
+            Hit::Window | Hit::Strip => {
+                if self.dock.menu.take().is_none() {
+                    if let Some(d) = self.dock.drawer.as_mut() {
+                        d.typing = false;
+                    }
+                }
+            }
+            Hit::Outside => {
+                if self.dock.menu.take().is_some() {
+                    // the menu goes first
+                } else if self.dock.drawer.as_ref().is_some_and(|d| d.open.to > 0.5) {
+                    self.drawer_close("a tap beside it");
+                    self.dock_hide("a tap beside it");
+                } else {
+                    self.dock_hide("a tap beside it");
+                }
+            }
+        }
+        self.queue_redraw_all();
+        true
+    }
+
+    /// Every finger on the dock went (a cancel).
+    pub fn dock_touch_cancel(&mut self) {
+        let slots: Vec<u32> = self.dock.touches.keys().copied().collect();
+        for slot in slots {
+            self.touch_slots.remove(&slot);
+        }
+        self.dock.touches.clear();
+    }
+
+    /// Write the settings the dock changed (pins, order, hidden apps).
+    fn dock_save(&mut self) {
+        if let Err(err) = dockprefs::save(&self.dock.prefs) {
+            warn!(%err, "dock: cannot save its settings");
+        }
+        self.dock.prefs_mtime = dockprefs::mtime();
+    }
+
+    /// Whether the dock is moving (the next frame draws again).
+    pub fn dock_animating(&self) -> bool {
+        self.dock.animating(Instant::now())
+    }
+
+    /// The panel the drawer's search types on (the keyboard goes there).
+    pub fn dock_typing_output(&self) -> Option<String> {
+        self.dock.typing().then(|| self.dock.drawer_output()).flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_change_hides() {
+        let p = |rect: Rect, edge: Edge| dockmodel::Panel { name: "DSI-1".into(), rect, edge };
+        let upright = [p(Rect::new(0.0, 0.0, 538.0, 757.0), Edge::Bottom)];
+        let turned = [p(Rect::new(0.0, 0.0, 757.0, 538.0), Edge::Right)];
+        assert_ne!(layout_key(&upright), layout_key(&turned));
+        assert_eq!(layout_key(&upright), layout_key(&upright.clone()));
+        // one panel going dark changes it too
+        let both = [upright[0].clone(), dockmodel::Panel { name: "DSI-2".into(), ..upright[0].clone() }];
+        assert_ne!(layout_key(&upright), layout_key(&both));
+    }
+
+    #[test]
+    fn velocity_from_samples() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert_eq!(velocity(&[]), 0.0);
+        assert_eq!(velocity(&[(at(0), 5.0)]), 0.0);
+        // 100 px in the last 50 ms: 2000 px/s (older samples do not count)
+        let v = velocity(&[(at(0), 0.0), (at(200), 0.0), (at(250), 100.0)]);
+        assert!((v - 2000.0).abs() < 1.0, "{v}");
+        // moving back: negative
+        assert!(velocity(&[(at(0), 100.0), (at(40), 60.0)]) < 0.0);
+    }
+}

@@ -311,6 +311,14 @@ pub enum Request {
         /// `peek`, `glance`, `glance-closed` (only on a closed, dark phone) or `off`.
         action: String,
     },
+    /// Folio's dock and app drawer by hand (testing): `show`, `hide`, `drawer`
+    /// (on `output`, else the active panel).
+    Dock {
+        /// `show`, `hide` or `drawer`.
+        action: String,
+        /// The panel (the drawer's, side by side).
+        output: Option<String>,
+    },
     /// Make a panel the active one and give the keyboard to what is in front
     /// there (the status bar's keyboard button: the on-screen keyboard comes
     /// up on that panel). Touching a bar no longer moves the keyboard.
@@ -628,6 +636,7 @@ pub fn class(request: &Request) -> Class {
         | Request::SetFullRedraw { .. }
         | Request::SetScanout { .. }
         | Request::Ambient { .. }
+        | Request::Dock { .. }
         | Request::FocusOutput { .. }
         | Request::ActivateWindow { .. }
         | Request::MinimizeWindow { .. }
@@ -1434,6 +1443,19 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 }
             }
             Ok(serde_json::json!({ "ambient": state.ambient.map(|k| k.name()) }))
+        }
+        Request::Dock { action, output } => {
+            let output = output.or_else(|| state.active_output.clone()).unwrap_or_else(|| "DSI-1".to_owned());
+            match action.as_str() {
+                "show" => state.dock_show(&output),
+                "hide" => state.dock_hide("asked"),
+                "drawer" => {
+                    state.dock_show(&output);
+                    state.drawer_open(&output);
+                }
+                other => anyhow::bail!("dock is show, hide or drawer, not {other}"),
+            }
+            Ok(serde_json::json!({ "dock": state.dock_up() }))
         }
         Request::FocusOutput { output } => {
             if state.output_by_name(&output).is_none() {

@@ -26,7 +26,6 @@ pub enum Item {
     /// Text centred in `rect`, `size` px high.
     Text { rect: Rect, text: String, size: f64, colour: Rgb },
     /// An image given with [`Painter::set_image`], drawn into `rect`.
-    #[allow(dead_code)] // the dock's (crate::dockstate), from its own commit on
     Image { rect: Rect, key: String },
 }
 
@@ -42,7 +41,6 @@ pub struct Painter {
     images: HashMap<String, (MemoryRenderBuffer, (i32, i32))>,
 }
 
-#[allow(dead_code)] // the images are the dock's (crate::dockstate), from its own commit on
 impl Painter {
     /// Keep an image (premultiplied BGRA, `size` pixels) under `key`.
     pub fn set_image(&mut self, key: &str, pixels: &[u8], size: (i32, i32)) {

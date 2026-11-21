@@ -528,6 +528,8 @@ pub struct DuoWc {
     pub keyboard_claim: crate::fkeys::Claim,
     /// Folio's on-screen keyboard, drawn by duo-wc (crate::fkstate).
     pub osk: crate::fkstate::Osk,
+    /// Folio's dock and app drawer, drawn and driven by duo-wc (crate::dockstate).
+    pub dock: crate::dockstate::Dock,
     /// The handle's pill (crate::handle).
     pub handle_gfx: crate::fx::Gfx,
     /// Edge swipes are recognised (the config's `edge_swipe`).
@@ -1850,6 +1852,7 @@ impl DuoWc {
             scale_h,
         );
         osk.extend(self.osk.elements(&mut device.renderer, output));
+        osk.extend(self.dock.elements(&mut device.renderer, output));
         let mut osk_end = None;
         let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, plan));
         let split = split.as_ref().map(|plan| (&mut self.split_gfx, plan));
