@@ -37,6 +37,7 @@ from pywayland.client import Display
 from . import (
     callsmodel,
     emergencymodel,
+    locknotes,
     lockpad,
     lockstore,
     lockstyle,
@@ -153,6 +154,8 @@ class LockClient:
         self.offer = dict(emergencymodel.DEFAULT_OFFER)
         self.call_sock = call_socket()
         self.call_buf = b""
+        # The notifications (locknotes.py: the app and the summary), from the shell too.
+        self.notes = []
         registry = self.display.get_registry()
         registry.dispatcher["global"] = self._global
         self.display.roundtrip()
@@ -259,6 +262,10 @@ class LockClient:
             parsed = callsmodel.parse_card(text)
             if parsed is not None:
                 self.set_call(*parsed, redraw=False)
+                changed = True
+            notes = locknotes.parse(text)
+            if notes is not None and notes != self.notes:
+                self.notes = notes
                 changed = True
         if len(self.call_buf) > 8192:
             self.call_buf = b""
@@ -424,9 +431,9 @@ class LockClient:
             key = ("call", key) if key is not None else None
         elif self.emergency is not None:
             key = self.emergency_target(panel, x, y)
-        elif self.call is not None and self.in_call_line(panel, x, y):
+        elif self.call is not None and self.unlocks_on(panel) and self.in_call_line(panel, x, y):
             key = ("call", "card")
-        else:
+        elif self.unlocks_on(panel):
             key = None if self.swipe else lockpad.key_at(panel.keys, x, y)
             if (
                 key is None
@@ -636,11 +643,22 @@ class LockClient:
             self.paint_emergency(ctx, w, h, held)
             return
         now = time.localtime()
-        if panel.name not in self.clock_panels():
-            # Folio: the clock and the date on one panel only; this one keeps the way to unlock.
-            self.paint_unlock_parts(ctx, w, h, panel, held)
-            return
+        roles = self.panel_roles().get(panel.name, {"clock", "unlock"})
         spot = lockstyle.anchor(self.look, w, h)
+        if "clock" in roles:
+            self.paint_clock(ctx, spot, now)
+        if "notes" in roles and not self.card_shown():
+            # under the date, or from the top of a panel without the clock; above the
+            # emergency button and the swipe hint (a PIN lock has them on the other panel)
+            top = spot.date_y + 40 if "clock" in roles else h * 0.1
+            bottom = h * (0.68 if w <= h else 0.64) if self.swipe else h - 24
+            self.paint_notes(ctx, w, top, bottom)
+        if "unlock" in roles:
+            self.paint_unlock_parts(ctx, w, h, panel, held)
+        else:
+            panel.call_buttons = []  # Folio: the card, the keypad are on the other panel
+
+    def paint_clock(self, ctx, spot, now):
         put = left_text if spot.align == "left" else centred
         if spot.rule_y is not None:  # Folio's accent rule above the clock
             ctx.set_source_rgb(*self.look.accent)
@@ -653,7 +671,25 @@ class LockClient:
         ctx.set_source_rgba(0.95, 0.953, 0.96, 0.62)
         put(ctx, time.strftime(timefmt.date_long("%d"), now), spot.x, spot.date_y, spot.date_size)
 
-        self.paint_unlock_parts(ctx, w, h, panel, held)
+    def paint_notes(self, ctx, w, top, bottom):
+        """The notifications (locknotes.py), newest first, as cards: the app above what
+        happened, as many as fit between `top` and `bottom`."""
+        card_h, gap = 58.0, 10.0
+        x, cw = w * 0.09, w * 0.82
+        y = top
+        for note in self.notes:
+            if y + card_h > bottom:
+                break
+            rounded(ctx, x, y, cw, card_h, 14)
+            ctx.set_source_rgba(1, 1, 1, 0.07)
+            ctx.fill()
+            ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.set_source_rgba(0.95, 0.953, 0.96, 0.6)
+            fit_left(ctx, note["app"], x + 16, y + 22, 12, cw - 32)
+            ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_source_rgb(0.95, 0.953, 0.96)
+            fit_left(ctx, note["summary"], x + 16, y + 44, 16, cw - 32)
+            y += card_h + gap
 
     def paint_unlock_parts(self, ctx, w, h, panel, held):
         """Below the clock: the call card, the emergency button, the swipe hint or the PIN pad."""
@@ -744,24 +780,31 @@ class LockClient:
             # Digits share one baseline (that of "0"), so they sit alike in their circles.
             middle(ctx, label, cx, cy, size, ref="0" if key.isdigit() else None)
 
-    def clock_panels(self):
-        """The panels that show the clock (lockstyle.clock_panels), from the compositor's layout
-        and which panels are lit; asked again at most every 2 s."""
-        cached = getattr(self, "_clock_cache", None)
+    def panel_roles(self):
+        """What each panel shows (lockstyle.roles), from the compositor's layout and which
+        panels are lit; asked again at most every 2 s."""
+        cached = getattr(self, "_roles_cache", None)
         if cached is not None and time.monotonic() - cached[0] < 2:
             return cached[1]
         names = [p.name for p in self.panels if p.name]
-        positions = {name: float(i) for i, name in enumerate(sorted(names))}  # if wc is mute
+        # if wc is mute: side by side in name order
+        positions = {name: (float(i), 0.0) for i, name in enumerate(sorted(names))}
         lit = []
         try:
             layout = wallpaper.panels_from_outputs(wc.request("get_outputs").get("outputs"))
-            positions.update({n: float(layout[n][0]) for n in names if n in layout})
+            positions.update(
+                {n: (float(layout[n][0]), float(layout[n][1])) for n in names if n in layout}
+            )
             lit = list(wc.request("get_state").get("lit") or [])
         except (OSError, RuntimeError, ValueError, AttributeError, TypeError, KeyError):
             pass
-        chosen = lockstyle.clock_panels(self.look, positions, lit)
-        self._clock_cache = (time.monotonic(), chosen)
+        chosen = lockstyle.roles(self.look, positions, lit, self.swipe)
+        self._roles_cache = (time.monotonic(), chosen)
         return chosen
+
+    def unlocks_on(self, panel):
+        """The keypad and the emergency button are on this panel (Folio: one of them)."""
+        return "unlock" in self.panel_roles().get(panel.name, {"unlock"})
 
     def call_status(self):
         call = self.call or {}
@@ -944,6 +987,14 @@ def fit(ctx, text, x, y, size, width):
     while len(text) > 4 and ctx.text_extents(text).x_advance > width:
         text = text[:-2].rstrip() + "\u2026"
     centred(ctx, text, x, y, size)
+
+
+def fit_left(ctx, text, x, y, size, width):
+    """`left_text`, cut short with an ellipsis to fit `width`."""
+    ctx.set_font_size(size)
+    while len(text) > 2 and ctx.text_extents(text).x_advance > width:
+        text = text[:-2].rstrip() + "\u2026"
+    left_text(ctx, text, x, y, size)
 
 
 def rounded(ctx, x, y, w, h, r):

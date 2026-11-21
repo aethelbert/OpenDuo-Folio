@@ -4,6 +4,11 @@ A plain widget (no layer-shell code), so a container can render it. It owns
 the page in view and its undo history, saves about a second after the last
 change and when asked to (`flush`), turns lassoed ink into tasks or pins
 (copies, kept by the clip stores) and moves between pages.
+
+Clearing a page asks first (a bar under the header), and the cleared ink is kept on disk
+(JournalStore.keep_cleared) until the page is cleared again: "Bring back" puts it back, after a
+restart too, whenever some of it is missing from the page (owner 2026-11-21: one stray tap had
+lost a page for good).
 """
 
 import datetime
@@ -19,7 +24,7 @@ from .canvas import InkCanvas
 from .clips import ClipStore
 from .history import History
 from .icons import svg_image
-from .journalstore import JournalStore
+from .journalstore import JournalStore, missing_strokes
 from .settings import FINGER_WRITES, SettingsStore, finger_writes
 from .strokes import PEN_COLORS, Page
 from .todaymodel import MONTHS, WEEKDAYS
@@ -76,6 +81,7 @@ class JournalView(Gtk.Box):
         self._timer = 0
         self._dirty = False
         self.top_inset = top_inset
+        self._kept = None  # what the page's last clear took (JournalStore.cleared)
 
         empty = Page(1, self.today(), [])
         self.page = empty
@@ -115,9 +121,10 @@ class JournalView(Gtk.Box):
         self.next_button = _icon_button("go-next-symbolic", "Next page", self._next)
         self.undo_button = _icon_button("edit-undo-symbolic", "Undo", self.canvas.undo)
         self.redo_button = _icon_button("edit-redo-symbolic", "Redo", self.canvas.redo)
-        # Clear the page (undo brings it back).
-        self.clear_button = _icon_button(
-            "edit-clear-all-symbolic", "Clear page", self.canvas.clear_page
+        # Clear the page (asks first; undo or "Bring back" puts the ink back).
+        self.clear_button = _icon_button("edit-clear-all-symbolic", "Clear page", self.ask_clear)
+        self.restore_button = _icon_button(
+            "document-revert-symbolic", "Bring back cleared ink", self.restore_cleared
         )
         # Extra buttons the caller adds ((icon, name, callback): the home's "open as notebook",
         # the notebook's "close").
@@ -130,10 +137,35 @@ class JournalView(Gtk.Box):
             self.undo_button,
             self.redo_button,
             self.clear_button,
+            self.restore_button,
             *self.extra_buttons,
         ):
             head.append(b)
         self.append(head)
+
+        # "Clear page N?" under the header, with Keep and Clear.
+        confirm = Gtk.Box(spacing=8)
+        confirm.set_margin_start(pad)
+        confirm.set_margin_end(pad)
+        confirm.set_margin_top(6)
+        self.confirm_label = Gtk.Label(xalign=0, hexpand=True, wrap=True)
+        self.confirm_label.add_css_class("folio-confirm")
+        confirm.append(self.confirm_label)
+        for text, handler, quiet in (
+            ("Keep", self.cancel_clear, True),
+            ("Clear", self.confirm_clear, False),
+        ):
+            chip = Gtk.Button(label=text, valign=Gtk.Align.CENTER)
+            chip.add_css_class("folio-chip")
+            if quiet:
+                chip.add_css_class("folio-chip-quiet")
+            chip.set_focus_on_click(False)
+            chip.connect("clicked", lambda _b, h=handler: h())
+            confirm.append(chip)
+        self.confirm = Gtk.Revealer(
+            child=confirm, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN
+        )
+        self.append(self.confirm)
 
         self.canvas.set_margin_start(MOCK(16))
         self.canvas.set_margin_end(MOCK(16))
@@ -204,7 +236,9 @@ class JournalView(Gtk.Box):
         self.flush()
         if self._dirty:  # the page could not be saved: do not replace it, the ink is only here
             return
+        self.confirm.set_reveal_child(False)
         self.page = self.store.load(number)
+        self._kept = self.store.cleared(number)
         self.history = History(self.page)
         self.canvas.set_page(self.page, self.history)
         self.title.set_text("Page %d" % self.page.number)
@@ -229,6 +263,46 @@ class JournalView(Gtk.Box):
         self.undo_button.set_sensitive(self.history.can_undo)
         self.redo_button.set_sensitive(self.history.can_redo)
         self.clear_button.set_sensitive(bool(self.page.strokes))
+        self.restore_button.set_visible(bool(missing_strokes(self._kept, self.page)))
+
+    # -- clearing -----------------------------------------------------------------
+
+    def ask_clear(self) -> None:
+        if self.page.strokes:
+            self.confirm_label.set_text(
+                "Clear page %d? You can bring its ink back." % self.page.number
+            )
+            self.confirm.set_reveal_child(True)
+
+    def cancel_clear(self) -> None:
+        self.confirm.set_reveal_child(False)
+
+    def confirm_clear(self) -> None:
+        """Keep the ink on disk, then clear the page (not at all when it cannot be kept)."""
+        self.confirm.set_reveal_child(False)
+        if not self.page.strokes:
+            return
+        kept = Page(self.page.number, self.page.created, list(self.page.strokes))
+        try:
+            self.store.keep_cleared(kept)
+        except OSError as e:
+            print(
+                "duo-folio: page %d not cleared, its ink could not be kept: %s"
+                % (self.page.number, e),
+                file=sys.stderr,
+                flush=True,
+            )
+            return
+        self._kept = kept
+        self.canvas.clear_page()
+
+    def restore_cleared(self) -> None:
+        """The cleared ink that is not on the page back on it, as one step (undo takes it off)."""
+        strokes = missing_strokes(self._kept, self.page)
+        if strokes:
+            self.history.put_back(strokes)
+            self.canvas.invalidate()
+            self._changed()
 
     # -- saving -------------------------------------------------------------------
 
@@ -240,6 +314,7 @@ class JournalView(Gtk.Box):
         self.undo_button.set_sensitive(self.history.can_undo)
         self.redo_button.set_sensitive(self.history.can_redo)
         self.clear_button.set_sensitive(bool(self.page.strokes))
+        self.restore_button.set_visible(bool(missing_strokes(self._kept, self.page)))
 
     def _autosave(self) -> bool:
         self._timer = 0

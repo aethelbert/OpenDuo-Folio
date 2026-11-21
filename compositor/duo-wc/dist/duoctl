@@ -50,8 +50,10 @@
     duoctl expect_window DSI-1|DSI-2 [ms]   (the next new window opens there)
     duoctl focus_output DSI-1|DSI-2         (that panel active, its front window gets the keyboard)
     duoctl set_posture <posture>            (what duo-posed sends: closed, peek_left, open_dpm, ...)
-    duoctl ambient peek|glance|glance-ruler|off  (the closed phone's screens, by hand; the
-                                            ruler: numbered bands from DSI-2's hinge edge, 30 s)
+    duoctl ambient peek|glance|glance-closed|glance-ruler|off  (the closed phone's screens, by
+                                            hand; glance-closed: only on a closed, dark phone, as a
+                                            notification or the charger lights it; the ruler:
+                                            numbered bands from DSI-2's hinge edge, 30 s)
     duoctl activate_window <window-id>|<app-id>
     duoctl close_window <window-id>|<app-id>    (asks it to close, like the overview's X)
     duoctl minimize_window <window-id>|<app-id> (set aside: not shown, still running)
@@ -467,8 +469,14 @@ def main():
             return 2
         payload["posture"] = args[1]
     elif command == "ambient":
-        if len(args) != 2 or args[1] not in ("peek", "glance", "glance-ruler", "off"):
-            print("usage: duoctl ambient peek|glance|glance-ruler|off")
+        if len(args) != 2 or args[1] not in (
+            "peek",
+            "glance",
+            "glance-closed",
+            "glance-ruler",
+            "off",
+        ):
+            print("usage: duoctl ambient peek|glance|glance-closed|glance-ruler|off")
             return 2
         payload["action"] = args[1]
     elif command == "focus_output":

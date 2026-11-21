@@ -308,7 +308,7 @@ pub enum Request {
     /// Show or end an ambient screen by hand (testing): `peek`, `glance`
     /// (ends by itself after 5 s) or `off` (the panels as they were).
     Ambient {
-        /// `peek`, `glance` or `off`.
+        /// `peek`, `glance`, `glance-closed` (only on a closed, dark phone) or `off`.
         action: String,
     },
     /// Make a panel the active one and give the keyboard to what is in front
@@ -1414,12 +1414,24 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             match action.as_str() {
                 "peek" => state.ambient_start(crate::ambient::Kind::Peek),
                 "glance" => state.ambient_start(crate::ambient::Kind::Glance),
+                // a notification came, the charger went in: the spine lights only on a
+                // closed, dark phone (the Duo's Android); an open one is left as it is
+                "glance-closed" => {
+                    if crate::ambient::is_closed(state.posture.as_deref())
+                        && state.ambient.is_none()
+                        && state.screen_dark()
+                    {
+                        state.ambient_start(crate::ambient::Kind::Glance);
+                    }
+                }
                 "glance-ruler" | "ruler" => state.ambient_start(crate::ambient::Kind::Ruler),
                 "off" => {
                     state.ambient_end("ambient off");
                     state.apply_power();
                 }
-                other => anyhow::bail!("ambient is peek, glance, glance-ruler or off, not {other}"),
+                other => {
+                    anyhow::bail!("ambient is peek, glance, glance-closed, glance-ruler or off, not {other}")
+                }
             }
             Ok(serde_json::json!({ "ambient": state.ambient.map(|k| k.name()) }))
         }

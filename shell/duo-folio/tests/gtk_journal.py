@@ -123,14 +123,40 @@ picture = canvas.render_to_surface(canvas.get_width(), canvas.get_height())
 check(picture.get_width() > 0, "the page renders")
 canvas.undo()
 
-# Clear the page: every stroke goes in one step, and one undo brings them all back.
+# Clear the page: it asks first; every stroke goes in one step, and one undo brings them all
+# back; or "Bring back" does, after a restart too (the ink is kept on disk).
 check(view.clear_button.get_sensitive(), "a page with ink can be cleared")
+check(not view.restore_button.get_visible(), "nothing cleared yet: no Bring back")
 inked = len(page.strokes)
 view.clear_button.emit("clicked")
+spin(300)
+check(view.confirm.get_reveal_child(), "a tap on Clear asks first")
+check(len(view.page.strokes) == inked, "asking clears nothing")
+view.cancel_clear()
+check(not view.confirm.get_reveal_child() and len(view.page.strokes) == inked, "Keep keeps it")
+view.clear_button.emit("clicked")
+view.confirm_clear()
 check(len(view.page.strokes) == 0, "the page is clear")
 check(not view.clear_button.get_sensitive(), "an empty page has nothing to clear")
+check(view.restore_button.get_visible(), "a cleared page offers Bring back")
+check((root / "journal" / "page-0001.cleared.json").exists(), "the cleared ink is kept on disk")
 canvas.undo()
 check(len(view.page.strokes) == inked, "one undo brings the ink back: %d" % len(view.page.strokes))
+check(not view.restore_button.get_visible(), "all of it back: no Bring back")
+view.clear_button.emit("clicked")
+view.confirm_clear()
+view.flush()
+restarted, restarted_window = build()
+check(len(restarted.page.strokes) == 0, "the clear was saved")
+check(restarted.restore_button.get_visible(), "after a restart the cleared ink can come back")
+restarted.restore_cleared()
+check(len(restarted.page.strokes) == inked, "Bring back: %d" % len(restarted.page.strokes))
+restarted.flush()
+restarted_window.destroy()
+view.show_page(1)  # the restored page, as saved
+canvas = view.canvas
+page = view.page
+check(len(page.strokes) == inked, "the first view sees it back too: %d" % len(page.strokes))
 
 # Erase the tap; undo brings it back.
 canvas.tool = "eraser"

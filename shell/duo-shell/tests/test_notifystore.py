@@ -102,3 +102,34 @@ class WakesTheScreen(unittest.TestCase):
         self.assertTrue(ns.wakes_screen(critical))
         alarm, _ = add(s, "Alarm", app="Clocks", hints={"desktop-entry": "org.gnome.clocks"})
         self.assertTrue(ns.wakes_screen(alarm))
+
+
+class LightsTheGlance(unittest.TestCase):
+    """A closed phone's spine lights by itself for a new notification, as the Duo's Android
+    glance bar did."""
+
+    def test_a_new_one_lights_it(self):
+        n, replaced = add(ns.Store(), "mail")
+        self.assertTrue(ns.lights_glance(n, replaced, banners_on=True))
+
+    def test_an_update_a_quiet_or_a_passing_one_does_not(self):
+        s = ns.Store()
+        n, _ = add(s, "download")
+        again, replaced = add(s, "download 50%", replaces=n.id)
+        self.assertFalse(ns.lights_glance(again, replaced, banners_on=True))
+        low, replaced = add(s, "sync", hints={"urgency": 0})
+        self.assertFalse(ns.lights_glance(low, replaced, banners_on=True))
+        passing, replaced = add(s, "copied", hints={"transient": True})
+        self.assertFalse(ns.lights_glance(passing, replaced, banners_on=True))
+
+    def test_do_not_disturb_keeps_it_dark_but_for_critical_ones(self):
+        s = ns.Store()
+        n, replaced = add(s, "mail")
+        self.assertFalse(ns.lights_glance(n, replaced, banners_on=False))
+        critical, replaced = add(s, "battery low", hints={"urgency": 2})
+        self.assertTrue(ns.lights_glance(critical, replaced, banners_on=False))
+
+    def test_a_ringing_call_is_not_one(self):
+        # duo-wc puts the caller on the strips itself.
+        n, replaced = add(ns.Store(), "Call", hints={"category": "call.incoming"})
+        self.assertFalse(ns.lights_glance(n, replaced, banners_on=True))

@@ -463,7 +463,14 @@ pub enum PowerPress {
     /// Held past [`POWER_MENU_MS`]: the shell showed its power menu, the release does
     /// nothing more.
     Menu,
+    /// A short press that went down within [`DOUBLE_PRESS_MS`] of the last one's
+    /// release: pressed twice (closed: the torch; open: the camera).
+    Double,
 }
+
+/// Two short presses this close (the second one down this soon after the first one
+/// came up) are a double press.
+pub const DOUBLE_PRESS_MS: u32 = 400;
 
 /// Held this long (the key still down) the shell's power menu shows (Folio: restart, power
 /// off, lock), well before the PMIC's hardware reset.
@@ -477,6 +484,8 @@ pub struct PowerKey {
     menu: bool,
     /// Bumped at every press: a menu timer from an earlier press is stale.
     pub generation: u64,
+    /// When the last short press came up (a double press is near it).
+    last_short_up: Option<u32>,
 }
 
 impl PowerKey {
@@ -506,8 +515,20 @@ impl PowerKey {
         }
         match self.pressed_at.take() {
             None => PowerPress::Stray,
-            Some(down) if time_ms.wrapping_sub(down) < LONG_PRESS_MS => PowerPress::Short,
-            Some(_) => PowerPress::Long,
+            Some(down) if time_ms.wrapping_sub(down) < LONG_PRESS_MS => {
+                let double = self.last_short_up.is_some_and(|up| down.wrapping_sub(up) < DOUBLE_PRESS_MS);
+                // a third press starts again: it is no second double
+                self.last_short_up = if double { None } else { Some(time_ms) };
+                if double {
+                    PowerPress::Double
+                } else {
+                    PowerPress::Short
+                }
+            }
+            Some(_) => {
+                self.last_short_up = None;
+                PowerPress::Long
+            }
         }
     }
 }
@@ -570,6 +591,23 @@ impl IdleTimer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pressed_twice_quickly_is_a_double_press() {
+        let mut k = PowerKey::default();
+        k.press(1000);
+        assert_eq!(k.release(1080), PowerPress::Short); // the first acts at once
+        k.press(1300);
+        assert_eq!(k.release(1370), PowerPress::Double);
+        k.press(1500);
+        assert_eq!(k.release(1560), PowerPress::Short); // a third starts again
+        k.press(2500); // too late after it
+        assert_eq!(k.release(2560), PowerPress::Short);
+        k.press(2700);
+        k.release(2700 + LONG_PRESS_MS + 1); // held: no double after it
+        k.press(2700 + LONG_PRESS_MS + 100);
+        assert_eq!(k.release(2700 + LONG_PRESS_MS + 160), PowerPress::Short);
+    }
 
     const BOTH: &[&str] = &["DSI-1", "DSI-2"];
 

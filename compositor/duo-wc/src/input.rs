@@ -1745,6 +1745,7 @@ pub(crate) fn key_input(
             }
             KeyState::Released => match state.power_key.release(time) {
                 PowerPress::Short => state.power_key_pressed(),
+                PowerPress::Double => state.power_key_double(),
                 PowerPress::Long => info!("power key held: ignored (long presses are not bound)"),
                 PowerPress::Menu => debug!("power key let go after the power menu"),
                 PowerPress::Stray => {}

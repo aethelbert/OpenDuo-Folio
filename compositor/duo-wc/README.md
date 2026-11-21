@@ -941,6 +941,16 @@ notifications, dock, lock screen client, the overview's card labels) is
   logind. `power_key_suspend = on` would also suspend the phone after the
   panels go off (`systemctl suspend`; it needs polkit to allow the duo-wc user,
   and the WiFi link drops): **off by default and not tried on the phone**.
+  **Pressed twice** (2026-11-21, as the Duo's Android did; `power::PowerKey`:
+  a second short press that goes down within 400 ms of the first one's
+  release): the first press still acts at once (the screen off or on), the
+  second is not a press of its own; duo-wc says `{"event": "power_double",
+  "action": "torch"|"camera"}` (`ambient::double_action`: the phone
+  `closed`, the flashlight; open in any posture, the camera) and the shell
+  does it. For the torch a closed, dark phone shows the glance; for the
+  camera the panels come on (a locked phone opens it behind the lock: the
+  owner unlocks first, there is no camera over the lock screen). **Not
+  tried on the phone yet** (it needs a finger on the key).
 - **Poses** (`pose.rs`, pure; `duoctl set_pose`):
   - `dual`: two separate panels (the start).
   - `single DSI-1|DSI-2`: the other panel off, its windows moved onto the one
@@ -1026,6 +1036,11 @@ notifications, dock, lock screen client, the overview's card labels) is
     line along the hinge edge) for 5 s, then it goes dark; another press
     ends it at once. While a call rings in it stays lit until the ring ends
     (then 5 s more): the shell's strip shows who calls;
+  - **glance by itself** (`ambient` request `glance-closed`, 2026-11-21):
+    the shell asks for it when a notification arrives and when the charger
+    is plugged in; duo-wc lights the glance only when the phone is
+    `closed`, dark and showing no ambient screen yet (an open phone is left
+    as it is). Not tried on the phone yet;
   - **glance ruler** (`duoctl ambient glance-ruler`): the same, for 30 s,
     with the shell's numbered bands from the hinge-side edge inwards (to
     find the visible sliver). The peek lights `peek_panels` (DSI-2 since

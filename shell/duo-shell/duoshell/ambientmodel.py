@@ -59,7 +59,7 @@ DEFAULTS = {
     "glance_panels": "DSI-2",
     "glance_turn": "270",
     "glance_inset": "-2.3",
-    "glance_notifications": "count",
+    "glance_notifications": "icons",
     "peek_notifications": "icons",
     "glance_along": "28",
     "ruler_band": "16",
@@ -206,7 +206,7 @@ def plan(state, output, conf=None):
         "along": _int(conf.get("glance_along"), 28, 0, 1000),
         "notifications": False,
         "big": False,
-        "notes": notes_mode(conf.get("glance_notifications"), "count"),
+        "notes": notes_mode(conf.get("glance_notifications"), "icons"),
         "battery": "beside",
         # The glance text runs along the edge, turned this much
         # counter-clockwise (270: reads top to bottom): one line.

@@ -54,35 +54,61 @@ class Styles(unittest.TestCase):
         self.assertLessEqual(a.clock_size, 300 * 0.28)
 
 
-class ClockPanels(unittest.TestCase):
-    PANELS = {"DSI-1": 0.0, "DSI-2": 600.0}
+class Roles(unittest.TestCase):
+    """What each lock panel shows: Folio's lock is one display over both panels (owner
+    2026-11-21): the clock and the date once, on the upper panel stacked or the left one side
+    by side; the way to unlock once, on the other panel; the notifications there too on a
+    swipe lock (a PIN lock's keypad has that panel: they go under the clock)."""
 
-    def test_classic_shows_the_clock_on_every_panel(self):
+    SIDE = {"DSI-1": (0.0, 0.0), "DSI-2": (538.0, 0.0)}
+    STACKED = {"DSI-2": (0.0, 0.0), "DSI-1": (0.0, 538.0)}
+    BOTH = ["DSI-1", "DSI-2"]
+
+    def roles(self, style, panels, lit, swipe=True):
+        return lockstyle.roles(lockstyle.get(style), panels, lit, swipe)
+
+    def test_classic_shows_everything_on_every_panel(self):
+        everything = {"clock", "unlock"}
         self.assertEqual(
-            lockstyle.clock_panels(lockstyle.get("classic"), self.PANELS, ["DSI-1"]),
-            {"DSI-1", "DSI-2"},
+            self.roles("classic", self.SIDE, self.BOTH), {"DSI-1": everything, "DSI-2": everything}
         )
 
-    def test_folio_shows_it_on_the_rightmost_lit_panel(self):
-        folio = lockstyle.get("folio")
-        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["DSI-1", "DSI-2"]), {"DSI-2"})
-        # only the left panel lit (folded back, the right one dark): the clock is there
-        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["DSI-1"]), {"DSI-1"})
+    def test_folio_side_by_side_clock_left_unlock_and_notes_right(self):
+        self.assertEqual(
+            self.roles("folio", self.SIDE, self.BOTH),
+            {"DSI-1": {"clock"}, "DSI-2": {"unlock", "notes"}},
+        )
 
-    def test_folio_with_nothing_lit_uses_the_rightmost_panel(self):
-        folio = lockstyle.get("folio")
-        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, []), {"DSI-2"})
+    def test_folio_stacked_clock_on_the_upper_panel(self):
+        self.assertEqual(
+            self.roles("folio", self.STACKED, self.BOTH),
+            {"DSI-2": {"clock"}, "DSI-1": {"unlock", "notes"}},
+        )
+
+    def test_folio_pin_lock_notes_under_the_clock(self):
+        self.assertEqual(
+            self.roles("folio", self.SIDE, self.BOTH, swipe=False),
+            {"DSI-1": {"clock", "notes"}, "DSI-2": {"unlock"}},
+        )
+
+    def test_folio_one_panel_lit_has_it_all(self):
+        # folded back: the right panel alone
+        self.assertEqual(
+            self.roles("folio", self.SIDE, ["DSI-2"]),
+            {"DSI-1": {"unlock"}, "DSI-2": {"clock", "unlock", "notes"}},
+        )
+        # a PIN lock's keypad leaves no room for notifications on one panel
+        self.assertEqual(
+            self.roles("folio", self.SIDE, ["DSI-2"], swipe=False)["DSI-2"], {"clock", "unlock"}
+        )
+
+    def test_folio_nothing_lit_yet_counts_every_panel(self):
+        # the screens come on after the lock is drawn
+        self.assertEqual(self.roles("folio", self.STACKED, [])["DSI-2"], {"clock"})
 
     def test_position_decides_not_the_name(self):
-        # rotated: DSI-2 laid out to the left of DSI-1
-        folio = lockstyle.get("folio")
-        swapped = {"DSI-1": 600.0, "DSI-2": 0.0}
-        self.assertEqual(lockstyle.clock_panels(folio, swapped, []), {"DSI-1"})
-
-    def test_lit_names_that_are_not_lock_panels_are_ignored(self):
-        folio = lockstyle.get("folio")
-        self.assertEqual(lockstyle.clock_panels(folio, self.PANELS, ["HDMI-A-1"]), {"DSI-2"})
-        self.assertEqual(lockstyle.clock_panels(folio, {}, ["DSI-1"]), set())
+        swapped = {"DSI-1": (0.0, 0.0), "DSI-2": (0.0, 538.0)}  # DSI-1 upper
+        self.assertEqual(self.roles("folio", swapped, self.BOTH)["DSI-1"], {"clock"})
 
 
 if __name__ == "__main__":

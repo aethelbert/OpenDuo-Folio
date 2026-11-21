@@ -161,3 +161,16 @@ def wakes_screen(n):
         return True
     entry = (n.desktop_entry or "").lower()
     return entry in ALARM_APPS or (n.app_name or "").lower() in ALARM_APPS
+
+
+def lights_glance(n, replaced, banners_on):
+    """Whether a notification lights a closed phone's spine by itself (duo-wc's ambient
+    "glance-closed"), as the Duo's Android glance bar did: a new one (not an update), not a
+    quiet (low urgency) or passing (transient) one, not while do-not-disturb holds back banners
+    unless critical, and not a ringing call (duo-wc puts the caller on the strips itself)."""
+    if replaced or n.urgency == URGENCY_LOW or n.transient:
+        return False
+    category = str(n.hints.get("category") or "")
+    if category == "call" or category.startswith("call.incoming"):
+        return False
+    return banners_on or n.urgency == URGENCY_CRITICAL

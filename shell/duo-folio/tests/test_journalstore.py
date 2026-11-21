@@ -124,5 +124,53 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.start_number(), 2)
 
 
+class ClearedTests(unittest.TestCase):
+    """A cleared page is kept (page-NNNN.cleared.json) until the next clear of that page: its
+    ink can be brought back, after a restart too (owner 2026-11-21)."""
+
+    setUp = StoreTests.setUp
+
+    def test_kept_survives_a_new_store(self):
+        page = inked(1)
+        self.store.keep_cleared(page)
+        again = JournalStore(self.root, today=lambda: TODAY)
+        kept = again.cleared(1)
+        self.assertEqual([s.id for s in kept.strokes], [s.id for s in page.strokes])
+        self.assertIsNone(again.cleared(2))
+
+    def test_the_kept_copy_is_not_a_page(self):
+        self.store.save(inked(1))
+        self.store.keep_cleared(inked(1))
+        self.assertEqual(self.store.numbers(), [1])
+
+    def test_a_later_clear_replaces_it(self):
+        first, second = inked(1), inked(1)
+        self.store.keep_cleared(first)
+        self.store.keep_cleared(second)
+        self.assertEqual(self.store.cleared(1).strokes[0].id, second.strokes[0].id)
+
+    def test_an_empty_last_page_with_kept_ink_is_not_pruned(self):
+        self.store.save(inked(1))
+        self.store.keep_cleared(inked(2))
+        self.store.save(Page(2, TODAY, []))
+        self.store.prune_trailing_empty()
+        self.assertEqual(self.store.numbers(), [1, 2])
+
+    def test_missing_strokes(self):
+        from duofolio.journalstore import missing_strokes
+
+        kept = inked(1)
+        kept.strokes.append(inked(1).strokes[0])
+        page = Page(1, TODAY, [kept.strokes[0]])  # one of the two is back already (undo)
+        self.assertEqual(missing_strokes(kept, page), [kept.strokes[1]])
+        self.assertEqual(missing_strokes(None, page), [])
+
+    def test_a_damaged_kept_copy_is_set_aside(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "page-0001.cleared.json").write_text("{not json")
+        self.assertIsNone(self.store.cleared(1))
+        self.assertTrue((self.root / "page-0001.cleared.json.bad").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

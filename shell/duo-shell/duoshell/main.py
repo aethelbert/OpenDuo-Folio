@@ -40,6 +40,7 @@ from . import (  # noqa: E402
     oskpolicy,
     overviewlabels,
     overviewmodel,
+    powerdouble,
     status,
     system,
     trust,
@@ -47,6 +48,7 @@ from . import (  # noqa: E402
 )  # noqa: E402
 from .androidstart import AndroidStart  # noqa: E402
 from .bar import StatusBar  # noqa: E402
+from .chargerwatch import ChargerWatch  # noqa: E402
 from .confirm import ConfirmSheet  # noqa: E402
 from .dbus import Bluetooth, Keyboard  # noqa: E402
 from .deskmenu import DeskMenu  # noqa: E402
@@ -144,6 +146,9 @@ class Shell:
         self.weather = None
         self.weather = Weather(self.weather_changed)
         self.notifications = NotificationCenter(app, self, self.notifications_changed)
+        # A closed phone's spine lights by itself for a new notification
+        # (notifications.py) and when the charger is plugged in (chargerwatch.py).
+        self.charger = ChargerWatch(lambda: self.glance_closed("charger"), log)
         # duo2-touchd's last-resort fallback (split: the outer edges out of
         # reach): a notification with "Try again" while its note exists.
         self.touch_nid = 0
@@ -509,6 +514,7 @@ class Shell:
 
     def notifications_changed(self):
         self.state["notifications"] = self.notifications.store.bar_icons()
+        self.lock_notes_changed()
         self.refresh()
         for quick in self.quicks.values():
             if quick.get_visible():
@@ -1176,6 +1182,57 @@ class Shell:
             # (the screen stayed as it was; duo-wc's ring is silent now).
             if self.calls is not None:
                 self.calls.silence("power key")
+        elif event == "power_double":
+            # duo-wc's power key pressed twice (powerdouble.py): closed, the
+            # flashlight; open, the camera.
+            self.power_double(powerdouble.action(message))
+
+    def glance_closed(self, why):
+        """Light a closed phone's spine (duo-wc's glance) for a few seconds, as a press of
+        the power key does; duo-wc does nothing unless the phone is closed and dark."""
+        try:
+            wc.request("ambient", action="glance-closed")
+        except (OSError, RuntimeError, ValueError) as e:
+            log("glance for %s: %s" % (why, e))
+
+    def power_double(self, action):
+        from . import torchmodel
+
+        if action == "torch":
+            led = torchmodel.find()
+            value = powerdouble.torch_value(torchmodel.read(led))
+            if value is None:
+                log("power key twice: no flashlight to switch")
+                return
+            log("power key twice: flashlight %s" % ("on" if value else "off"))
+            torchmodel.write(led, value)
+            for quick in self.quicks.values():
+                if quick.get_visible():
+                    quick.refresh()
+        elif action == "camera":
+
+            def installed(desktop_id):
+                try:
+                    return Gio.DesktopAppInfo.new(desktop_id) is not None
+                except TypeError:
+                    return False
+
+            desktop_id = powerdouble.camera_app(installed)
+            if desktop_id is None:
+                log("power key twice: no camera app")
+                self.notifications.post(
+                    "No camera app",
+                    "Pressing the power key twice opens the camera. Install GNOME Snapshot to use it.",
+                    icon="camera-photo-symbolic",
+                )
+                return
+            log("power key twice: %s" % desktop_id)
+            info = Gio.DesktopAppInfo.new(desktop_id)
+            display = Gdk.Display.get_default()
+            try:
+                info.launch([], display.get_app_launch_context())
+            except GLib.Error as e:
+                log("cannot start %s: %s" % (desktop_id, e.message))
 
     def edge_swipe(self, message):
         """duo-wc's edge gestures (see the README's gesture map)."""
@@ -1338,14 +1395,13 @@ class Shell:
     def start_lock(self):
         """duo-lock, with the channel for its call card; the card that is
         up now goes to it at once."""
-        channel = None
-        if self.calls is not None:
-            from .calls import LockChannel
+        from .calls import LockChannel
 
-            try:
-                channel = LockChannel(self.lock_action)
-            except OSError as e:
-                log("no call card on the lock screen: %s" % e)
+        channel = None
+        try:
+            channel = LockChannel(self.lock_action)
+        except OSError as e:
+            log("no call card or notifications on the lock screen: %s" % e)
         proc = start_lock(channel)
         if channel is not None:
             channel.child_started()
@@ -1356,7 +1412,15 @@ class Shell:
             self.lock_channel.close()
         self.lock_channel = channel
         self.call_card_changed()
+        self.lock_notes_changed()
         return proc
+
+    def lock_notes_changed(self):
+        """The notifications the lock screen shows (locknotes.py: the app and the summary)."""
+        if getattr(self, "lock_channel", None) is not None:
+            from . import locknotes
+
+            self.lock_channel.send(locknotes.message(self.notifications.store.newest_first()))
 
     def open_alarms(self, output):
         """A tap on a clock: GNOME Clocks on its Alarms page, on `output`

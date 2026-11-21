@@ -54,13 +54,32 @@ def anchor(style: Style, w: float, h: float) -> Anchor:
     return Anchor(w / 2, h * 0.17, h * 0.225, None, 84.0, 17.0, "centre")
 
 
-def clock_panels(style: Style, panels: dict[str, float], lit: list[str]) -> set[str]:
-    """The lock panels that show the clock and the date. Classic: every panel. Folio: one, the
-    rightmost lit panel (by its x in the compositor's layout), or the rightmost panel when none
-    is lit yet (the screens come on after the lock is drawn)."""
+def roles(
+    style: Style, panels: dict[str, tuple[float, float]], lit: list[str], swipe: bool
+) -> dict[str, set[str]]:
+    """What each lock panel shows: {panel: a set of "clock" (the clock and the date), "unlock"
+    (the swipe hint, or the PIN dots and keypad; the emergency button) and "notes" (the
+    notifications)}. `panels` are the panels' (x, y) in the compositor's layout.
+
+    Classic: the clock and the way to unlock on every panel. Folio: one display over both
+    panels (the owner, 2026-11-21): the clock on the first lit panel in reading order (the upper
+    one stacked, the left one side by side; every panel counts while none is lit yet, as the
+    screens come on after the lock is drawn), the way to unlock on the other one, and the
+    notifications with it on a swipe lock, under the clock on a PIN lock (whose keypad fills
+    the other panel). One panel lit has it all, but a PIN lock's notifications (no room)."""
     if style.align != "left":
-        return set(panels)
+        return {name: {"clock", "unlock"} for name in panels}
     candidates = [name for name in panels if name in lit] or list(panels)
     if not candidates:
-        return set()
-    return {max(candidates, key=lambda name: panels[name])}
+        return {}
+    clock = min(candidates, key=lambda name: (panels[name][1], panels[name][0]))
+    out = {name: {"unlock"} for name in panels}
+    if len(candidates) == 1:
+        out[clock] = {"clock", "unlock", "notes"} if swipe else {"clock", "unlock"}
+        return out
+    out[clock] = {"clock"} if swipe else {"clock", "notes"}
+    if swipe:
+        for name in candidates:
+            if name != clock:
+                out[name].add("notes")
+    return out

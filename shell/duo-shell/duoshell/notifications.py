@@ -285,6 +285,10 @@ class NotificationCenter:
                     n.hints.get("category"), n.urgency, n.hints, replaced, banners_wanted()
                 )
             )
+        if notifystore.lights_glance(n, replaced, banners_wanted()):
+            glance = getattr(self.shell, "glance_closed", None)
+            if glance is not None:
+                glance("notification %d" % n.id)
         if notifystore.wakes_screen(n) and not self.shell.lit:
             # An alarm lights the screen; its banner shows once it is lit.
             self.pending = (n.id, GLib.get_monotonic_time())

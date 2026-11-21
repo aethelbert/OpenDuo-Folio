@@ -1125,6 +1125,32 @@ impl DuoWc {
         }
     }
 
+    /// The power key pressed twice (the first press already acted): on a closed phone
+    /// the torch (the glance stays lit, so the hand sees something happened), on an
+    /// open one the camera, the screen woken for it. The shell does both
+    /// (`{"event":"power_double","action":"torch"|"camera"}`).
+    pub fn power_key_double(&mut self) {
+        use crate::ambient::DoubleAction;
+        let action = crate::ambient::double_action(self.posture.as_deref());
+        match action {
+            DoubleAction::Torch => {
+                info!("power key twice on a closed phone: the torch");
+                if self.ambient.is_none() {
+                    self.ambient_start(crate::ambient::Kind::Glance);
+                }
+            }
+            DoubleAction::Camera => {
+                info!("power key twice: the camera");
+                self.ambient_end("power key twice");
+                if self.screen_dark() {
+                    self.wake("power key twice");
+                }
+            }
+        }
+        let name = if action == DoubleAction::Torch { "torch" } else { "camera" };
+        crate::ipc::broadcast(self, &serde_json::json!({ "event": "power_double", "action": name }));
+    }
+
     /// duo-posed says how the phone is folded now: kept for the event stream
     /// (the shell locks a closed phone), and a closed or nearly closed phone
     /// gets its ambient screens (crate::ambient).

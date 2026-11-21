@@ -117,7 +117,8 @@ class NotesTest(unittest.TestCase):
     def test_modes_in_the_plan(self):
         glance = am.plan({"ambient": "glance", "lit": LIT}, "DSI-2")
         peek = am.plan({"ambient": "peek", "lit": LIT}, "DSI-2")
-        self.assertEqual((glance["notes"], glance["battery"]), ("count", "beside"))
+        # icons on the spine too, as the Duo's Android glance bar had them (owner 2026-11-21)
+        self.assertEqual((glance["notes"], glance["battery"]), ("icons", "beside"))
         self.assertEqual((peek["notes"], peek["battery"]), ("icons", "inside"))
         conf = dict(am.DEFAULTS, glance_notifications="Icons", peek_notifications="bogus")
         self.assertEqual(

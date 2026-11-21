@@ -71,6 +71,12 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   eraser, a lasso, undo and redo, previous and next page. A page saves itself
   (atomically; a damaged page file is kept aside as `.bad`). Lasso ink to make
   a task (it appears under "Next" on Today) or pin it (the "Pinned note").
+  **Clear page** asks first (a bar under the header: Keep or Clear) and
+  keeps the page's ink in `page-NNNN.cleared.json` until that page is
+  cleared again; while some of it is missing from the page, a "Bring back"
+  button puts it back as one step (undo takes it off again), after a restart
+  too (2026-11-21: one stray tap had lost a page for good). Tested with the
+  GTK test in a container (`tests/gtk_journal.py`); not tried on the phone.
 - **Today** (right): the weekday and date, weather when one is configured,
   the next two tasks (ticking one strikes it through, then it leaves the
   list), a Messages slab, Now playing (any MPRIS player), Battery, Pinned
@@ -88,8 +94,8 @@ handwriting recognition, calendar data, export or sync of the Journal.
 
 ## Where data lives
 
-- `$XDG_DATA_HOME/duo-folio/journal/page-NNNN.json`, `tasks.json`,
-  `pins.json`
+- `$XDG_DATA_HOME/duo-folio/journal/page-NNNN.json` (and
+  `page-NNNN.cleared.json`, the page's last clear), `tasks.json`, `pins.json`
 - `$XDG_CONFIG_HOME/duo-folio/settings.json`
 
 The simulator keeps these in its own profile (`~/.local/share/duo-sim/profile-TAG`)

@@ -65,6 +65,25 @@ impl Kind {
     }
 }
 
+/// What a double press of the power key does: the torch on a closed phone (the
+/// Duo's Android), the camera on an open one, whichever way it is folded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoubleAction {
+    /// The rear LED on or off.
+    Torch,
+    /// The camera app.
+    Camera,
+}
+
+/// [`DoubleAction`] for the phone folded `posture`.
+pub fn double_action(posture: Option<&str>) -> DoubleAction {
+    if is_closed(posture) {
+        DoubleAction::Torch
+    } else {
+        DoubleAction::Camera
+    }
+}
+
 /// Whether a posture name is the closed phone.
 pub fn is_closed(posture: Option<&str>) -> bool {
     posture == Some("closed")
@@ -149,6 +168,14 @@ mod tests {
         assert_eq!(Kind::Ruler.name(), "glance-ruler");
         // The ruler ends like a glance.
         assert_eq!(on_power_key(Some("closed"), false, Some(Kind::Ruler)), OnPowerKey::Blank);
+    }
+
+    #[test]
+    fn pressed_twice_the_torch_closed_the_camera_open() {
+        assert_eq!(double_action(Some("closed")), DoubleAction::Torch);
+        for open in [Some("open_dpm"), Some("read"), Some("peek_left"), None] {
+            assert_eq!(double_action(open), DoubleAction::Camera, "{open:?}");
+        }
     }
 
     #[test]

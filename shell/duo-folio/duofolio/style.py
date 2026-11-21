@@ -29,6 +29,7 @@ JOURNAL = """
   background: %(INK)s; color: %(PAPER)s; font-weight: 600; box-shadow: none; }
 .folio-chip-quiet { background: alpha(%(INK)s, 0.12); color: %(INK)s; }
 .folio-hint { font-size: %(p11)dpx; font-weight: 600; color: %(PAPER_DIM)s; }
+.folio-confirm { font-size: %(p13)dpx; font-weight: 600; color: %(INK)s; }
 """
 
 TODAY = """

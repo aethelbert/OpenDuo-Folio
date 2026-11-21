@@ -160,7 +160,11 @@ layouts Hungarian + English, completion on).
   while it is lit, a suspend that happens anyway, a shutdown and the
   empty-battery power-off switch it off, `power/duo2-torch-off`; the icons
   are the shell's own, `icons/hicolor/symbolic/apps/duo-torch{,-off}-symbolic.svg`,
-  as Adwaita has no flashlight),
+  as Adwaita has no flashlight; **the power key pressed twice** on a closed
+  phone switches it too, and on an open phone starts the camera app,
+  GNOME Snapshot or else Cheese, or says in a notification that there is
+  none: `powerdouble.py`, duo-wc's `power_double` event, 2026-11-21, not
+  tried with a finger on the key yet),
   **Panels** (both / left only / right only:
   duo-posed's `panels`, the user's choice over the sensors, through the
   helper; the pose changes at once), **Auto-rotate** (duo-posed's `auto_rotate` in
@@ -448,9 +452,17 @@ layouts Hungarian + English, completion on).
   with the percentage INSIDE it and up to four notification icons
   (`peek_notifications = icons | count | off`); **glance** next to the HINGE (what shows from
   outside on a closed phone): a thin line with the clock, the percentage, a
-  small drawn battery and a "• N" count of the notifications (13 px is too
-  thin for icons: `glance_notifications = count` by default, `icons` or `off`
-  possible). Nothing is added without notifications. Both lines carry
+  small drawn battery and the notifications' icons (up to four, as tall as
+  the text: the Duo's Android glance bar had them, 2026-11-21; it was a
+  "• N" count: `glance_notifications = icons` by default, `count` or `off`
+  possible). Nothing is added without notifications. **The glance lights by
+  itself** (2026-11-21) on a closed, dark phone for a new notification (not
+  an update, a quiet or a passing one, nor one held back by do-not-disturb
+  unless critical, nor a ringing call: `notifystore.lights_glance`) and when
+  the charger goes in (`chargerwatch.py`: the kernel's power_supply uevents
+  off a netlink socket in the main loop, no polling): the shell asks duo-wc
+  for `ambient glance-closed`, which does nothing on an open phone. Not
+  tried on a closed phone yet. Both lines carry
   the weekday and the full date after the clock (2026-11-08), in the
   session's LC_TIME language and its own word order (`timefmt.full_dates`:
   "Sunday 8 November 2026" in en_GB, "Sonntag, 8. November 2026" in
@@ -724,6 +736,9 @@ for `pen_input = all`.
 | `duoshell/shellbus.py`, `org.duo2os.Shell.conf` | the administrator's remote on the system bus: the quick menu opened / closed without a touch, root only (the decision pure, `tests/test_shellbus.py`); its bus policy |
 | `duoshell/hotspot.py`, `duoshell/hotspotmodel.py` | the quick menu's Hotspot tile: `duo2-hotspot` with the shell's grant, the state file watched; what the tile says (pure, `tests/test_hotspotmodel.py`) |
 | `duoshell/notifications.py`, `duoshell/notifystore.py` | the notification daemon and banners; the notifications as data (pure) |
+| `duoshell/powerdouble.py` | the power key pressed twice: the flashlight or the camera app (pure, `tests/test_powerdouble.py`) |
+| `duoshell/chargerwatch.py` | the charger plugged in (kernel uevents): a closed phone's glance lights (`tests/test_chargerwatch.py`) |
+| `duoshell/locknotes.py` | the notifications on the lock screen: the shell's line to duo-lock and duo-lock's reading of it (pure, `tests/test_locknotes.py`) |
 | `duoshell/dock.py`, `duoshell/dockmodel.py` | the dock; pinned + running apps (pure) |
 | `duoshell/displayprompt.py`, `duoshell/displaymodel.py` | "Desktop or Mirror?" for a display plugged in; the quick menu's Display tile (pure, `tests/test_displaymodel.py`) |
 | `duoshell/taskbar.py`, `duoshell/deskmenu.py`, `duoshell/deskmodel.py` | a desk's taskbar and app menu; what a desk shows, the menu's search, a taskbar click (pure, `tests/test_deskmodel.py`) |
@@ -947,6 +962,23 @@ after 3 s). The call then shows on the call card (Speaker / Hang up), and
 when it is over the lock screen is back. A swipe up still unlocks a swipe
 lock. Pictures (drawn offline with cairo): `out/shell-shots/lock-emergency-*.png`,
 `lock-swipe-button-*.png`, `lock-pin-button-*.png` (not in git).
+
+**Folio's lock screen is one display** (2026-11-21, the owner: the clock
+and the swipe hint showed on both panels): `lockstyle.roles` gives the
+clock and the date to the first lit panel in reading order (the upper one
+stacked, the left one side by side) and the way to unlock (the hint and its
+bar, or the PIN dots and keypad; the emergency button; the call card) to
+the other one, whose keys and buttons are the only ones that take a touch;
+a swipe up still unlocks on either. The notifications show too, newest
+first, as cards of the app and the summary (never the body: a message's
+text stays off the lock screen): under the hint's panel's top on a swipe
+lock, under the date on a PIN lock (its keypad fills the other panel). One
+lit panel has it all (a PIN lock's notifications have no room there). The
+shell sends them over the call card's socketpair (`locknotes.py`:
+`{"notes": [{"app", "summary"}]}`, at most four, cut short), which it now
+opens without a modem too. The classic look is as it was. Drawn offline
+with cairo (stacked and side by side, swipe and PIN); not tried on the
+phone yet.
 
 **When it locks**: when the phone is **folded closed** (duo-wc's state says
 `posture: closed`, from duo-posed; `lock_on_close` in the lock's policy, on

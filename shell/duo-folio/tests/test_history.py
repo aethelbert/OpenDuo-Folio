@@ -63,5 +63,24 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(ids(self.page), ["s0", "s1"])
 
 
+class PutBackTests(unittest.TestCase):
+    """Cleared ink brought back: one step, undone and redone as one."""
+
+    def test_put_back_is_one_step(self):
+        page = Page(1, "2026-11-19", [stroke("new")])
+        h = History(page)
+        h.put_back([stroke("a"), stroke("b")])
+        self.assertEqual(ids(page), ["new", "a", "b"])
+        self.assertTrue(h.undo())
+        self.assertEqual(ids(page), ["new"])
+        self.assertTrue(h.redo())
+        self.assertEqual(ids(page), ["new", "a", "b"])
+
+    def test_nothing_to_put_back_records_nothing(self):
+        h = History(Page(1, "2026-11-19", []))
+        h.put_back([])
+        self.assertFalse(h.can_undo)
+
+
 if __name__ == "__main__":
     unittest.main()

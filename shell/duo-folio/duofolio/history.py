@@ -33,12 +33,20 @@ class History:
         self._push(("remove", removed))
         return [s for _, s in removed]
 
+    def put_back(self, strokes: list[Stroke]) -> None:
+        """Strokes back on the page (a cleared page's ink), at the end, as one step."""
+        if strokes:
+            self.page.strokes.extend(strokes)
+            self._push(("put", list(strokes)))
+
     def undo(self) -> bool:
         if not self._undo:
             return False
         op = self._undo.pop()
         if op[0] == "add":
             self._drop([op[1].id])
+        elif op[0] == "put":
+            self._drop([s.id for s in op[1]])
         else:
             for index, stroke in op[1]:  # ascending: each goes back where it was
                 self.page.strokes.insert(index, stroke)
@@ -51,6 +59,8 @@ class History:
         op = self._redo.pop()
         if op[0] == "add":
             self.page.strokes.append(op[1])
+        elif op[0] == "put":
+            self.page.strokes.extend(op[1])
         else:
             self._drop([s.id for _, s in op[1]])
         self._undo.append(op)

@@ -1,6 +1,8 @@
 """The Journal's files: pages on disk, saved atomically, recovered when bad.
 
-One JSON file per page, `page-0001.json`, in a folder of the user's data. A
+One JSON file per page, `page-0001.json`, in a folder of the user's data, and
+`page-0001.cleared.json` for the ink of the page's last clear (kept until the next
+clear of that page, so it can be brought back after a restart too). A
 save goes through a temporary file in the same folder and `os.replace`, so
 the old file is whole until the new one is; a file that cannot be read or
 fails validation is moved aside as `<name>.bad` (then `.bad.1`, ...) and
@@ -110,6 +112,24 @@ class JournalStore:
     def save(self, page: Page) -> None:
         atomic_write_json(self._path(page.number), page_to_dict(page))
 
+    def _cleared_path(self, number: int) -> pathlib.Path:
+        return self.root / ("page-%04d.cleared.json" % number)
+
+    def keep_cleared(self, page: Page) -> None:
+        """Keep the ink of a page about to be cleared (replacing what an earlier clear kept)."""
+        atomic_write_json(self._cleared_path(page.number), page_to_dict(page))
+
+    def cleared(self, number: int) -> Page | None:
+        """What the page's last clear took, or None."""
+
+        def build(data) -> Page:
+            page = page_from_dict(data)
+            if page.number != number:
+                raise ValueError("page %d's clear holds page %d" % (number, page.number))
+            return page
+
+        return read_or_aside(self._cleared_path(number), build)
+
     def next_number(self, current: int) -> int | None:
         """The next page, or a new one after the last page only when it has ink."""
         numbers = self.numbers()
@@ -127,7 +147,15 @@ class JournalStore:
         numbers = self.numbers()
         while len(numbers) > 1:
             last = numbers[-1]
-            if self.load(last).strokes:
+            if self.load(last).strokes or self._cleared_path(last).exists():
                 break
             self._path(last).unlink(missing_ok=True)
             numbers.pop()
+
+
+def missing_strokes(kept: Page | None, page: Page) -> list:
+    """The kept strokes that are not on the page (an undo may have brought some back)."""
+    if kept is None:
+        return []
+    there = {s.id for s in page.strokes}
+    return [s for s in kept.strokes if s.id not in there]
