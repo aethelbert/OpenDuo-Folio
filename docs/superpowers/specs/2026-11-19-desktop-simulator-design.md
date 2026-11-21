@@ -125,7 +125,7 @@ The owner picked 1.
 ## Decisions
 
 - **Where the work lives:** a fork of `Andy1210/OpenDuo`. Locally now, on a
-  branch of the existing clone (`~/Build/SurfaceDuo2`); the GitHub fork is
+  branch of the existing clone; the GitHub fork is
   made by the owner when they want to publish. Upstream's `main` is merged in
   from time to time.
 - **The window:** one host window holding both panels and the hinge gap,

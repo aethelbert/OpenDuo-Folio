@@ -1,201 +1,163 @@
-# OpenDuo
+# OpenDuo-Folio
 
-OpenDuo is a Linux system for the **Microsoft Surface Duo 2** (Snapdragon 888,
-SM8350, codename `zeta`): Debian 13 "trixie" (arm64) on a **mainline Linux
-kernel** (7.3.4 plus the patches in [`kernel/patches`](kernel/patches/SERIES.md)),
-with its own dual-screen Wayland compositor, a touch-first shell and a
-Settings app made for the two panels and the hinge.
+**A pen-first, dual-screen look for the Microsoft Surface Duo 2, built as a
+visual fork of [OpenDuo](https://github.com/Andy1210/OpenDuo).**
 
-It replaces Android on the phone: Android's user data partition becomes
-OpenDuo's root, and the stock system partitions stay, so Android can be put
-back ([docs/RESTORE.md](docs/RESTORE.md)). It boots through the
-[WOA Project](https://github.com/WOA-Project)'s UEFI for the Surface Duo 2 and
-systemd-boot. There is no Android kernel and no Android underneath.
+Folio keeps everything OpenDuo does underneath (the mainline kernel, Debian,
+the drivers, calls, sensors, updates) and replaces what you see and touch: the
+home screen, the shade, the dock and app drawer, multitasking, the keyboard
+and the gestures. It is inspired by the dual-screen concepts of Microsoft's
+cancelled Andromeda and Courier projects: open the phone like a book and a
+page is already waiting for the pen.
 
-> **Status: development preview (0.1.0-dev).** A release image and one script
-> on a Linux computer install it ([docs/INSTALL.md](docs/INSTALL.md));
-> the image carries no vendor file, the phone's own firmware is read from its
-> stock partitions at the first start. Installing wipes the phone. Everything
-> in the table below was tested on one phone, the maintainer's.
+<p align="center">
+  <img src="docs/images/folio/mockups/01-home.png" alt="Folio's home in book posture: the Journal, an ink page, on the left panel and Today on the right" width="860">
+</p>
 
-OpenDuo is not affiliated with, endorsed by or sponsored by Microsoft.
+> **Credit where it is due.** OpenDuo is the work of
+> [Andy1210](https://github.com/Andy1210) and its contributors: the kernel
+> series, the Smithay compositor (duo-wc), the shell, Settings and every
+> hardware service in this repository come from
+> [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo). This fork adds a
+> different interface on top and merges upstream's `main` from time to time
+> (last at upstream `28bf4b6`, 2026-11-19). For the system itself, installing,
+> restoring Android and the hardware table, read
+> [OpenDuo's README](docs/OPENDUO.md) and upstream's repository. Please report
+> hardware and system bugs to OpenDuo, and Folio bugs here.
+
+> **Status: an experiment, on one phone.** Folio runs as an opt-in shell on
+> OpenDuo; it is not in OpenDuo's image and has no release. Everything marked
+> "tested" below was tried on one Surface Duo 2. The mockups show where Folio
+> is going, not what all of it does today.
+
+OpenDuo-Folio is not affiliated with, endorsed by or sponsored by Microsoft.
 "Surface" and "Surface Duo" are trademarks of the Microsoft group of
-companies; they are used here only to say which device OpenDuo runs on.
+companies; they are used here only to say which device this runs on.
 
-## Screenshots
+## On the phone
 
-Both panels side by side, the dark strip between them is the hinge; in laptop
-mode the phone is turned, with the desk panel above the keyboard.
+Folio running on a Surface Duo 2, held with the panels one above the other:
+Today on the upper panel under the status bar, the Journal on the lower one.
+
+<p align="center">
+  <img src="docs/images/folio/phone-home-stacked.png" alt="A screenshot from the phone: Today on the upper panel, an empty Journal page on the lower panel" width="460">
+</p>
+
+For comparison, OpenDuo's own interface, which Folio replaces (OpenDuo's
+screenshots):
+
+| OpenDuo: home on both panels | OpenDuo: quick menu |
+|---|---|
+| ![OpenDuo's home screen on both panels](docs/images/01-home-both-panels.png) | ![OpenDuo's quick menu](docs/images/02-quick-menu.png) |
+
+## What is different from OpenDuo
+
+| | OpenDuo | OpenDuo-Folio |
+|---|---|---|
+| **Home** | a home screen with apps on each panel | an ink **Journal** (an always-open dotted page for the pen) on one panel and **Today** (the day, next tasks, messages, now playing, battery, a pinned note) on the other; lasso ink to turn it into a task or pin it |
+| **Status bar** | one bar per panel | one bar over both panels: the clock once, the name of the app in front, notification glyphs; it takes the colour of the app under it |
+| **App launching** | duo-shell's dock and an app grid that covers its panel (GTK) | a **dock** along the handle edge (pinned apps, open apps, the drawer button) and an **app drawer window** that never covers the whole device; search, pin, hide and reorder. Drawn by the compositor in Rust |
+| **Shade** | the quick menu, opened from a panel's status bar | a shade that follows the finger: the first pull shows notifications, the second every setting; with both panels lit, notes come down on one and settings on the other |
+| **Gestures** | duo-wc's edge swipes: a short swipe up for the dock, a long one for the app grid, swipe and hold for the task overview | swipe up over an app to **carry** it: drop it on the other screen, on the hinge to span, up to send it home, or flick it across; swipe up and pause for **multitasking**, one column of cards per screen (swipe away to close, flick to the hinge to move) |
+| **Keyboard** | phosh-osk-stub (Squeekboard as a fallback) | Folio's own keyboard, drawn by the compositor: full, split and floating per posture, resizable, a number row, a Linux row (Esc, Ctrl, Super, Alt, Fn), word suggestions, haptics, Night, Paper and Glass themes |
+| **Windows** | each toolkit's own look | square windows, no title-bar buttons, the Folio look applied to GTK 3, GTK 4/libadwaita and Qt apps |
+| **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger; power key twice for the torch (closed) or the camera (open) |
+| **Postures** | book, tent, laptop | the same, with layouts for the stacked (portrait, two screens) posture: the shade and drawer chain across both panels |
+| **A desktop simulator** | none | `scripts/sim/duo-sim --shell folio` runs the compositor and Folio in a window on a PC |
+
+Everything Folio draws is moving into the compositor (Rust, on the GPU):
+the dock, the drawer and the keyboard already live in
+[duo-wc](compositor/duo-wc/README.md); Python remains for the inherited OpenDuo
+services and for Settings. The details, and what has and has not been tested
+on the phone, are in [shell/duo-folio/README.md](shell/duo-folio/README.md).
+
+## The design
+
+Folio was designed as twelve boards before it was built. They are the target:
+some are built and on the phone, some are partly built, and some are still
+ahead (handwriting recognition, ink replies, the tent and laptop layouts).
 
 | | |
 |---|---|
-| ![Home screen on both panels](docs/images/01-home-both-panels.png) | ![Quick menu next to the home screen](docs/images/02-quick-menu.png) |
-| Home screen on both panels | The quick menu (right) |
-| ![An Android app spanned over both panels](docs/images/06-android-app-spanned.png) | ![Laptop mode: the desk above, the keyboard and touchpad below](docs/images/11-laptop-mode.png) |
-| An Android app (Organic Maps in Waydroid) spanned over both panels; map data © OpenStreetMap contributors | Laptop mode: the upper panel a desk, the lower one a keyboard and touchpad |
+| ![Home, book posture](docs/images/folio/mockups/01-home.png) | ![Swipe up: the app menu](docs/images/folio/mockups/02-app-menu.png) |
+| **1. Home, book posture.** Ink on the left, today on the right | **2. Swipe up from the bottom.** The app menu, on the panel you swiped |
+| ![Swipe up and hold: open apps](docs/images/folio/mockups/03-tasks.png) | ![Apps without close buttons](docs/images/folio/mockups/04-windows.png) |
+| **3. Swipe up and hold.** Open apps, tiled | **4. Apps.** No close buttons, the split handle |
+| ![Postures: tent, peek, laptop](docs/images/folio/mockups/05-postures.png) | ![The system: type, colour, handle, status bar](docs/images/folio/mockups/06-system.png) |
+| **5. Postures.** Tent, peek, laptop | **6. The system.** Type, colour, handle, status bar |
+| ![Keyboard on one or both panels](docs/images/folio/mockups/07-keyboard.png) | ![Drop on the hinge to span](docs/images/folio/mockups/08-span.png) |
+| **7. Keyboard.** One panel, both panels, landscape | **8. Drop on the hinge to span.** Nothing draws in the gap |
+| ![Swipe down: the shade](docs/images/folio/mockups/09-shade.png) | ![Landscape split keyboard](docs/images/folio/mockups/10-keyboard-split.png) |
+| **9. Swipe down from the top.** Notifications, then quick settings | **10. Keyboard, split.** Thumbs in landscape, as an option |
+| ![One screen, portrait](docs/images/folio/mockups/11-single-portrait.png) | ![One screen, landscape](docs/images/folio/mockups/12-single-landscape.png) |
+| **11. One screen, portrait** | **12. One screen, landscape** |
 
-## What it is made of
+The written designs and build plans are in
+[docs/superpowers/specs](docs/superpowers/specs) and
+[docs/superpowers/plans](docs/superpowers/plans).
 
-- **Kernel:** Linux 7.3.4 (stable) and 136 patches: the board's device tree,
-  a driver for the two panels, WiFi, audio, voice calls, cameras, haptics,
-  power management and sleep, the inline crypto engine. 82 of them are
-  written to go upstream; the others are marked `BRING-UP:` or are other
-  people's posted work ([kernel/patches/SERIES.md](kernel/patches/SERIES.md)).
-- **Compositor:** [duo-wc](compositor/duo-wc/README.md), written for this
-  phone in Rust on [Smithay](https://github.com/Smithay/smithay): one canvas
-  over two panels, windows that snap to a panel or span the hinge, postures,
-  rotation, laptop and desktop layouts, screen capture, XWayland.
-- **Shell and Settings:** [duo-shell](shell/duo-shell/README.md) and
-  [Duo Settings](shell/duo-settings/README.md) (Python, GTK 4, gtk4-layer-shell).
-- **System services** for the hardware: touch and pen ([touch/](touch/README.md)),
-  sensors and postures ([sensors/](sensors/)), sleep and charging
-  ([power/](power/)), modem, calls and SMS ([telephony/](telephony/README.md)),
-  hotspot ([hotspot/](hotspot/README.md)), firewall ([firewall/](firewall/README.md)),
-  updates and snapshots ([maint/](maint/)), optional encryption
-  ([homecrypt/](homecrypt/README.md)), developer mode ([devmode/](devmode/README.md)).
-- **Android apps** through [Waydroid](https://waydro.id) ([android/](android/)).
-- **Firmware comes from your own phone**, never from this repository or an
-  image: the DSP, modem, WiFi, Bluetooth, GPU and video firmware, and
-  Microsoft's touch heat-map library (closed source, not redistributable),
-  which the touch daemon (adapted from [luma-duo2](https://github.com/none24smu/luma-duo2))
-  loads. [`duo2-stock-import`](stock/README.md) reads them from the phone's
-  own stock partitions at its first start; the host-side scripts in
-  [`scripts/`](scripts/) do the same from Microsoft's recovery image.
+## Trying it
 
-## Hardware status
+Folio needs a Surface Duo 2 running OpenDuo first: follow
+[OpenDuo's install guide](docs/INSTALL.md) (it wipes the phone; Android can be
+put back with [docs/RESTORE.md](docs/RESTORE.md)). Then, from a Linux computer
+with this repository and a `local.env` pointing at the phone
+(`local.env.example`):
 
-As of 2026-11-17, on the maintainer's phone. **Works**: tested on the phone.
-**Partial**: some of it is tested, the notes say what is not. **In
-progress**: being worked on, not usable yet. **Not tested**: the code exists
-but has not been tried with real hardware. **No**: not available.
+```sh
+compositor/duo-wc/install.sh
+shell/duo-shell/install.sh
+shell/duo-settings/install.sh
+shell/duo-folio/install.sh
+shell/duo-folio/install.sh enable     # switch to Folio and restart the shell
+```
 
-| Part | Status | Notes |
-|---|---|---|
-| Both displays | Works | 1344x1892 AMOLED each, 90 Hz (60 Hz selectable), brightness, each panel on and off on its own; own panel driver |
-| Touch | Works | Multi-touch on both panels, one surface across the hinge; uses Microsoft's heat-map library from your phone's image. The digitizer is powered off in sleep and is back about 0.5 s after a wake |
-| Pen | Partial | Tested with a Surface Slim Pen 2: pressure, tilt, eraser, palm rejection, the top button over Bluetooth, pen firmware update from Settings. Open: the pen's Bluetooth link can drop when the pen comes near the screen, and hover has gaps. Charging the pen in the Pen Cover: the phone's charger switches on (Settings > Pen, "Charge pen from phone"); the pen charging in it is not measured yet |
-| Hinge and postures | Works | Hinge angle and posture from the sensor DSP (book, tent, folded back, closed); opening the phone wakes it |
-| Rotation | Works | Per panel, automatic from the accelerometers |
-| Other sensors | Works | Accelerometers, gyroscopes, magnetometers, ambient light (automatic brightness) and proximity (the screen goes off at the ear during a call) |
-| GPU | Works | Adreno 660 with Mesa freedreno (OpenGL 4.6, OpenGL ES 3.2) and turnip (Vulkan) |
-| Hardware video decoding | Partial | H.264 and HEVC in mpv, GStreamer and Pipeline (YouTube). VP9 in hardware crashes the video firmware, so it is decoded in software; the chip has no AV1; browsers decode in software |
-| WiFi | Works | 2.4 and 5 GHz, Wi-Fi 6, the factory MAC address, the regulatory country from the mobile network. Off while asleep; wake-on-WLAN is built but off and not tested |
-| Bluetooth | Partial | The controller works with its factory address; the pen pairs; headphones play music (A2DP), and the sound moves to them when they connect and back to the speakers when they go. Keyboards are not tested |
-| Mobile data | Works | LTE and 5G (NSA); 5G only while a screen is on and WiFi is not connected, to save power |
-| Calls | Works | Incoming and outgoing over 2G fallback (CSFB), so the network must still have 2G; earpiece, speakerphone, mute, DTMF, ringtones, do not disturb; a call wakes the phone |
-| VoLTE | In progress | The modem talks to our IMS data service, but IMS does not register yet |
-| SMS | Works | Send and receive; an SMS wakes the phone. MMS is not set up |
-| eSIM | Partial | Profile manager in Settings; reading the eSIM chip works, downloading and using an operator profile is not tested |
-| GNSS (GPS) | Partial | The modem's GNSS starts on demand and streams positions; cell and IP location work; a first outdoor fix has not been timed |
-| Speakers | Works | Stereo; no speaker protection yet, so the volume is capped |
-| Earpiece and microphones | Works | In calls and for recording |
-| Cameras | Partial | All four sensors stream (libcamera, software ISP) and photos work; no autofocus or image stabilisation, basic image tuning |
-| Flashlight | Works | The rear LED, from the quick menu |
-| Vibration | Works | Keys, notifications, calls |
-| Charging and battery | Works | USB-C charging, battery level and health, a clean shutdown at 3 % |
-| Charge limit | In progress | Microsoft's "Long Life" charge hold is exposed; where the firmware stops charging is not measured yet |
-| Sleep | Works | Sleeps by itself when both panels are dark; wakes on the power key, opening the phone, a call, an SMS, an alarm or the charger. Measured standby on battery with LTE: about 2.3 % per hour |
-| USB | Works (device mode) | Charging, and device mode to a computer: networking, USB tethering and the serial console, also after the cable is unplugged and plugged in again. No host mode (OTG) and no USB 3 |
-| External display | No | The compositor side (a desktop mode or mirroring, chosen on connect) is built; DisplayPort over USB-C is not enabled in the kernel yet |
-| Hotspot | Works | The WiFi hotspot works next to the phone's own WiFi connection (a phone connected and browsed); Settings lists the connected devices. USB tethering works too |
-| Fingerprint | No | The sensor belongs to the secure world; no realistic path for now |
-| NFC | No | Not started |
+Back to OpenDuo's own shell with `shell/duo-folio/install.sh disable`. If
+Folio fails to start three times in three minutes, the phone falls back to
+the classic shell by itself until the next reboot. `shell/duo-folio/install.sh
+keep` stops OpenDuo's automatic night update from putting the stock
+interface back.
 
-## What the software does
+Without a phone, the desktop simulator:
 
-- **One canvas over two panels.** A window sits on one panel, on half a
-  panel, or spans both: drag it by its title bar, or double-tap the title bar
-  to span it. The hinge gap can be compensated (lines stay straight across
-  it) or switched off.
-- **Overview:** swipe up and hold for live cards of the windows on each panel.
-- **Phone gestures:** swipe up for the dock, home screen and app grid, down
-  for the quick menu, in from the side for back.
-- **Postures:** a closed phone shows small glance strips (time,
-  notifications, who is calling); tent mode uses the panel you look at;
-  folded back uses one panel. The on-screen keyboard opens on the panel you
-  type on.
-- **Laptop mode** without an external display: one panel becomes a desk
-  with a taskbar, the other a keyboard (drawn from your keyboard layout) and
-  a touchpad.
-- **Shell:** status bars, home screen with widgets, app grid with search,
-  quick menu, notifications, lock screen with PIN and emergency calls,
-  incoming-call screen, SIM PIN dialog.
-- **Duo Settings:** WiFi, Bluetooth, SIM and voicemail, eSIM, hotspot,
-  display, appearance, battery usage, sound and ringtones, rotation and
-  postures, lock screen and encryption, pen, Android apps, language and
-  region, developer options, and an About page with the OpenDuo version.
-- **Apps in the image:** GNOME Calls, Chatty (SMS), Contacts, Clocks,
-  Weather, Calendar, Files, Text Editor, Firefox ESR, Chromium, Angelfish,
-  Celluloid, X11 apps through XWayland, Android apps through Waydroid (every
-  app in its own window), and Flatpak with Flathub (tested there: Pipeline
-  for YouTube with hardware decoding, and Snapshot for the cameras).
-  [Nibfair](apps/nibfair/README.md), a set of pen games, is installed
-  separately for now.
-- **Security:** a firewall closed by default; SSH only in developer mode,
-  with keys only; optional encryption of your home folder tied to the lock
-  screen PIN ([homecrypt/](homecrypt/README.md), switched on for the first
-  time on the maintainer's phone on 2026-11-16); bug reports with personal
-  identifiers masked.
-- **Updates:** Settings > Updates installs Debian's updates and OpenDuo's
-  own packages from a signed repository (the public one goes live with the
-  first release), with a snapshot and a way back before each update; a new
-  kernel boots as a trial and the phone falls back to the previous one by
-  itself if it does not come up.
+```sh
+scripts/sim/duo-sim --shell folio
+```
 
-Known limits: apps that need Google's Play Integrity (banking and the like)
-do not run in Waydroid, and there is no hardware video decoding inside
-Android.
+## Repository
 
-## Documentation
+The layout is OpenDuo's ([AGENTS.md](AGENTS.md) has the full table). Folio's
+own parts:
 
-- [docs/INSTALL.md](docs/INSTALL.md): the first install, from stock Android.
-- [docs/RESTORE.md](docs/RESTORE.md): back to stock Android.
-- [CONTRIBUTING.md](CONTRIBUTING.md): building, testing, code standards, pull requests.
-- [AGENTS.md](AGENTS.md): the rules for AI coding agents working in this repository.
-- [docs/DEVICES.md](docs/DEVICES.md): a proposal for keeping the
-  device-specific parts apart, so another device (the original Surface Duo)
-  can be added.
-- [docs/TODO.md](docs/TODO.md): planned software work.
-- [CHANGELOG.md](CHANGELOG.md) and [VERSION](VERSION).
-- [kernel/patches/SERIES.md](kernel/patches/SERIES.md): the kernel patch series, patch by patch.
-- [docs/SCREENCAST.md](docs/SCREENCAST.md): screen sharing, recording and screenshots.
-- [docs/STOCK-KERNEL-GAPS.md](docs/STOCK-KERNEL-GAPS.md): what Microsoft's own
-  kernel for the phone has that ours does not yet.
-- Every component has its own README (linked above).
+| Path | What |
+|---|---|
+| `shell/duo-folio/` | the Folio shell: Journal, Today, the bar, the theme, the keyboard glue, `folio-keep` (Python, GTK 4) |
+| `compositor/duo-wc/src/` | Folio's compositor work: `dock*.rs`, `drawer*.rs`, `fk*.rs` (the keyboard), `handle.rs`, `tint.rs`, `blur.rs`, `glyphs.rs`, `paint.rs`, and changes to the gestures, overview and window carry (Rust) |
+| `compositor/duo-wc/src/sim/`, `scripts/sim/` | the desktop simulator |
+| `docs/images/folio/` | the screenshots and the mockup boards above |
+| `docs/superpowers/` | Folio's designs and plans |
 
-## Reporting bugs
+## Contributing
 
-Settings > Developer > **Collect a bug report** writes a report with
-identifiers masked into Downloads; attach it to the issue
-([devmode/README.md](devmode/README.md)). Look through it before you post
-it: the masking finds the usual identifiers, not everything a log line may
-contain.
+The rules are OpenDuo's: read [CONTRIBUTING.md](CONTRIBUTING.md), and
+[AGENTS.md](AGENTS.md) if you are an AI coding agent. The device-safety rules
+there matter: this code runs on a phone someone may use for calls.
 
 ## Licenses
 
-- OpenDuo's own code and documentation: **GNU General Public License v3.0 or
-  later** (GPL-3.0-or-later, [LICENSE](LICENSE)), unless a file or a directory
-  says otherwise.
-- [compositor/duo-wc](compositor/duo-wc/): **MIT** ([its LICENSE](compositor/duo-wc/LICENSE)).
-- [apps/nibfair](apps/nibfair/): **MIT** ([its LICENSE](apps/nibfair/LICENSE)).
-- [touch/](touch/) and `rootfs/overlay/usr/local/sbin/duo2-pend`:
-  **Apache-2.0** ([touch/LICENSE](touch/LICENSE)); the touch daemon comes from
-  luma-duo2 (none24smu, Apache-2.0).
-- A file with its own `SPDX-License-Identifier` line is under that license.
-- [kernel/](kernel/): **GPL-2.0**, like the Linux kernel the patches change
-  ([kernel/LICENSE](kernel/LICENSE)); patches by other authors keep their
-  authors' terms (named in each patch and in SERIES.md).
-- Patches to other projects (libcamera, PipeWire, hexagonrpc, libssc,
-  diag-router, 81voltd) and the Waydroid test fixture are under the license
-  of the project they come from.
-- No firmware, vendor library or other Microsoft or Qualcomm file is in this
-  repository; the scripts extract them from your own phone's images, for
-  your own use.
+As in OpenDuo: GPL-3.0-or-later for the project's own code
+([LICENSE](LICENSE)), MIT for [compositor/duo-wc](compositor/duo-wc/LICENSE)
+and [apps/nibfair](apps/nibfair/LICENSE), Apache-2.0 for [touch/](touch/LICENSE),
+GPL-2.0 for [kernel/](kernel/LICENSE); a file with its own
+`SPDX-License-Identifier` is under that license. No firmware, vendor library
+or other Microsoft or Qualcomm file is in this repository. The full list is in
+[OpenDuo's README](docs/OPENDUO.md#licenses).
 
 ## Thanks
 
-The [WOA Project](https://github.com/WOA-Project) (the UEFI that makes all of
-this bootable), [luma-duo2](https://github.com/none24smu/luma-duo2) (the touch
-daemon and boot findings), the [sm8350-mainline](https://gitlab.com/sm8350-mainline/linux)
-and postmarketOS people, Microsoft for publishing the Surface Duo 2 kernel
-sources and device trees, and everyone upstream whose drivers this builds on.
+[Andy1210](https://github.com/Andy1210) and OpenDuo's contributors, for the
+system all of this stands on; and, through OpenDuo, the
+[WOA Project](https://github.com/WOA-Project),
+[luma-duo2](https://github.com/none24smu/luma-duo2), the
+[sm8350-mainline](https://gitlab.com/sm8350-mainline/linux) and postmarketOS
+people, and Microsoft for publishing the Surface Duo 2 kernel sources.

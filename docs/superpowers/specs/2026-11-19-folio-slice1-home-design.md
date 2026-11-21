@@ -1,7 +1,7 @@
 # Folio, slice 1: the status bar, Today and the Journal
 
-Date: 2026-11-19. Status: draft, for approval. Branch `folio/shell`, worktree
-`~/Build/SurfaceDuo2-folio`, from `sim/windowed-backend` (the desktop simulator).
+Date: 2026-11-19. Status: draft, for approval. Branch `folio/shell`,
+the Folio worktree, from `sim/windowed-backend` (the desktop simulator).
 
 ## Where this sits
 
@@ -89,7 +89,7 @@ find the ink there, turn ink into a task and see it on Today.
 - Changing what the phone's shell does, or making the classic shell depend on
   Folio. The classic shell must start and behave as before.
 - Microsoft names, logos, icons or fonts anywhere in the code or art.
-- Touching `~/Build/SurfaceDuo2` (the main checkout holds another tool's
+- Touching the main checkout (it holds another tool's
   uncommitted work on branch `ui/split-gesture-bar`).
 - A Folio shell that does not still start when optional services are missing
   (no weather, no media player, no calendar, no modem).

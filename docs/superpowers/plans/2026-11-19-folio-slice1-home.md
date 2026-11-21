@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in the Folio worktree (`~/Build/SurfaceDuo2-folio`, branch `folio/shell`) only. Never touch the main checkout `~/Build/SurfaceDuo2` (another tool's uncommitted work is there).
+- Work in the Folio worktree (branch `folio/shell`) only. Never touch the main checkout (another tool's uncommitted work is there).
 - Python 3.13 on the phone, no pip dependencies; ruff with the component's `ruff.toml` (a copy of `shell/duo-shell/ruff.toml`); `unittest`; shellcheck for scripts; English only; new Python files are GPL-3.0-or-later (SPDX line as duo-shell's files do).
 - Panels: `DSI-1` (left), `DSI-2` (right), 1344x1892 at scale 2.5 = 538x757 logical px; mockup px x 1.245 = logical px (`px()`); `BAR_HEIGHT` stays 48.
 - Colours (exact): Night `#0F1526`, Slab `#1B2440`, Raised `#263152`, Off `#050810`, Paper `#F3EFE6`, writing area `#F7F4EC` with dots `#D9D1BF`, Ink `#1E2B4F`, Amber `#E0A33A` (`#F2B54A` for glyphs and text on dark), Tide `#2E7D74` (`#4FC3B5` on dark), Mist `#A3ADC2`, Dim `#7D879C`, paper-dim `#8C8573`, text on dark `#EEF1F7`. Type: Manrope (falls back to the system sans).
