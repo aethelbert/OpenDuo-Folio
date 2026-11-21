@@ -1,0 +1,588 @@
+//! The apps' icons for Folio's dock and app drawer, found in the icon theme and drawn by
+//! duo-wc itself: SVG through resvg, PNG through the png crate, scaled with tiny-skia.
+//!
+//! **Finding one** follows the XDG icon theme rules closely enough for app icons: the session's
+//! theme, the themes it inherits, then hicolor, then `/usr/share/pixmaps`; in each theme the
+//! directory of exactly the size asked first, then scalable ones, then the nearest larger,
+//! then the nearest smaller; SVG before PNG. An absolute `Icon=` path is used as it is.
+//!
+//! **Shapes**: "as drawn" leaves the icon alone; a rounded square or a circle puts the icon,
+//! scaled to [`PLATE_SHARE`] of the side, on a plate of that shape in Folio's Paper, the way
+//! Android puts icons not made for masking on a plate: desktop icons have outlines of their
+//! own that a cut would clip.
+//!
+//! **Never on the compositor's thread**: [`IconWorker`] rasterises on a thread of its own (and
+//! keeps a disk cache under `$XDG_CACHE_HOME/duo-wc/icons`); finished icons come back to the
+//! event loop through a calloop channel. Pixels are premultiplied BGRA (`Argb8888`), square.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+use resvg::tiny_skia;
+
+use crate::dockprefs::Shape;
+
+/// The icon's share of the side on a plate.
+pub const PLATE_SHARE: f64 = 0.70;
+/// The plate: Folio's Paper (#F7F4EC).
+const PAPER: [u8; 3] = [0xF7, 0xF4, 0xEC];
+/// The placeholder and the generic icon: Folio's Raised (#263152), with Mist (#A3ADC2).
+const RAISED: [u8; 3] = [0x26, 0x31, 0x52];
+const MIST: [u8; 3] = [0xA3, 0xAD, 0xC2];
+
+/// How a theme directory's icons fit a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirKind {
+    /// One size.
+    Fixed,
+    /// Any size from `min` to `max`.
+    Scalable,
+    /// `size` give or take `threshold`.
+    Threshold,
+}
+
+/// A directory of a theme (`index.theme`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeDir {
+    /// Relative to the theme's folder (`48x48/apps`).
+    pub path: String,
+    /// Its icons' size (times its scale: in pixels).
+    pub size: u32,
+    /// How it fits.
+    pub kind: DirKind,
+    /// Scalable: from (pixels).
+    pub min: u32,
+    /// Scalable: to (pixels).
+    pub max: u32,
+    /// Threshold (pixels).
+    pub threshold: u32,
+}
+
+/// An icon theme.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theme {
+    /// Its name.
+    pub name: String,
+    /// Its folders (a theme may be in several data dirs: the user's, the system's).
+    pub roots: Vec<PathBuf>,
+    /// Its directories.
+    pub dirs: Vec<ThemeDir>,
+    /// The themes it inherits.
+    pub inherits: Vec<String>,
+}
+
+/// The theme `name` in the data dirs' `icons` folders.
+pub fn load_theme(name: &str, data_dirs: &[PathBuf]) -> Option<Theme> {
+    let roots: Vec<PathBuf> =
+        data_dirs.iter().map(|d| d.join("icons").join(name)).filter(|r| r.is_dir()).collect();
+    let text = roots.iter().find_map(|r| std::fs::read_to_string(r.join("index.theme")).ok())?;
+    // the groups of index.theme: [name] -> key=value
+    let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(group) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            groups.push((group.to_owned(), Vec::new()));
+        } else if let (Some((key, value)), Some(last)) = (line.split_once('='), groups.last_mut()) {
+            last.1.push((key.trim().to_owned(), value.trim().to_owned()));
+        }
+    }
+    let group = |name: &str| groups.iter().find(|(g, _)| g == name).map(|(_, keys)| keys);
+    let head = group("Icon Theme")?;
+    let get =
+        |keys: &Vec<(String, String)>, key: &str| keys.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let split = |v: Option<String>| -> Vec<String> {
+        v.unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    };
+    let mut names = split(get(head, "Directories"));
+    names.extend(split(get(head, "ScaledDirectories")));
+    let dirs = names
+        .into_iter()
+        .filter_map(|path| {
+            let keys = group(&path)?;
+            let num = |key: &str| get(keys, key).and_then(|v| v.parse::<u32>().ok());
+            let size = num("Size")?;
+            let scale = num("Scale").unwrap_or(1).max(1);
+            let kind = match get(keys, "Type").as_deref() {
+                Some("Fixed") => DirKind::Fixed,
+                Some("Scalable") => DirKind::Scalable,
+                _ => DirKind::Threshold,
+            };
+            Some(ThemeDir {
+                size: size * scale,
+                kind,
+                min: num("MinSize").unwrap_or(size) * scale,
+                max: num("MaxSize").unwrap_or(size) * scale,
+                threshold: num("Threshold").unwrap_or(2) * scale,
+                path,
+            })
+        })
+        .collect();
+    Some(Theme { name: name.to_owned(), roots, dirs, inherits: split(get(head, "Inherits")) })
+}
+
+/// The theme `name`, the themes it inherits (each once), then hicolor.
+pub fn theme_chain(name: &str, data_dirs: &[PathBuf]) -> Vec<Theme> {
+    let mut out: Vec<Theme> = Vec::new();
+    let mut todo = vec![name.to_owned()];
+    while let Some(next) = todo.pop() {
+        if next == "hicolor" || out.iter().any(|t| t.name == next) {
+            continue;
+        }
+        if let Some(theme) = load_theme(&next, data_dirs) {
+            // depth first, in the order the theme names them
+            todo.extend(theme.inherits.iter().rev().cloned());
+            out.push(theme);
+        }
+    }
+    out.extend(load_theme("hicolor", data_dirs));
+    out
+}
+
+/// The places to look for icon `name` at `size_px`, best first (nothing is read).
+pub fn candidates(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Vec<PathBuf> {
+    if name.starts_with('/') {
+        return vec![PathBuf::from(name)];
+    }
+    let mut out = Vec::new();
+    for theme in themes {
+        let exact = |d: &ThemeDir| match d.kind {
+            DirKind::Fixed => d.size == size_px,
+            DirKind::Threshold => d.size.abs_diff(size_px) <= d.threshold,
+            DirKind::Scalable => false,
+        };
+        let mut order: Vec<&ThemeDir> = theme.dirs.iter().filter(|d| exact(d)).collect();
+        let mut scalable: Vec<&ThemeDir> =
+            theme.dirs.iter().filter(|d| d.kind == DirKind::Scalable).collect();
+        // a scalable directory whose range holds the size before one that does not
+        scalable.sort_by_key(|d| !(d.min <= size_px && size_px <= d.max));
+        order.extend(scalable);
+        let mut larger: Vec<&ThemeDir> = theme
+            .dirs
+            .iter()
+            .filter(|d| d.kind != DirKind::Scalable && !exact(d) && d.size > size_px)
+            .collect();
+        larger.sort_by_key(|d| d.size);
+        let mut smaller: Vec<&ThemeDir> = theme
+            .dirs
+            .iter()
+            .filter(|d| d.kind != DirKind::Scalable && !exact(d) && d.size < size_px)
+            .collect();
+        smaller.sort_by_key(|d| std::cmp::Reverse(d.size));
+        order.extend(larger);
+        order.extend(smaller);
+        for dir in order {
+            for root in &theme.roots {
+                for ext in ["svg", "png"] {
+                    out.push(root.join(&dir.path).join(format!("{name}.{ext}")));
+                }
+            }
+        }
+    }
+    for ext in ["svg", "png"] {
+        out.push(pixmaps.join(format!("{name}.{ext}")));
+    }
+    out
+}
+
+/// The first of [`candidates`] that exists.
+pub fn find(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Option<PathBuf> {
+    candidates(name, size_px, themes, pixmaps).into_iter().find(|p| p.is_file())
+}
+
+/// The icon in `path` at `size_px` square in `shape`: premultiplied BGRA, or None when the
+/// file cannot be read or drawn.
+pub fn rasterise(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let side = size_px.max(1);
+    let mut canvas = tiny_skia::Pixmap::new(side, side)?;
+    let inner = if shape == Shape::App { side as f32 } else { side as f32 * PLATE_SHARE as f32 };
+    let is_svg = path.extension().and_then(|e| e.to_str()) == Some("svg") || bytes.first() == Some(&b'<');
+    // the icon, drawn first so it can be put on the plate whole
+    let mut icon = tiny_skia::Pixmap::new(side, side)?;
+    if is_svg {
+        let tree = resvg::usvg::Tree::from_data(&bytes, &resvg::usvg::Options::default()).ok()?;
+        let (w, h) = (tree.size().width(), tree.size().height());
+        let (scale, ox, oy) = fit(w, h, inner, side as f32);
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, ox, oy),
+            &mut icon.as_mut(),
+        );
+    } else {
+        let src = decode_png(&bytes)?;
+        let (scale, ox, oy) = fit(src.width() as f32, src.height() as f32, inner, side as f32);
+        let paint =
+            tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+        icon.draw_pixmap(
+            0,
+            0,
+            src.as_ref(),
+            &paint,
+            tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, ox, oy),
+            None,
+        );
+    }
+    if icon.data().chunks_exact(4).all(|p| p[3] == 0) {
+        return None; // nothing drawn: not an icon after all
+    }
+    if let Some(plate) = plate_path(shape, side as f32) {
+        fill(&mut canvas, &plate, PAPER);
+    }
+    canvas.draw_pixmap(
+        0,
+        0,
+        icon.as_ref(),
+        &tiny_skia::PixmapPaint::default(),
+        tiny_skia::Transform::identity(),
+        None,
+    );
+    Some(bgra(canvas))
+}
+
+/// The scale and the offset that fit a `w` x `h` picture into `inner` px, centred in `side`.
+fn fit(w: f32, h: f32, inner: f32, side: f32) -> (f32, f32, f32) {
+    let scale = inner / w.max(h).max(1.0);
+    (scale, (side - w * scale) / 2.0, (side - h * scale) / 2.0)
+}
+
+/// A PNG as a premultiplied RGBA pixmap.
+fn decode_png(bytes: &[u8]) -> Option<tiny_skia::Pixmap> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let (w, h) = (info.width, info.height);
+    let px = (w as usize).checked_mul(h as usize)?;
+    let mut rgba = Vec::with_capacity(px * 4);
+    let data = &buf[..info.buffer_size()];
+    match info.color_type {
+        png::ColorType::Rgba => rgba.extend_from_slice(data),
+        png::ColorType::Rgb => {
+            data.chunks_exact(3).for_each(|c| rgba.extend_from_slice(&[c[0], c[1], c[2], 255]))
+        }
+        png::ColorType::GrayscaleAlpha => {
+            data.chunks_exact(2).for_each(|c| rgba.extend_from_slice(&[c[0], c[0], c[0], c[1]]))
+        }
+        png::ColorType::Grayscale => data.iter().for_each(|g| rgba.extend_from_slice(&[*g, *g, *g, 255])),
+        png::ColorType::Indexed => return None, // expanded by normalize_to_color8
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        let a = p[3] as u16;
+        for c in &mut p[..3] {
+            *c = ((*c as u16 * a + 127) / 255) as u8;
+        }
+    }
+    tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)
+}
+
+/// The plate's outline for a shape (none for "as drawn").
+fn plate_path(shape: Shape, side: f32) -> Option<tiny_skia::Path> {
+    match shape {
+        Shape::App => None,
+        Shape::Circle => tiny_skia::PathBuilder::from_circle(side / 2.0, side / 2.0, side / 2.0),
+        Shape::Squircle => rounded(0.0, 0.0, side, side, side * 0.28),
+    }
+}
+
+/// A rounded rectangle.
+fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    let k = r * 0.552_284_8; // a quarter circle as a cubic
+    let mut b = tiny_skia::PathBuilder::new();
+    b.move_to(x + r, y);
+    b.line_to(x + w - r, y);
+    b.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+    b.line_to(x + w, y + h - r);
+    b.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+    b.line_to(x + r, y + h);
+    b.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+    b.line_to(x, y + r);
+    b.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    b.close();
+    b.finish()
+}
+
+fn fill(canvas: &mut tiny_skia::Pixmap, path: &tiny_skia::Path, rgb: [u8; 3]) {
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
+    paint.anti_alias = true;
+    canvas.fill_path(path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+}
+
+/// tiny-skia's premultiplied RGBA as premultiplied BGRA (Argb8888 in memory).
+fn bgra(canvas: tiny_skia::Pixmap) -> Vec<u8> {
+    let mut data = canvas.take();
+    for p in data.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    data
+}
+
+/// An app without a usable icon: a drawn one (a rounded square in Folio's Raised with a
+/// Mist window in it), in `shape`.
+pub fn generic(size_px: u32, shape: Shape) -> Vec<u8> {
+    let side = size_px.max(1);
+    let s = side as f32;
+    let Some(mut canvas) = tiny_skia::Pixmap::new(side, side) else {
+        return Vec::new();
+    };
+    let outline = plate_path(shape, s).or_else(|| rounded(s * 0.08, s * 0.08, s * 0.84, s * 0.84, s * 0.22));
+    if let Some(path) = outline {
+        fill(&mut canvas, &path, RAISED);
+    }
+    if let Some(window) = rounded(s * 0.32, s * 0.34, s * 0.36, s * 0.30, s * 0.05) {
+        fill(&mut canvas, &window, MIST);
+    }
+    bgra(canvas)
+}
+
+/// An icon wanted: the app, its size in pixels, its shape.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IconKey {
+    /// The app's desktop ID (or a window's app_id without one).
+    pub app: String,
+    /// Pixels square.
+    pub size_px: u32,
+    /// The shape.
+    pub shape: Shape,
+}
+
+/// The disk cache's file name for an icon file at a size and shape (the file's time in it:
+/// an updated icon is drawn again).
+pub fn cache_name(path: &Path, mtime: Option<std::time::SystemTime>, size_px: u32, shape: Shape) -> String {
+    let mut h = DefaultHasher::new();
+    (path, mtime, size_px, shape).hash(&mut h);
+    format!("{:016x}-{size_px}.bgra", h.finish())
+}
+
+/// A request to the icon thread.
+struct Job {
+    key: IconKey,
+    icon: Option<String>,
+}
+
+/// The icon thread: icons asked for with [`IconWorker::request`] come back to the event loop,
+/// drawn (or the generic icon), through the callback given to [`IconWorker::new`].
+pub struct IconWorker {
+    jobs: std::sync::mpsc::Sender<Job>,
+}
+
+impl IconWorker {
+    /// Start the thread; `on_ready` runs in the event loop for every finished icon.
+    pub fn new<S: 'static>(
+        handle: &calloop::LoopHandle<'static, S>,
+        theme: &str,
+        mut on_ready: impl FnMut(&mut S, IconKey, Vec<u8>) + 'static,
+    ) -> Self {
+        let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
+        let (done, results) = calloop::channel::channel::<(IconKey, Vec<u8>)>();
+        let inserted = handle.insert_source(results, move |event, _, state| {
+            if let calloop::channel::Event::Msg((key, pixels)) = event {
+                on_ready(state, key, pixels);
+            }
+        });
+        if let Err(err) = inserted {
+            tracing::warn!(%err, "app icons: no channel back to the event loop");
+        }
+        let theme = theme.to_owned();
+        let spawned = std::thread::Builder::new().name("duo-wc-icons".into()).spawn(move || {
+            let data_dirs = crate::apps::data_dirs();
+            let themes = theme_chain(&theme, &data_dirs);
+            let pixmaps = PathBuf::from("/usr/share/pixmaps");
+            let cache = cache_dir();
+            while let Ok(job) = inbox.recv() {
+                let pixels = draw(&job, &themes, &pixmaps, cache.as_deref());
+                if done.send((job.key, pixels)).is_err() {
+                    break;
+                }
+            }
+        });
+        if let Err(err) = spawned {
+            tracing::warn!(%err, "app icons: no thread");
+        }
+        IconWorker { jobs }
+    }
+
+    /// Ask for an icon: the app's `Icon=` value (None: the generic one).
+    pub fn request(&self, key: IconKey, icon: Option<String>) {
+        let _ = self.jobs.send(Job { key, icon });
+    }
+}
+
+/// `$XDG_CACHE_HOME/duo-wc/icons`, made when missing.
+fn cache_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
+    let dir = base.join("duo-wc").join("icons");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// One job, on the icon thread: from the disk cache, else drawn (and kept there).
+fn draw(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
+    let (size, shape) = (job.key.size_px, job.key.shape);
+    let want = size as usize * size as usize * 4;
+    let path = job.icon.as_deref().and_then(|name| find(name, size, themes, pixmaps));
+    let Some(path) = path else {
+        return generic(size, shape);
+    };
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let cached = cache.map(|dir| dir.join(cache_name(&path, mtime, size, shape)));
+    if let Some(bytes) = cached.as_ref().and_then(|file| std::fs::read(file).ok()).filter(|b| b.len() == want)
+    {
+        return bytes;
+    }
+    match rasterise(&path, size, shape) {
+        Some(pixels) => {
+            if let Some(file) = cached {
+                let _ = std::fs::write(file, &pixels);
+            }
+            pixels
+        }
+        None => generic(size, shape),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("duo-wc-appicons-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    const RED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##;
+
+    fn tree(base: &Path) {
+        put(
+            &base.join("icons/Test/index.theme"),
+            "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=48x48/apps,scalable/apps\n\n\
+             [48x48/apps]\nSize=48\nType=Fixed\n\n[scalable/apps]\nSize=48\nType=Scalable\nMinSize=8\nMaxSize=512\n",
+        );
+        put(
+            &base.join("icons/hicolor/index.theme"),
+            "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps,256x256/apps\n\n\
+             [scalable/apps]\nSize=128\nType=Scalable\nMinSize=8\nMaxSize=512\n\n[256x256/apps]\nSize=256\nType=Fixed\n",
+        );
+        put(&base.join("icons/Test/48x48/apps/a.png"), "png");
+        put(&base.join("icons/Test/scalable/apps/a.svg"), RED);
+        put(&base.join("icons/hicolor/scalable/apps/b.svg"), RED);
+        put(&base.join("icons/hicolor/256x256/apps/c.png"), "png");
+    }
+
+    #[test]
+    fn exact_size_then_scalable_then_hicolor() {
+        let base = temp("theme");
+        tree(&base);
+        let themes = theme_chain("Test", std::slice::from_ref(&base));
+        assert_eq!(themes.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["Test", "hicolor"]);
+        let pix = base.join("pixmaps");
+        assert_eq!(find("a", 48, &themes, &pix), Some(base.join("icons/Test/48x48/apps/a.png")));
+        assert_eq!(find("a", 96, &themes, &pix), Some(base.join("icons/Test/scalable/apps/a.svg")));
+        assert_eq!(find("b", 48, &themes, &pix), Some(base.join("icons/hicolor/scalable/apps/b.svg")));
+        // only a larger fixed size: that one
+        assert_eq!(find("c", 48, &themes, &pix), Some(base.join("icons/hicolor/256x256/apps/c.png")));
+        put(&pix.join("d.png"), "png");
+        assert_eq!(find("d", 48, &themes, &pix), Some(pix.join("d.png")));
+        assert_eq!(find("e", 48, &themes, &pix), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn absolute_path_is_used_as_is() {
+        let p = candidates("/opt/app/icon.svg", 48, &[], Path::new("/usr/share/pixmaps"));
+        assert_eq!(p, vec![PathBuf::from("/opt/app/icon.svg")]);
+    }
+
+    #[test]
+    fn svg_is_rasterised_to_the_size() {
+        let base = temp("svg");
+        let file = base.join("red.svg");
+        put(&file, RED);
+        let px = rasterise(&file, 48, Shape::App).unwrap();
+        assert_eq!(px.len(), 48 * 48 * 4);
+        let centre = (24 * 48 + 24) * 4;
+        // BGRA: blue 0, green 0, red 255, alpha 255
+        assert_eq!(&px[centre..centre + 4], &[0, 0, 255, 255]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn circle_plate_leaves_corners_clear() {
+        let base = temp("plate");
+        let file = base.join("red.svg");
+        put(&file, RED);
+        let px = rasterise(&file, 64, Shape::Circle).unwrap();
+        let at = |x: usize, y: usize| &px[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        assert_eq!(at(1, 1)[3], 0, "the corner is outside the circle");
+        assert_eq!(at(32, 32), &[0, 0, 255, 255], "the icon in the middle");
+        // between the icon (70 %) and the plate's edge: the plate (Paper), not the icon cut
+        let plate = at(32, 4);
+        assert_eq!((plate[2], plate[1], plate[0], plate[3]), (PAPER[0], PAPER[1], PAPER[2], 255));
+        // the icon is whole: its own corner (a square's) is red, inside the plate
+        let corner = (32.0 - 64.0 * PLATE_SHARE / 2.0 + 2.0) as usize;
+        assert_eq!(at(corner, corner)[2], 255);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_missing_or_broken_icon_falls_back() {
+        let base = temp("broken");
+        assert_eq!(rasterise(&base.join("missing.svg"), 48, Shape::App), None);
+        let bad = base.join("bad.svg");
+        put(&bad, "<svg");
+        assert_eq!(rasterise(&bad, 48, Shape::Squircle), None);
+        let png = base.join("bad.png");
+        put(&png, "not a png");
+        assert_eq!(rasterise(&png, 48, Shape::App), None);
+        for shape in [Shape::App, Shape::Squircle, Shape::Circle] {
+            let g = generic(48, shape);
+            assert_eq!(g.len(), 48 * 48 * 4);
+            assert_eq!(g[(24 * 48 + 24) * 4 + 3], 255, "opaque in the middle");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_worker_answers_through_the_loop() {
+        let mut event_loop: calloop::EventLoop<Vec<(IconKey, usize)>> =
+            calloop::EventLoop::try_new().unwrap();
+        let worker =
+            IconWorker::new(&event_loop.handle(), "NoSuchTheme", |got: &mut Vec<(IconKey, usize)>, k, px| {
+                got.push((k, px.len()))
+            });
+        let key = IconKey { app: "x.desktop".into(), size_px: 32, shape: Shape::Circle };
+        worker.request(key.clone(), Some("no-such-icon-anywhere".into()));
+        let mut got = Vec::new();
+        for _ in 0..50 {
+            event_loop.dispatch(Some(std::time::Duration::from_millis(20)), &mut got).unwrap();
+            if !got.is_empty() {
+                break;
+            }
+        }
+        // no such icon: the generic one, at the size asked
+        assert_eq!(got, vec![(key, 32 * 32 * 4)]);
+    }
+
+    #[test]
+    fn cache_names_change_with_the_file_time() {
+        let p = Path::new("/x.svg");
+        let t1 = std::time::UNIX_EPOCH;
+        let t2 = t1 + std::time::Duration::from_secs(1);
+        assert_ne!(cache_name(p, Some(t1), 48, Shape::App), cache_name(p, Some(t2), 48, Shape::App));
+        assert_ne!(cache_name(p, Some(t1), 48, Shape::App), cache_name(p, Some(t1), 48, Shape::Circle));
+        assert!(cache_name(p, None, 120, Shape::App).ends_with("-120.bgra"));
+    }
+}

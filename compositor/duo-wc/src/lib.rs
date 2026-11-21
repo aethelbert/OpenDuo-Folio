@@ -10,6 +10,7 @@
 
 pub mod ambient;
 pub mod android;
+pub mod appicons;
 pub mod apps;
 pub mod cli;
 pub mod config;

@@ -27,6 +27,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # tree already (wayland-server, wayland-protocols), at the same versions.
 bitflags = "2"
 wayland-scanner = "0.31"
+# Folio's dock and app drawer draw the apps' icons themselves (crate::appicons):
+# SVG through resvg (no text, no raster images inside SVGs: app icons do not
+# need them).
+resvg = { version = "0.50", default-features = false }
 
 # Pinned to one revision. Bump deliberately.
 [dependencies.smithay]
