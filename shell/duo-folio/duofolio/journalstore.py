@@ -109,6 +109,10 @@ class JournalStore:
         page = read_or_aside(self._path(number), build)
         return page if page is not None else Page(number, self.today(), [])
 
+    def pages_newest(self, limit: int) -> list[Page]:
+        """The last `limit` pages, newest first (Today's "Days")."""
+        return [self.load(n) for n in reversed(self.numbers()[-limit:])] if limit > 0 else []
+
     def save(self, page: Page) -> None:
         atomic_write_json(self._path(page.number), page_to_dict(page))
 
@@ -131,11 +135,11 @@ class JournalStore:
         return read_or_aside(self._cleared_path(number), build)
 
     def next_number(self, current: int) -> int | None:
-        """The next page, or a new one after the last page only when it has ink."""
+        """The next page, or a new one after the last page only when it has ink (or a card)."""
         numbers = self.numbers()
         if current + 1 in numbers:
             return current + 1
-        if current >= (numbers[-1] if numbers else 0) and self.load(current).strokes:
+        if current >= (numbers[-1] if numbers else 0) and _holds(self.load(current)):
             return current + 1
         return None
 
@@ -147,10 +151,15 @@ class JournalStore:
         numbers = self.numbers()
         while len(numbers) > 1:
             last = numbers[-1]
-            if self.load(last).strokes or self._cleared_path(last).exists():
+            if _holds(self.load(last)) or self._cleared_path(last).exists():
                 break
             self._path(last).unlink(missing_ok=True)
             numbers.pop()
+
+
+def _holds(page: Page) -> bool:
+    """Whether a page holds anything: ink, or a card placed from the hinge."""
+    return bool(page.strokes or page.cards)
 
 
 def missing_strokes(kept: Page | None, page: Page) -> list:

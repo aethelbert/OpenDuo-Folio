@@ -33,27 +33,31 @@ from .barmodel import (
 from .barview import BarView
 from .clips import ClipStore
 from .compositor import WcLink, window_request
+from .hinge import HingeStore, facing_edge
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .keyglue import KeyboardGlue
-from .mpris import MprisWatcher
 from .powermenu import PowerMenuView
 from .settings import SettingsStore, finger_writes
 from .shadefeed import icon_name, shade_list
 from .signals import load_glibunix, signal_adder
 from .todaymodel import (
     NextList,
+    agenda_time,
     calendar_span,
+    day_rows,
     event_line,
-    messages_slab,
+    next_and_todo,
     next_event,
     parse_events,
+    today_events,
     weather_line,
 )
 from .todayview import TodayView
 
 SETTINGS_DESKTOP_ID = "org.duo2os.Settings.desktop"
-MESSAGES_DESKTOP_ID = "sm.puri.Chatty.desktop"
+DAYS_MAX = 14  # the pages Today's "Days" lists
+TASKS_MAX = 8  # the open tasks its "Agenda" lists
 # Android's calendar (Outlook's synced events) for Today: root's helper, sudo without a
 # password for the GUI user (android/install-files.sh).
 ANDROID_TASK = "/usr/local/sbin/duo2-android-task"
@@ -217,35 +221,46 @@ def _build_class():
             self.settings = SettingsStore(config / "settings.json")
             self.tasks = ClipStore(data / "tasks.json")
             self.pins = ClipStore(data / "pins.json")
-            self.next_list = NextList(2)
+            # the hinge's pocket: what Today clipped, until it is placed on a page
+            self.hinge = HingeStore(data / "hinge.json")
+            self.next_list = NextList(TASKS_MAX)
             self._next_key = None
+            self._agenda_key = None
+            self._date = datetime.date.today()
+            self._event_line = None
+            # not self.events: duo-shell's Shell keeps duo-wc's event stream under that name
             self.calendar_events = []
             self._events_busy = False
             self.finger_writes = finger_writes(self.settings)
             self.link = WcLink(lambda _state: None)  # requests only; the classic shell listens
+            # No top inset: duo-wc's taskbar carries the status on the phone's panels (no Folio
+            # bar there, barmodel.Roles.bar), so the page and the clock start at the top.
             self.journal = JournalView(
                 self.store,
                 self.settings,
                 self.tasks,
                 self.pins,
                 self.clips_changed,
-                top_inset=tokens.BAR_HEIGHT,
                 extra=(("view-dual-symbolic", "Open as notebook", self.open_notebook),),
+                hinge=self.hinge,
+                glance=True,
             )
-            self.today = TodayView(top_inset=tokens.BAR_HEIGHT)
-            # Today scrolls if a panel is ever too short for it (a safety net: on its side it
-            # also turns wide, _relayout).
+            self.journal.on_page_shown = self.page_shown
+            self.journal.on_saved = self.page_saved
+            self.journal.on_hinge_changed = self.show_in_hinge
+            self.today = TodayView()
+            # Today scrolls if a panel is ever too short for it (a safety net: its lists
+            # scroll by themselves, and on its side it turns wide, _relayout).
             self.today_scroll = Gtk.ScrolledWindow()
             self.today_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             self.today_scroll.set_child(self.today)
             self._roles_now = None
             self._placed = False
+            self.today.on_day_open = self.journal.show_page
             self.today.on_task_toggle = self.task_toggle
             self.today.on_task_open = self.task_open
-            self.today.on_messages_tap = lambda: self.launch_desktop_id(MESSAGES_DESKTOP_ID)
-            self.player = None
-            self.mpris = MprisWatcher(self.player_changed)
-            self.today.on_player_toggle = self.mpris.play_pause
+            self.today.on_clip_event = self.clip_event
+            self.today.on_clip_ink = self.clip_ink
             self.left = self.right = None
             super().__init__(app)
             # the owner's colours (Settings > Appearance), before anything is built from them
@@ -259,11 +274,13 @@ def _build_class():
             colours = Gio.File.new_for_path(tokens.colours_path())
             self._colours_monitor = colours.monitor_file(Gio.FileMonitorFlags.NONE, None)
             self._colours_monitor.connect("changed", self._colours_changed)
-            self.mpris.start()
-            GLib.timeout_add_seconds(1, self.tick_next)
+            GLib.timeout_add_seconds(1, self.tick)
             GLib.timeout_add_seconds(EVENTS_EVERY_S, self.fetch_events)
             self.fetch_events()
             self.clips_changed()
+            self.refresh_days()
+            self.show_in_hinge()
+            self.tick()
             self.notifications_changed()
 
         def _colours_changed(self, _monitor, _file, _other, _event) -> None:
@@ -274,6 +291,7 @@ def _build_class():
                     return
                 self._css.load_from_data(style.css().encode())
                 theme.rewrite(pathlib.Path.home())
+                self.journal.canvas.invalidate()  # the page's cards take the accent
                 for view in (self.journal, self.today):
                     view.queue_draw()
             except Exception:
@@ -415,11 +433,18 @@ def _build_class():
             if today is not None:
                 g = today.monitor.get_geometry()
                 self.today.set_wide(g.width > g.height)
+            journal = self.homes.get(self.left)
+            if journal is not None:
+                g = journal.monitor.get_geometry()
+                self.journal.set_wide(g.width > g.height)
+                # the hinge on the Journal's edge that faces Today (stacked: the top edge)
+                other = today.monitor.get_geometry() if today is not None else None
+                self.journal.set_hinge_edge(
+                    facing_edge((g.x, g.y), (other.x, other.y) if other is not None else None)
+                )
             return False
 
         def refresh_today(self) -> None:
-            percent, charge = self.state.get("battery") or (None, None)
-            self.today.set_battery(percent, (charge or "").lower() == "charging")
             weather = (
                 weather_line(self.weather.lines, self.weather.place_set) if self.weather else None
             )
@@ -465,11 +490,13 @@ def _build_class():
         def show_event(self) -> None:
             now = datetime.datetime.now()
             ev = next_event(self.calendar_events, int(now.timestamp() * 1000))
-            self.today.set_event(event_line(ev, now, timefmt.hm()) if ev is not None else None)
+            self._event_line = event_line(ev, now, timefmt.hm()) if ev is not None else None
+            self.today.set_event(self._event_line)
+            self.refresh_agenda()
 
         def notifications_changed(self):
+            # The messages are in duo-wc's shade (Today has no Messages card any more).
             super().notifications_changed()
-            self.today.set_messages(messages_slab(self.notifications.store.newest_first()))
             self.send_shade_notes()
 
         # -- the notification shade (duo-wc's own: crate::shadestate) -----------------
@@ -515,10 +542,6 @@ def _build_class():
                     self.pill_action("finger_writes")
             elif action == "sim":
                 self.sim_prompt_check(output, force=True)
-
-        def player_changed(self, info) -> None:
-            self.player = info
-            self.today.set_player(info)
 
         def on_event(self, message):
             super().on_event(message)
@@ -662,19 +685,87 @@ def _build_class():
         # -- Today --------------------------------------------------------------------
 
         def clips_changed(self) -> None:
-            self.today.set_pin(self.pins.newest())
+            self.today.set_clippings(self.pins.items())
             self.refresh_next(force=True)
 
         def refresh_next(self, force: bool = False) -> None:
+            """The Agenda's tasks (ticked ones stay a few seconds, NextList) when they changed."""
             items = self.next_list.visible(self.tasks.items(), time.monotonic())
             key = tuple((c.id, struck) for c, struck in items)
             if force or key != self._next_key:
                 self._next_key = key
-                self.today.set_next(items)
+                self.refresh_agenda(force=True)
 
-        def tick_next(self) -> bool:
+        def refresh_agenda(self, force: bool = False) -> None:
+            """Today's Agenda (today's events and the open tasks) and the Journal's Next and
+            To do, when they changed."""
+            now = datetime.datetime.now()
+            hm = timefmt.hm()
+            events = [
+                ("event:%d:%s" % (e.begin_ms, e.title), agenda_time(e, now, hm), e.title, ended)
+                for e, ended in today_events(self.calendar_events, now)
+            ]
+            tasks = self.next_list.visible(self.tasks.items(), time.monotonic())
+            key = (tuple(events), tuple((c.id, s) for c, s in tasks), self._event_line)
+            if not force and key == self._agenda_key:
+                return
+            self._agenda_key = key
+            self.today.set_agenda(events, tasks)
+            open_tasks = [c for c in self.tasks.items() if not c.done]
+            self.journal.set_glance(*next_and_todo(self._event_line, open_tasks))
+
+        def tick(self) -> bool:
+            """Every second: the clock, a new day, and the tasks ticked a moment ago."""
+            self.today.set_clock(GLib.DateTime.new_now_local().format(timefmt.hm()) or "")
+            if datetime.date.today() != self._date:
+                self._date = datetime.date.today()
+                self.refresh_today()
+                self.refresh_days()  # "Today" and "Yesterday" move on
             self.refresh_next()
             return True
+
+        # -- Days: the Journal's pages on Today -----------------------------------------
+
+        def refresh_days(self) -> None:
+            pages = self.store.pages_newest(DAYS_MAX)
+            shown = self.journal.page  # as it is now, saved or not
+            pages = [shown if p.number == shown.number else p for p in pages]
+            if all(p.number != shown.number for p in pages):
+                pages.append(shown)
+            rows = day_rows([(p.number, p.created) for p in pages], self._date.isoformat())
+            self.today.set_days(rows, {p.number: p.strokes for p in pages}, shown.number)
+
+        def page_shown(self, number: int) -> None:
+            if number in self.today.day_rows:
+                self.today.select_day(number)
+            else:
+                self.refresh_days()
+
+        def page_saved(self, page) -> None:
+            if page.number in self.today.day_rows:
+                self.today.set_day_ink(page.number, page.strokes)
+            else:
+                self.refresh_days()
+
+        # -- the hinge ---------------------------------------------------------------------
+
+        def clip_event(self, source: str, label: str, text: str) -> None:
+            """A clip tapped on the Agenda: into the hinge, or out of it when it is there."""
+            if self.hinge.take_source(source) is None:
+                self.hinge.add_event(source, label, text)
+            self.journal.refresh_hinge()
+            self.show_in_hinge()
+
+        def clip_ink(self, source: str, label: str, clip) -> None:
+            """A task's or a pin's clip tapped: its ink into the hinge, or out of it."""
+            if self.hinge.take_source(source) is None:
+                self.hinge.add_ink(source, label, clip.strokes)
+            self.journal.refresh_hinge()
+            self.show_in_hinge()
+
+        def show_in_hinge(self) -> None:
+            """Today's clip buttons show what the hinge holds."""
+            self.today.set_in_hinge({i.source for i in self.hinge.items()})
 
         def task_toggle(self, clip_id: str, done: bool) -> None:
             self.tasks.set_done(clip_id, done)
@@ -707,7 +798,6 @@ def _build_class():
             try:
                 self.journal.flush()
             finally:  # a failing disk must not keep the shell from stopping
-                self.mpris.stop()
                 self.app.quit()
 
     return Impl

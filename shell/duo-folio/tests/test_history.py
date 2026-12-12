@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import tokens
 from duofolio.history import History
-from duofolio.strokes import Page, Point, Stroke
+from duofolio.strokes import Card, Page, Point, Stroke
 
 
 def stroke(name):
@@ -80,6 +80,41 @@ class PutBackTests(unittest.TestCase):
         h = History(Page(1, "2026-11-19", []))
         h.put_back([])
         self.assertFalse(h.can_undo)
+
+
+class CardTests(unittest.TestCase):
+    """A card placed from the hinge, or rubbed out, is one step undo takes back."""
+
+    def setUp(self):
+        self.page = Page(1, "2026-12-12", [])
+        self.h = History(self.page)
+
+    def test_placing_a_card_undoes_and_redoes(self):
+        card = Card("c1", "14:00", "Design review", 0.05, 0.1)
+        self.h.add_card(card)
+        self.assertEqual(self.page.cards, [card])
+        self.assertTrue(self.h.undo())
+        self.assertEqual(self.page.cards, [])
+        self.assertTrue(self.h.redo())
+        self.assertEqual(self.page.cards, [card])
+
+    def test_removing_a_card_puts_it_back_where_it_was(self):
+        a, b = Card("a", "", "A", 0.1, 0.1), Card("b", "", "B", 0.1, 0.3)
+        self.page.cards[:] = [a, b]
+        self.assertIsNone(self.h.remove_card("nope"))
+        self.assertFalse(self.h.can_undo)
+        self.assertEqual(self.h.remove_card("a"), a)
+        self.assertEqual(self.page.cards, [b])
+        self.h.undo()
+        self.assertEqual(self.page.cards, [a, b])
+        self.h.redo()
+        self.assertEqual(self.page.cards, [b])
+
+    def test_strokes_and_cards_share_one_history(self):
+        self.h.add(stroke("s1"))
+        self.h.add_card(Card("c", "", "C", 0.1, 0.1))
+        self.h.undo()
+        self.assertEqual((ids(self.page), self.page.cards), (["s1"], []))
 
 
 if __name__ == "__main__":

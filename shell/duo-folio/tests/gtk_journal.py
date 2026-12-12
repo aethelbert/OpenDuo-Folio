@@ -34,6 +34,9 @@ def check(condition, message):
         print("FAIL:", message, flush=True)
 
 
+# Broadway's frame clock does not run a slide to its end here: the hinge's tray and the confirm
+# bar show at once (on the phone they slide).
+Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
 provider = Gtk.CssProvider()
 provider.load_from_data(style.css().encode())
 Gtk.StyleContext.add_provider_for_display(
@@ -68,8 +71,9 @@ def build():
 view, window = build()
 canvas = view.canvas
 check(canvas.get_width() > 100, "the canvas has a width (%d)" % canvas.get_width())
-check(view.title.get_text() == "Page 1", "title is Page 1: %r" % view.title.get_text())
-check(view.date.get_text() == "Thu 19 Nov", "date is Thu 19 Nov: %r" % view.date.get_text())
+check(view.title.get_text() == "Today", "a page begun today: %r" % view.title.get_text())
+check(view.date.get_text() == "Thu 19 Nov · page 1", "the date line: %r" % view.date.get_text())
+check(not view.glance.get_visible(), "no Next and To do without the home's glance")
 check(not view.next_button.get_sensitive(), "no next page from an empty last page")
 
 # A stroke and a tap.
@@ -207,10 +211,12 @@ check(len(page.strokes) == 2, "undo restored the deleted stroke")
 view.flush()
 check(view.next_button.get_sensitive(), "a page with ink has a next page")
 view._next()
-check(view.title.get_text() == "Page 2" and view.page.strokes == [], "Page 2 is new and empty")
+check(
+    view.date.get_text().endswith("page 2") and view.page.strokes == [], "Page 2 is new and empty"
+)
 check(view.prev_button.get_sensitive() and not view.next_button.get_sensitive(), "page 2 buttons")
 view._previous()
-check(view.title.get_text() == "Page 1" and len(view.page.strokes) == 2, "back on page 1")
+check(view.date.get_text().endswith("page 1") and len(view.page.strokes) == 2, "back on page 1")
 
 # Saving and a restart: a second view on the same files shows the ink.
 canvas.tool = "pen"
@@ -305,4 +311,155 @@ check(view2.page is same_page and len(view2.page.strokes) == kept, "unsaved ink 
 view2.flush()
 check(not view2._dirty and len(calls) >= 3, "the next flush saves it (%d tries)" % len(calls))
 check(len(view2.store.load(view2.page.number).strokes) == kept, "the retry reached the disk")
+window2.close()
+
+# -- The home's Journal (the canvas's 1 + 2): Next and To do, and the hinge ----------------
+import json  # noqa: E402
+import math  # noqa: E402
+
+from duofolio.clips import Clip  # noqa: E402
+from duofolio.hinge import CARD_H, CARD_W, HingeStore  # noqa: E402
+from duofolio.strokes import Point, Stroke, new_stroke, stroke_to_dict  # noqa: E402
+
+
+def picture_of(widget, path):
+    """As render, once the last change is laid out (a snapshot taken while a relayout is
+    pending comes out as the background alone under broadway)."""
+    for _ in range(4):
+        spin(400)
+        render(widget, path, background=tokens.PAPER)
+        if len(colours(path)) > 1:
+            return
+
+
+def wave(x0, y0, colour=tokens.INK, n=30):
+    pts = [Point(x0 + i * 0.012, y0 + 0.02 * math.sin(i / 2.0)) for i in range(n)]
+    return Stroke("w%.2f%.2f" % (x0, y0), colour, 0.005, pts)
+
+
+home_root = pathlib.Path(tempfile.mkdtemp(prefix="folio-home-"))
+# A page written before cards existed (no "cards" key) opens as it was.
+(home_root / "journal").mkdir(parents=True)
+old_page = {
+    "v": 1,
+    "number": 1,
+    "created": "2026-11-18",
+    "strokes": [stroke_to_dict(new_stroke(tokens.INK, 0.005, [Point(0.1, 0.1), Point(0.6, 0.2)]))],
+}
+(home_root / "journal" / "page-0001.json").write_text(json.dumps(old_page))
+pocket = HingeStore(home_root / "hinge.json")
+pocket.add_event("event:1:Design review", "14:00", "Design review")
+pocket.add_ink("task:t1", "Task", [wave(0.5, 0.6), wave(0.55, 0.66, tokens.INK_TIDE, 12)])
+task = Clip("t1", 1, TODAY, [wave(0.1, 0.1)])
+
+
+def build_home(w, h):
+    home = JournalView(
+        JournalStore(home_root / "journal", today=lambda: TODAY),
+        SettingsStore(home_root / "settings.json"),
+        ClipStore(home_root / "tasks.json"),
+        ClipStore(home_root / "pins.json"),
+        lambda: None,
+        autosave_ms=50,
+        today=lambda: TODAY,
+        extra=(("view-dual-symbolic", "Open as notebook", lambda: None),),
+        hinge=HingeStore(home_root / "hinge.json"),
+        glance=True,
+    )
+    win = Gtk.Window()
+    win.set_default_size(w, h)
+    win.set_child(home)
+    win.present()
+    for _ in range(40):
+        spin(50)
+        if home.canvas.get_width() > 0:
+            break
+    return home, win
+
+
+home, home_window = build_home(tokens.px(432), tokens.px(608))
+check(len(home.page.strokes) == 1 and home.page.cards == [], "an old page loads as it was")
+check(home.title.get_text() == "Yesterday", "an old page's heading: %r" % home.title.get_text())
+check(home.glance.get_visible(), "the home shows Next and To do")
+home.set_glance("Design review at 14:00", None, task)
+check(
+    home.next_value.get_first_child().get_text() == "Design review at 14:00",
+    "Next is the next event",
+)
+check(home.todo_value.get_first_child().has_css_class("folio-ink-chip"), "To do is a task's ink")
+home.todo_card.emit("clicked")
+check(home.page.number == 1, "To do opens its task's page")
+check(home.hinge_edge == "right" and home.hinge_button.get_halign() == Gtk.Align.END, "the hinge")
+dots = 0
+child = home.hinge_dots.get_first_child()
+while child is not None:
+    dots, child = dots + 1, child.get_next_sibling()
+check(dots == 2, "a dot per thing in the hinge: %d" % dots)
+check(not home.tray_open(), "the tray starts closed")
+home.hinge_button.emit("clicked")
+check(home.tray_open(), "a tap on the hinge opens its tray")
+tray_picture = os.path.join(OUT, "journal-home.png")
+picture_of(home, tray_picture)
+check(has_colour(tray_picture, tokens.TIDE), "the hinge's dots and Place in the accent")
+
+# Placing: the agenda item as a card, the ink as strokes; each leaves the hinge once saved.
+event_item, ink_item = home.hinge.items()
+check(home.place_item(event_item.id), "the event is placed")
+check(len(home.page.cards) == 1 and home.page.cards[0].text == "Design review", "a card")
+check(home.store.load(1).cards == home.page.cards, "the card is saved with the page")
+check([i.id for i in home.hinge.items()] == [ink_item.id], "the event left the hinge")
+home.canvas.undo()
+check(home.page.cards == [], "undo takes the card off")
+home.canvas.redo()
+check(len(home.page.cards) == 1, "redo puts it back")
+card = home.page.cards[0]
+before = len(home.page.strokes)
+check(home.place_item(ink_item.id), "the ink is placed")
+check(len(home.page.strokes) == before + 2, "two strokes placed: %d" % len(home.page.strokes))
+placed = home.page.strokes[-2:]
+check(min(p.y for s in placed for p in s.points) > card.y + CARD_H, "the ink goes under the card")
+check(home.hinge.items() == [] and HingeStore(home_root / "hinge.json").items() == [], "empty")
+check(home.store.load(1).strokes[-1].id == placed[-1].id, "the placed ink is saved")
+check(not home.place_item("gone"), "placing what is not in the hinge does nothing")
+home.close_tray()
+placed_picture = os.path.join(OUT, "journal-home-placed.png")
+picture_of(home, placed_picture)
+check(has_colour(placed_picture, tokens.INK_TIDE), "the placed ink keeps its colour")
+# The eraser rubs a card out (one undo brings it back).
+w = home.canvas.get_width()
+home.canvas.erase_at((card.x + CARD_W * 0.8) * w, (card.y + CARD_H * 0.5) * w)
+check(home.page.cards == [], "the eraser rubbed the card out")
+home.canvas.undo()
+check(home.page.cards == [card], "undo brings the card back")
+# Out of the hinge without placing it.
+again = home.hinge.add_event("event:2:Lunch", "12:30", "Lunch")
+home.refresh_hinge()
+home.drop_item(again.id)
+check(home.hinge.items() == [], "taken out of the hinge")
+home.flush()
+home_window.close()
+
+# Stacked (the Journal under Today, 757 x 538): the hinge on the top edge, Next and To do
+# beside the heading.
+pocket = HingeStore(home_root / "hinge.json")
+pocket.add_event("event:3:Review", "16:00", "Quarterly review with a long title")
+wide, wide_window = build_home(757, 538)
+wide.set_wide(True)
+wide.set_hinge_edge("top")
+wide.set_glance(None, task, None)
+check(wide.glance.get_parent() is wide.head, "on its side Next and To do sit by the heading")
+check(
+    wide.hinge_button.get_valign() == Gtk.Align.START
+    and wide.hinge_button.get_halign() == Gtk.Align.CENTER,
+    "the hinge on the top edge",
+)
+wide.toggle_tray()
+wide_picture = os.path.join(OUT, "journal-home-wide.png")
+picture_of(wide, wide_picture)
+ok, bounds = wide.canvas.compute_bounds(wide)
+check(ok and bounds.get_height() > 250, "the page keeps its height: %.0f" % bounds.get_height())
+wide.set_wide(False)
+check(wide.glance.get_parent() is wide.body, "upright they go back under it")
+wide_window.close()
+print("pictures:", tray_picture, placed_picture, wide_picture)
 sys.exit(1 if failures else 0)

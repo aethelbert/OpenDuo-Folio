@@ -10,7 +10,8 @@ five). GTK 4 and gtk4-layer-shell, in Python, like duo-shell.
 yet. Runs on one Surface Duo 2. Tried on
 one phone, 19 November 2026: Folio starts as the shell on both panels, and writing and erasing
 with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
-Folio lock screen, a call, the SIM PIN dialog, landscape (Today's lower tiles are cut off).
+Folio lock screen, a call, the SIM PIN dialog, landscape, the journal home with the hinge
+(below).
 
 Swipes: down from the top edge pulls the notification shade; swipe up and hold is the task
 overview. The shade and the app drawer are duo-wc's own (Rust; see
@@ -23,7 +24,7 @@ the notes come first and a second pull turns it to settings. Tried on the phone 
 synthetic touches (2026-11-21); not side by side.
 
 On its side (the panels one above the other) the whole bar goes to the upper panel and Today
-lays its tiles in one row; not yet tried on the phone.
+puts its clock in a column beside its tabs; not yet tried on the phone.
 
 Gestures (tried on the phone with synthetic touches; the owner finds they need tuning):
 - **Swipe up over an app** picks it up (it shrinks under the finger, duo-wc's carry): let go over
@@ -99,9 +100,9 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   (its popover lists the window's actions) and a glyph per waiting
   notification (messages in amber).
 - **Journal** (left): dotted pages of ink with a pen in three colours, an
-  eraser, a lasso, undo and redo, previous and next page. A page saves itself
+  eraser, a lasso, undo and redo, earlier and later page. A page saves itself
   (atomically; a damaged page file is kept aside as `.bad`). Lasso ink to make
-  a task (it appears under "Next" on Today) or pin it (the "Pinned note").
+  a task (it appears in Today's Agenda) or pin it (Today's Clippings).
   **Clear page** asks first (a bar under the header: Keep or Clear) and
   keeps the page's ink in `page-NNNN.cleared.json` until that page is
   cleared again; while some of it is missing from the page, a "Bring back"
@@ -111,9 +112,51 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
 - **Today** (right): the weekday and date, weather when one is configured,
   the next calendar event (Android's calendar, which Outlook syncs to:
   [docs/hardware/android.md](../../docs/hardware/android.md) "Outlook"; only
-  unit and GTK tests, no real event tried yet), the next two tasks (ticking one strikes it through, then it leaves the
-  list), a Messages slab, Now playing (any MPRIS player), Battery, Pinned
-  note.
+  unit and GTK tests, no real event tried yet). Since the journal home (below)
+  a big serif clock over them, and three tabs instead of the old tiles.
+
+### The journal home, with a hinge (the canvas's board "1 + 2")
+
+The two panels as one journal (the owner chose the board on 2026-12-12). Only host tests and
+GTK pictures in a container so far (`tests/gtk_today.py`, `tests/gtk_journal.py`): **not tried
+on the phone**.
+
+- **Today** (Today's panel: the second, the upper one stacked): a big serif clock (duo-shell's
+  12 or 24 hours), the day and the next event, then three tabs:
+  - **Days**: the Journal's pages as days, newest first ("Today", "Yesterday", then "Page N",
+    pages having no titles of their own), each with its day of the week and month and a
+    picture of its ink; a tap opens the page on the Journal, and the page shown is the one
+    marked.
+  - **Agenda**: all of today's calendar events in order (all-day ones first; ended ones
+    faded; the calendar is read from today's midnight now, so the morning's are there too),
+    then the open tasks with their ticks. Each has a clip that puts it in the hinge (a second
+    tap takes it out).
+  - **Clippings**: the ink pinned from the Journal, as cards, each with "Clip to the hinge".
+
+  The old tiles went where their content already is: messages to duo-wc's notification
+  shade, what plays to the shade's media card, the battery to duo-wc's taskbar, the pinned
+  note to Clippings. Folio no longer watches MPRIS players itself (`mpris.py` stays, unused).
+  On its side (stacked) the clock takes a column on the left and the tabs the rest.
+- **Journal** (the Journal's panel: the first, the lower one stacked): the page's heading in
+  the serif ("Today", "Yesterday" or the weekday) with its date and number; **Next** (the next
+  event, else the newest task's ink) and **To do** (the task after it), a tap on a task's
+  card opens its page; the page; the pens, eraser and lasso, then Clear and the earlier and
+  later pages. Undo and redo moved to the heading. Stacked, Next and To do sit beside the
+  heading so the page keeps the short panel's height.
+- **The hinge**: a tab on the Journal's edge that faces Today (side by side its right edge;
+  stacked its top edge; `hinge.facing_edge`), with a dot per thing clipped. A tap opens its
+  tray: each thing with **Place** (and a cross to take it out unplaced). Placing ink pastes it
+  as new strokes at the left margin under what the page holds (at the top when there is no
+  room in view); placing an agenda item lays a small paper card on the page, a little askew.
+  Placing is one step undo takes back; the eraser rubs a card out. A thing leaves the hinge
+  once the page is saved with it.
+- Kept: the hinge in `~/.local/share/duo-folio/hinge.json` (`{"v": 1, "items": [...]}`,
+  written atomically like the pages; a damaged file is set aside as `.bad`), so what was
+  clipped survives a restart. A page's cards are a new optional list in its file,
+  `"cards": [{"id", "label", "text", "x", "y"}]` (x and y in page units, as the strokes),
+  written only when the page has one: pages written before load as they were, and a page with
+  no card is written exactly as before (`v` stays 1). A bad card is left out, never the page.
+  A page holding only a card counts as written on (it is not pruned, and has a next page).
 - **Notifications** reuse duo-shell's daemon and banners.
 - The app drawer (duo-wc's own since 2026-11-21, above).
 

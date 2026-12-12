@@ -160,20 +160,79 @@ def stroke_chunks(points: list[Point], limit: int = MAX_POINTS) -> list[list[Poi
         start = end - 1
 
 
+MAX_CARDS = 50  # per page
+CARD_LABEL_MAX = 20
+CARD_TEXT_MAX = 80
+
+
+@dataclass
+class Card:
+    """A small card on the page: an agenda item placed from the hinge (the canvas's 1 + 2).
+    `label` is its time ("14:00", "All day"), `text` its title; `x`, `y` its top left in page
+    units."""
+
+    id: str
+    label: str
+    text: str
+    x: float
+    y: float
+
+
 @dataclass
 class Page:
     number: int
     created: str  # ISO date, YYYY-MM-DD
     strokes: list[Stroke] = field(default_factory=list)
+    cards: list[Card] = field(default_factory=list)
+
+
+def one_line(text: str, limit: int) -> str:
+    """`text` as one line (any run of white space one space), at most `limit` characters."""
+    return " ".join(text.split())[:limit]
+
+
+def card_to_dict(c: Card) -> dict:
+    return {"id": c.id, "label": c.label, "text": c.text, "x": c.x, "y": c.y}
+
+
+def card_from_dict(d) -> Card:
+    if not isinstance(d, dict):
+        raise ValueError("a card is an object")
+    cid, label, text = d.get("id"), d.get("label"), d.get("text")
+    if not isinstance(cid, str) or not cid:
+        raise ValueError("a card needs an id")
+    if not isinstance(label, str) or not isinstance(text, str):
+        raise ValueError("a card has a label and a text")
+    x = _clamp(_number(d.get("x"), "x"), 0.0, 1.0)
+    y = _clamp(_number(d.get("y"), "y"), 0.0, Y_MAX)
+    return Card(cid, one_line(label, CARD_LABEL_MAX), one_line(text, CARD_TEXT_MAX), x, y)
+
+
+def _cards(raw) -> list[Card]:
+    """The page's cards: each bad one is left out (a card never costs the page its ink)."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        try:
+            out.append(card_from_dict(item))
+        except ValueError:
+            continue
+        if len(out) == MAX_CARDS:
+            break
+    return out
 
 
 def page_to_dict(page: Page) -> dict:
-    return {
+    d = {
         "v": VERSION,
         "number": page.number,
         "created": page.created,
         "strokes": [stroke_to_dict(s) for s in page.strokes],
     }
+    if page.cards:  # an optional key: a page without cards is written as before
+        d["cards"] = [card_to_dict(c) for c in page.cards]
+    return d
 
 
 def page_from_dict(d) -> Page:
@@ -190,4 +249,4 @@ def page_from_dict(d) -> Page:
     raw = d.get("strokes")
     if not isinstance(raw, list) or len(raw) > MAX_STROKES:
         raise ValueError("a page has at most %d strokes" % MAX_STROKES)
-    return Page(number, created, [stroke_from_dict(s) for s in raw])
+    return Page(number, created, [stroke_from_dict(s) for s in raw], _cards(d.get("cards")))

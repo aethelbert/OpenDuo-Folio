@@ -8,8 +8,11 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import tokens
 from duofolio.strokes import (
+    CARD_TEXT_MAX,
+    MAX_CARDS,
     MAX_POINTS,
     Y_MAX,
+    Card,
     Page,
     Point,
     Stroke,
@@ -114,6 +117,48 @@ class Strokes(unittest.TestCase):
             page_from_dict(d | {"strokes": "nope"})
         with self.assertRaises(ValueError):
             page_from_dict(d | {"number": 0})
+
+
+class PageCards(unittest.TestCase):
+    """Cards placed from the hinge (an agenda item on the page): an optional list in the page
+    file, so pages written before them load as they were."""
+
+    def test_a_page_written_before_cards_loads_with_none(self):
+        page = page_from_dict({"v": 1, "number": 2, "created": "2026-12-12", "strokes": []})
+        self.assertEqual(page.cards, [])
+
+    def test_cards_round_trip_and_a_page_without_any_writes_none(self):
+        page = Page(3, "2026-12-12", [], [Card("c1", "14:00", "Design review", 0.06, 0.2)])
+        self.assertEqual(page_from_dict(page_to_dict(page)), page)
+        self.assertNotIn("cards", page_to_dict(Page(3, "2026-12-12", [])))
+
+    def test_a_bad_card_is_dropped_not_the_page(self):
+        stroke = stroke_to_dict(new_stroke(tokens.INK, 0.004, [Point(0.1, 0.1)]))
+        good_card = {"id": "ok", "label": "09:30", "text": "Stand-up", "x": 0.1, "y": 0.2}
+        d = {"v": 1, "number": 1, "created": "2026-12-12", "strokes": [stroke]}
+        cards = [
+            good_card,
+            good_card | {"id": ""},
+            "junk",
+            good_card | {"id": "b", "label": 5},
+            good_card | {"id": "c", "x": "0"},
+            good_card | {"id": "d", "y": float("nan")},
+        ]
+        page = page_from_dict(d | {"cards": cards})
+        self.assertEqual(len(page.strokes), 1)
+        self.assertEqual([c.id for c in page.cards], ["ok"])
+        self.assertEqual(page_from_dict(d | {"cards": "nope"}).cards, [])
+
+    def test_a_card_is_one_short_line_kept_on_the_page(self):
+        raw = {"id": "a", "label": "All\nday", "text": "x\ty " * 100, "x": 4, "y": -1}
+        page = {"v": 1, "number": 1, "created": "2026-12-12", "strokes": []}
+        card = page_from_dict(page | {"cards": [raw]}).cards[0]
+        self.assertEqual(card.label, "All day")
+        self.assertLessEqual(len(card.text), CARD_TEXT_MAX)
+        self.assertNotIn("\t", card.text)
+        self.assertEqual((card.x, card.y), (1.0, 0.0))
+        many = [raw | {"id": "c%d" % i} for i in range(MAX_CARDS + 5)]
+        self.assertEqual(len(page_from_dict(page | {"cards": many}).cards), MAX_CARDS)
 
 
 class Curves(unittest.TestCase):

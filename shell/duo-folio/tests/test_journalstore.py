@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import tokens
 from duofolio.journalstore import JournalStore
-from duofolio.strokes import Page, Point, new_stroke, page_to_dict
+from duofolio.strokes import Card, Page, Point, new_stroke, page_to_dict
 
 TODAY = "2026-11-19"
 
@@ -34,6 +34,13 @@ class StoreTests(unittest.TestCase):
     def test_missing_page_is_empty_and_dated_today(self):
         page = self.store.load(1)
         self.assertEqual((page.number, page.created, page.strokes), (1, TODAY, []))
+
+    def test_the_newest_pages_first(self):
+        self.assertEqual(self.store.pages_newest(5), [])
+        for n in (1, 2, 3):
+            self.store.save(inked(n))
+        self.assertEqual([p.number for p in self.store.pages_newest(2)], [3, 2])
+        self.assertEqual([p.number for p in self.store.pages_newest(9)], [3, 2, 1])
 
     def test_save_then_load_round_trip(self):
         page = inked(2)
@@ -116,6 +123,15 @@ class StoreTests(unittest.TestCase):
         self.store.save(Page(2, TODAY, []))
         self.store.prune_trailing_empty()
         self.assertEqual(self.store.numbers(), [1])
+
+    def test_a_card_placed_from_the_hinge_counts_as_what_the_page_holds(self):
+        carded = Page(2, TODAY, [], [Card("c", "14:00", "Design review", 0.05, 0.05)])
+        self.store.save(inked(1))
+        self.store.save(carded)
+        self.assertEqual(self.store.next_number(2), 3)
+        self.store.prune_trailing_empty()
+        self.assertEqual(self.store.numbers(), [1, 2])
+        self.assertEqual(self.store.load(2).cards, carded.cards)
 
     def test_start_number_is_the_last_page(self):
         self.assertEqual(self.store.start_number(), 1)

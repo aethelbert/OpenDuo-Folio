@@ -1,4 +1,5 @@
-"""Today's content rules (pure): the day's words, what counts as a message, the "Next" list."""
+"""Today's content rules (pure): the day's words, the Journal's pages as days, the "Next"
+list, the calendar's events (the next one, and today's as an agenda)."""
 
 import datetime
 from dataclasses import dataclass
@@ -22,6 +23,68 @@ def date_line(d: datetime.date, weather: str | None) -> str:
     return "%s · %s" % (line, weather) if weather else line
 
 
+def day_line(d: datetime.date, weather: str | None) -> str:
+    """The line under the clock: "Saturday 12 December", and the weather when it is known."""
+    return "%s %s" % (weekday(d), date_line(d, weather))
+
+
+def _date(iso: str) -> datetime.date | None:
+    try:
+        return datetime.date.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return None
+
+
+def short_date(d: datetime.date) -> str:
+    """ "Thu 19 Nov"."""
+    return "%s %d %s" % (WEEKDAYS[d.weekday()][:3], d.day, MONTHS[d.month - 1][:3])
+
+
+def _relative(d: datetime.date | None, today: datetime.date | None) -> str | None:
+    if d is None or today is None:
+        return None
+    return {0: "Today", 1: "Yesterday"}.get((today - d).days)
+
+
+@dataclass(frozen=True)
+class DayRow:
+    """A Journal page as a day, for Today's "Days": its weekday ("SAT"), day of the month, and
+    a title (pages have none of their own: "Today", "Yesterday", else "Page 4")."""
+
+    number: int
+    dow: str
+    num: str
+    title: str
+
+
+def day_rows(pages: list[tuple[int, str]], today_iso: str) -> list[DayRow]:
+    """`pages` as (number, created) pairs; the rows newest first. Two pages begun on the same
+    recent day are told apart by their numbers."""
+    today = _date(today_iso)
+    created = [c for _, c in pages]
+    rows = []
+    for number, iso in sorted(pages, reverse=True):
+        d = _date(iso)
+        title = _relative(d, today)
+        if title is None:
+            title = "Page %d" % number
+        elif created.count(iso) > 1:
+            title = "%s · page %d" % (title, number)
+        dow = WEEKDAYS[d.weekday()][:3].upper() if d else ""
+        rows.append(DayRow(number, dow, str(d.day) if d else "", title))
+    return rows
+
+
+def page_heading(number: int, created: str, today_iso: str) -> tuple[str, str]:
+    """The Journal page's heading (title, line under it): ("Today", "Sat 12 Dec · page 3");
+    an older page is titled by its weekday."""
+    d = _date(created)
+    if d is None:
+        return ("Page %d" % number, "page %d" % number)
+    title = _relative(d, _date(today_iso)) or weekday(d)
+    return (title, "%s · page %d" % (short_date(d), number))
+
+
 def weather_line(lines: tuple[str, str] | None, place_set: bool) -> str | None:
     """duo-shell's weather `lines` (temperature, "sky, place") as "21 \u00b0C clear sky"; `None`
     when no place is set or nothing is known yet."""
@@ -29,36 +92,6 @@ def weather_line(lines: tuple[str, str] | None, place_set: bool) -> str | None:
         return None
     sky = (lines[1] or "").split(",")[0].strip().lower()
     return ("%s %s" % (lines[0], sky)).strip()
-
-
-def _plain(value):
-    """A D-Bus hint arrives as a GLib.Variant; unwrap it."""
-    return value.unpack() if hasattr(value, "unpack") else value
-
-
-def is_message(hints: dict) -> bool:
-    """A notification whose `category` hint is `im...` (such as `im.received`) or `sms...`."""
-    category = _plain(hints.get("category")) if hints else None
-    if not isinstance(category, str):
-        return False
-    c = category.lower()
-    return c in ("im", "sms") or c.startswith(("im.", "sms."))
-
-
-@dataclass(frozen=True)
-class MessagesSlab:
-    count: int
-    sender: str
-    text: str
-
-
-def messages_slab(notifications) -> MessagesSlab | None:
-    """The Messages slab from notifications given newest first; `None` when there is none."""
-    messages = [n for n in notifications if is_message(n.hints)]
-    if not messages:
-        return None
-    newest = messages[0]
-    return MessagesSlab(len(messages), newest.summary, newest.body)
 
 
 class NextList:
@@ -136,12 +169,16 @@ def next_event(events: list[CalendarEvent], now_ms: int) -> CalendarEvent | None
     return upcoming[0] if upcoming else None
 
 
+def _midnight(d: datetime.date, tz) -> datetime.datetime:
+    return datetime.datetime.combine(d, datetime.time()).replace(tzinfo=tz)
+
+
 def calendar_span(now: datetime.datetime) -> tuple[int, int]:
-    """From `now` to the local midnight after tomorrow, in epoch milliseconds (a naive `now`
-    is local time)."""
-    end = datetime.datetime.combine(now.date() + datetime.timedelta(days=2), datetime.time())
-    end = end.replace(tzinfo=now.tzinfo)
-    return int(now.timestamp() * 1000), int(end.timestamp() * 1000)
+    """From today's local midnight (the Agenda lists the morning's events too) to the
+    midnight after tomorrow, in epoch milliseconds (a naive `now` is local time)."""
+    begin = _midnight(now.date(), now.tzinfo)
+    end = _midnight(now.date() + datetime.timedelta(days=2), now.tzinfo)
+    return int(begin.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
 def _when(ms: int, now: datetime.datetime, hm: str) -> str:
@@ -160,3 +197,57 @@ def event_line(ev: CalendarEvent, now: datetime.datetime, hm: str) -> str:
         when = _when(ev.end_ms, now, hm)
         return "%s until %s" % (title, when[3:] if when.startswith("at ") else when)
     return "%s %s" % (title, _when(ev.begin_ms, now, hm))
+
+
+# -- today's agenda (the canvas's 1 + 2) ---------------------------------------------
+
+
+def _utc_date(ms: int) -> datetime.date:
+    return datetime.datetime.fromtimestamp(ms / 1000, tz=datetime.UTC).date()
+
+
+def _all_day_on(ev: CalendarEvent, d: datetime.date) -> bool:
+    """Android keeps an all-day event as whole UTC days (its own convention), whatever the
+    phone's zone: the day is the UTC date, not the local time of `begin`."""
+    first, after = _utc_date(ev.begin_ms), _utc_date(ev.end_ms)
+    return first <= d < max(after, first + datetime.timedelta(days=1))
+
+
+def today_events(
+    events: list[CalendarEvent], now: datetime.datetime
+) -> list[tuple[CalendarEvent, bool]]:
+    """Today's events for the Agenda: all-day ones first, then by when they begin; each with
+    whether it has ended."""
+    day = now.date()
+    start = _midnight(day, now.tzinfo).timestamp() * 1000
+    end = _midnight(day + datetime.timedelta(days=1), now.tzinfo).timestamp() * 1000
+    now_ms = now.timestamp() * 1000
+    whole = [e for e in events if e.all_day and _all_day_on(e, day)]
+    timed = [e for e in events if not e.all_day and e.begin_ms < end and e.end_ms > start]
+    whole.sort(key=lambda e: e.title)
+    timed.sort(key=lambda e: (e.begin_ms, e.end_ms))
+    return [(e, False) for e in whole] + [(e, e.end_ms <= now_ms) for e in timed]
+
+
+def agenda_time(ev: CalendarEvent, now: datetime.datetime, hm: str) -> str:
+    """The Agenda's time column: "14:00", "All day", or "until 11:00" for one that began
+    before today. `hm` is duo-shell's clock format (timefmt.hm)."""
+    start = _midnight(now.date(), now.tzinfo).timestamp() * 1000
+    end = start + 24 * 3600 * 1000
+    if ev.all_day or (ev.begin_ms < start and ev.end_ms >= end):
+        return "All day"
+    if ev.begin_ms < start:
+        until = datetime.datetime.fromtimestamp(ev.end_ms / 1000, tz=now.tzinfo)
+        return "until " + until.strftime(hm)
+    return datetime.datetime.fromtimestamp(ev.begin_ms / 1000, tz=now.tzinfo).strftime(hm)
+
+
+def next_and_todo(
+    event: str | None, tasks: list[Clip]
+) -> tuple[str | None, Clip | None, Clip | None]:
+    """The Journal's "Next" and "To do" cards from the next event's line and the open tasks
+    (newest first): Next is the event, else the first task; To do is the first task that is
+    not Next. Returns (event line, Next's task, To do's task)."""
+    if event:
+        return (event, None, tasks[0] if tasks else None)
+    return (None, tasks[0] if tasks else None, tasks[1] if len(tasks) > 1 else None)

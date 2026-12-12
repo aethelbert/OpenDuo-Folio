@@ -20,15 +20,25 @@ import cairo
 import gi
 
 gi.require_version("Graphene", "1.0")
-from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
 from . import (  # noqa: E402
     inkdraw,
     tokens,
 )
+from .hinge import CARD_H, CARD_W, card_at  # noqa: E402
 from .history import History  # noqa: E402
 from .selection import erase_hits, lasso_select  # noqa: E402
-from .strokes import MAX_STROKES, Page, Point, new_stroke, smooth, stroke_chunks  # noqa: E402
+from .strokes import (  # noqa: E402
+    MAX_STROKES,
+    Card,
+    Page,
+    Point,
+    new_stroke,
+    smooth,
+    stroke_chunks,
+)
 
 PEN_WIDTH = 0.005  # page units
 ERASER_PX = 14  # the eraser's reach, in widget px
@@ -147,10 +157,20 @@ class InkCanvas(Gtk.Widget):
     # -- erasing ------------------------------------------------------------------
 
     def erase_at(self, x_px: float, y_px: float) -> None:
+        """Rub out the ink under the eraser; where there is none, a card placed there."""
         x, y = self._unit(x_px, y_px)
         ids = erase_hits(self.page.strokes, x, y, ERASER_PX / self._width())
         if ids and self.history.remove(ids):
             self._after_change()
+            return
+        card = card_at(self.page.cards, x, y)
+        if card is not None and self.history.remove_card(card.id):
+            self._after_change()
+
+    def add_card(self, card: Card) -> None:
+        """A card on the page (from the hinge), as one step undo takes back."""
+        self.history.add_card(card)
+        self._after_change()
 
     def clear_page(self) -> None:
         """Every stroke goes, as one step (one undo brings them all back)."""
@@ -297,6 +317,7 @@ class InkCanvas(Gtk.Widget):
             surface.set_device_scale(pw / w, ph / h)
             cr = cairo.Context(surface)
             self._dots(cr, w, h)
+            draw_cards(cr, self.page.cards, w)
             inkdraw.draw_strokes(cr, self.page.strokes, w)
             self._cache, self._cache_key, self._texture = surface, key, None
         if self._texture is None:
@@ -361,11 +382,69 @@ class InkCanvas(Gtk.Widget):
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
         cr = cairo.Context(surface)
         self._dots(cr, w, h)
+        draw_cards(cr, self.page.cards, w)
         inkdraw.draw_strokes(cr, self.page.strokes, w)
         if self._live:
             inkdraw.draw_strokes(cr, [new_stroke(self.color, PEN_WIDTH, self._live)], w)
         self._overlays(cr, w)
         return surface
+
+
+def _rounded(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -1.5708, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, 1.5708)
+    cr.arc(x + r, y + h - r, r, 1.5708, 3.1416)
+    cr.arc(x + r, y + r, r, 3.1416, 4.7124)
+    cr.close_path()
+
+
+def _text(cr: cairo.Context, text: str, size_px: int, weight, colour: str, width: float) -> float:
+    """One line of Inter at `size_px`, cut with an ellipsis at `width`; its height."""
+    layout = PangoCairo.create_layout(cr)
+    font = Pango.FontDescription.from_string("Inter, sans-serif")
+    font.set_absolute_size(size_px * Pango.SCALE)
+    font.set_weight(weight)
+    layout.set_font_description(font)
+    layout.set_width(int(max(1.0, width) * Pango.SCALE))
+    layout.set_ellipsize(Pango.EllipsizeMode.END)
+    layout.set_text(text, -1)
+    cr.set_source_rgb(*inkdraw.rgb(colour))
+    PangoCairo.show_layout(cr, layout)
+    return layout.get_pixel_size()[1]
+
+
+def draw_cards(cr: cairo.Context, cards: list[Card], w: float) -> None:
+    """The page's cards (agenda items placed from the hinge): paper cards a little askew, as
+    if laid on the page, under the ink (what is written over one stays on top)."""
+    for card in cards:
+        cw, ch = CARD_W * w, CARD_H * w
+        pad = max(8.0, 0.08 * ch + 4)
+        cr.save()
+        cr.translate(card.x * w + cw / 2, card.y * w + ch / 2)
+        cr.rotate(-0.025)
+        cr.translate(-cw / 2, -ch / 2)
+        _rounded(cr, 0, 2, cw, ch, 8)
+        cr.set_source_rgba(0, 0, 0, 0.07)
+        cr.fill()
+        _rounded(cr, 0, 0, cw, ch, 8)
+        cr.set_source_rgb(*inkdraw.rgb(tokens.mix(tokens.WRITING, "#FFFFFF", 0.7)))
+        cr.fill_preserve()
+        cr.set_source_rgba(*inkdraw.rgb(tokens.INK), 0.14)
+        cr.set_line_width(1)
+        cr.stroke()
+        cr.move_to(pad, pad)
+        used = _text(
+            cr,
+            card.label or "Event",
+            tokens.px(11),
+            Pango.Weight.SEMIBOLD,
+            tokens.TIDE,
+            cw - 2 * pad,
+        )
+        cr.move_to(pad, pad + used + 2)
+        _text(cr, card.text, tokens.px(13), Pango.Weight.MEDIUM, tokens.INK, cw - 2 * pad)
+        cr.restore()
 
 
 # cairo's ARGB32 is a native-endian 32-bit word: B, G, R, A in memory on little-endian

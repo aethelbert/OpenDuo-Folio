@@ -256,6 +256,21 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the apps leaving for the upper panel when Foot moved under them, a
   slide bringing them back, the keyboard beside the strip with all its
   keys. Not tried: side by side, a real finger.
+- Folio's home is the journal home with a hinge (the canvas's board
+  "1 + 2"). Today: a big serif clock, the day and the next event, then
+  tabs: Days (the Journal's pages by date, newest first, with their ink;
+  a tap opens one), Agenda (all of today's events in order, then the
+  open tasks, each with a clip into the hinge) and Clippings (the pinned
+  ink as cards). The Journal: the page's heading in the serif, Next and
+  To do cards, the page, then the pens and the earlier and later pages.
+  The hinge, on the Journal's edge that faces Today, keeps what was
+  clipped across restarts (`hinge.json`) and places it on the page: ink
+  as new strokes, an agenda item as a small card (an optional `cards`
+  list in the page file; pages written before load as they were). Today's
+  Messages, Now playing, Battery and Pinned note tiles are gone: duo-wc's
+  shade, its media card, the taskbar and Clippings show them. Tested
+  with host tests and GTK pictures in a container only; not tried on the
+  phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

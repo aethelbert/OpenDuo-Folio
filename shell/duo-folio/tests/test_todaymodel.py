@@ -12,21 +12,20 @@ from duofolio.strokes import Point, Stroke
 from duofolio.todaymodel import (
     CalendarEvent,
     NextList,
+    agenda_time,
     calendar_span,
     date_line,
+    day_line,
+    day_rows,
     event_line,
-    is_message,
-    messages_slab,
+    next_and_todo,
     next_event,
+    page_heading,
     parse_events,
+    today_events,
     weather_line,
     weekday,
 )
-
-
-class Note:
-    def __init__(self, hints, summary="", body=""):
-        self.hints, self.summary, self.body = hints, summary, body
 
 
 def clip(name, done=False):
@@ -39,6 +38,31 @@ class Text(unittest.TestCase):
         self.assertEqual(weekday(d), "Thursday")
         self.assertEqual(date_line(d, "21° clear"), "19 November · 21° clear")
         self.assertEqual(date_line(d, None), "19 November")
+        self.assertEqual(day_line(d, None), "Thursday 19 November")
+        self.assertEqual(day_line(d, "21° clear"), "Thursday 19 November · 21° clear")
+
+
+class Days(unittest.TestCase):
+    """The Journal's pages as days (the canvas's 1 + 2: Today's "Days" tab)."""
+
+    def test_newest_first_with_today_named(self):
+        rows = day_rows([(1, "2026-12-10"), (2, "2026-12-11"), (3, "2026-12-12")], "2026-12-12")
+        self.assertEqual([r.number for r in rows], [3, 2, 1])
+        self.assertEqual((rows[0].dow, rows[0].num, rows[0].title), ("SAT", "12", "Today"))
+        self.assertEqual(rows[1].title, "Yesterday")
+        self.assertEqual((rows[2].dow, rows[2].title), ("THU", "Page 1"))
+
+    def test_two_pages_today_are_told_apart_and_an_odd_date_is_shown_bare(self):
+        rows = day_rows([(4, "2026-12-12"), (5, "2026-12-12"), (6, "someday")], "2026-12-12")
+        self.assertEqual([r.title for r in rows], ["Page 6", "Today · page 5", "Today · page 4"])
+        self.assertEqual((rows[0].dow, rows[0].num), ("", ""))
+
+    def test_the_page_heading(self):
+        today = "2026-12-12"
+        self.assertEqual(page_heading(3, today, today), ("Today", "Sat 12 Dec · page 3"))
+        self.assertEqual(page_heading(2, "2026-12-11", today), ("Yesterday", "Fri 11 Dec · page 2"))
+        self.assertEqual(page_heading(1, "2026-11-19", today), ("Thursday", "Thu 19 Nov · page 1"))
+        self.assertEqual(page_heading(7, "?", today), ("Page 7", "page 7"))
 
 
 class Weather(unittest.TestCase):
@@ -50,35 +74,6 @@ class Weather(unittest.TestCase):
         self.assertIsNone(weather_line(("21 \u00b0C", "Clear"), False))
         self.assertIsNone(weather_line(("--", ""), True))
         self.assertIsNone(weather_line(None, True))
-
-
-class Messages(unittest.TestCase):
-    def test_is_message(self):
-        for category, want in [
-            ("im.received", True),
-            ("im", True),
-            ("sms", True),
-            ("sms.received", True),
-            ("email", False),
-            ("email.arrived", False),
-            ("imaginary", False),
-        ]:
-            self.assertEqual(is_message({"category": category}), want, category)
-        self.assertFalse(is_message({}))
-        self.assertFalse(is_message({"category": 5}))
-
-    def test_messages_slab_counts_and_names_the_newest(self):
-        notes = [
-            Note({"category": "email"}, "Newsletter", "hello"),
-            Note({"category": "im.received"}, "Mira", "leaving work at 5, ok?"),
-            Note({"category": "sms"}, "Theo", "photos"),
-        ]
-        slab = messages_slab(notes)
-        self.assertEqual(
-            (slab.count, slab.sender, slab.text), (2, "Mira", "leaving work at 5, ok?")
-        )
-        self.assertIsNone(messages_slab([notes[0]]))
-        self.assertIsNone(messages_slab([]))
 
 
 class Next(unittest.TestCase):
@@ -167,10 +162,11 @@ class Calendar(unittest.TestCase):
         review = event(now + 4 * HOUR, now + 5 * HOUR, "Review")
         self.assertEqual(next_event([day, review], now), review)
 
-    def test_calendar_span_runs_to_the_midnight_after_tomorrow(self):
-        now, now_ms = at(2026, 12, 12, 22, 30)
+    def test_calendar_span_runs_from_this_midnight_to_the_one_after_tomorrow(self):
+        now, _ = at(2026, 12, 12, 22, 30)
+        _, begin_ms = at(2026, 12, 12, 0, 0)
         _, end_ms = at(2026, 12, 14, 0, 0)
-        self.assertEqual(calendar_span(now), (now_ms, end_ms))
+        self.assertEqual(calendar_span(now), (begin_ms, end_ms))
 
     def test_event_line(self):
         now, now_ms = at(2026, 12, 12, 10, 0)
@@ -189,6 +185,55 @@ class Calendar(unittest.TestCase):
         now, now_ms = at(2026, 12, 12, 10, 0)
         line = event_line(event(now_ms + HOUR, now_ms + 2 * HOUR, "a" * 60), now, "%H:%M")
         self.assertEqual(line, "a" * 39 + "\u2026 at 11:00")
+
+
+def ms(*args):
+    return at(*args)[1]
+
+
+class Agenda(unittest.TestCase):
+    """Today's events in order (the "Agenda" tab), and the Journal's Next and To do cards
+    (the canvas's 1 + 2)."""
+
+    def setUp(self):
+        self.now = at(2026, 12, 12, 10, 24)[0]
+
+    def test_today_in_order_all_day_first_ended_marked_tomorrow_left_out(self):
+        events = [
+            event(ms(2026, 12, 12, 14, 0), ms(2026, 12, 12, 15, 0), "Design review"),
+            event(ms(2026, 12, 12, 9, 30), ms(2026, 12, 12, 9, 45), "Stand-up"),
+            event(ms(2026, 12, 13, 9, 0), ms(2026, 12, 13, 10, 0), "Tomorrow"),
+            event(ms(2026, 12, 12, 0, 0), ms(2026, 12, 13, 0, 0), "Holiday", all_day=True),
+            event(ms(2026, 12, 11, 22, 0), ms(2026, 12, 12, 11, 0), "Overnight"),
+        ]
+        got = [(e.title, past) for e, past in today_events(events, self.now)]
+        self.assertEqual(
+            got,
+            [
+                ("Holiday", False),
+                ("Overnight", False),
+                ("Stand-up", True),
+                ("Design review", False),
+            ],
+        )
+        self.assertEqual(today_events([], self.now), [])
+
+    def test_the_time_column(self):
+        hm = "%H:%M"
+        two = event(ms(2026, 12, 12, 14, 0), ms(2026, 12, 12, 15, 0))
+        self.assertEqual(agenda_time(two, self.now, hm), "14:00")
+        whole = event(ms(2026, 12, 12, 0, 0), ms(2026, 12, 13, 0, 0), all_day=True)
+        self.assertEqual(agenda_time(whole, self.now, hm), "All day")
+        overnight = event(ms(2026, 12, 11, 22, 0), ms(2026, 12, 12, 11, 0))
+        self.assertEqual(agenda_time(overnight, self.now, hm), "until 11:00")
+
+    def test_next_is_the_event_else_a_task_and_to_do_the_task_after(self):
+        a, b = clip("a"), clip("b")
+        line = "Design review at 14:00"
+        self.assertEqual(next_and_todo(line, [a, b]), (line, None, a))
+        self.assertEqual(next_and_todo(None, [a, b]), (None, a, b))
+        self.assertEqual(next_and_todo(None, [a]), (None, a, None))
+        self.assertEqual(next_and_todo(None, []), (None, None, None))
 
 
 if __name__ == "__main__":
