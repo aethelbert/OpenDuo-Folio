@@ -13,6 +13,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import style, theme, tokens
 
 
+def contrast(a, b):
+    """WCAG's contrast ratio of two #RRGGBB colours."""
+
+    def lum(c):
+        ch = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in ch)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 class Tokens(unittest.TestCase):
     def test_colours_are_hex(self):
         names = [n for n in dir(tokens) if n.isupper() and isinstance(getattr(tokens, n), str)]
@@ -50,11 +62,75 @@ class Colours(unittest.TestCase):
         self.assertEqual(tokens.SLAB, "#FAF8F4")
         self.assertEqual(tokens.RAISED, "#FFFDFA")
         self.assertEqual(tokens.TEXT, "#141414")
-        self.assertEqual(tokens.TIDE, "#C43D18")
+        # the owner, 2026-12-12: "It's default to red, it should be that blue we discussed"
+        self.assertEqual(tokens.TIDE, "#005FB8")
         self.assertTrue(tokens.is_light())
         # on a light ground the accent reads as it is, the attention colour darker
-        self.assertEqual(tokens.TIDE_LIGHT, "#C43D18")
+        self.assertEqual(tokens.TIDE_LIGHT, "#005FB8")
         self.assertLess(int(tokens.AMBER_TEXT[1:3], 16), int(tokens.AMBER[1:3], 16))
+        # white on the blue (Fluent's text on the accent); the blue as it is on the paper
+        self.assertEqual(tokens.ON_TIDE, "#FFFFFF")
+        self.assertEqual(tokens.PAPER_TIDE, "#005FB8")
+
+    def test_the_old_red_default_reads_as_the_blue(self):
+        # Settings wrote Mica with its first accent: the owner never chose the red
+        mica = {
+            "preset": "mica",
+            "background": "#EEEAE6",
+            "surface": "#FAF8F4",
+            "raised": "#FFFDFA",
+            "text": "#141414",
+            "muted": "#6B665E",
+            "accent": "#C43D18",
+            "attention": "#B7791F",
+        }
+        self.write(mica)
+        self.assertFalse(tokens.apply_colours(self.path))  # the default, as with no file
+        self.assertEqual(tokens.TIDE, "#005FB8")
+        # chosen by hand: the red stays
+        self.write(dict(mica, preset="custom"))
+        self.assertTrue(tokens.apply_colours(self.path))
+        self.assertEqual(tokens.TIDE, "#C43D18")
+
+    def test_mica_dark(self):
+        self.write(
+            {
+                "preset": "mica-dark",
+                "background": "#202020",
+                "surface": "#2B2B2B",
+                "raised": "#323232",
+                "text": "#FFFFFF",
+                "muted": "#A8A8A8",
+                "accent": "#60CDFF",
+                "attention": "#E0A33A",
+            }
+        )
+        self.assertTrue(tokens.apply_colours(self.path))
+        self.assertFalse(tokens.is_light())
+        self.assertEqual(tokens.TIDE, "#60CDFF")
+        # black on the light blue (Fluent's dark theme), white would not read
+        self.assertEqual(tokens.ON_TIDE, "#000000")
+        self.assertGreaterEqual(contrast(tokens.ON_TIDE, tokens.TIDE), 4.5)
+        # the Journal's paper stays paper: the accent darker there, so it reads
+        self.assertEqual(tokens.PAPER, "#F3EFE6")
+        self.assertGreaterEqual(contrast(tokens.PAPER_TIDE, tokens.PAPER), 3.0)
+        # the apps' look: text on the accent black as well
+        self.assertIn("--accent-fg-color: #000000", theme.gtk4_css())
+        self.assertIn("@define-color theme_selected_fg_color #000000", theme.gtk3_css())
+        self.assertIn(
+            "[Colors:Selection]\nBackgroundNormal=96,205,255\nForegroundNormal=0,0,0",
+            theme.kdeglobals(),
+        )
+        css = style.css()
+        self.assertNotIn("color: #FFFFFF", css.split(".folio-place", 1)[1].split("}", 1)[0])
+
+    def test_text_on_a_fill_reads(self):
+        self.assertEqual(tokens.on("#005FB8"), "#FFFFFF")  # Mica's blue
+        self.assertEqual(tokens.on("#60CDFF"), "#000000")  # Mica dark's
+        self.assertEqual(tokens.on("#2E7D74"), "#FFFFFF")  # Night's tide
+        self.assertEqual(tokens.on("#E0A33A"), "#000000")  # amber
+        for colour in ("#005FB8", "#60CDFF", "#2E7D74", "#C43D18", "#9C6ADE", "#FFFF00"):
+            self.assertGreaterEqual(contrast(tokens.on(colour), colour), 4.0, colour)
 
     def test_night_keeps_its_own_shades(self):
         self.write(
@@ -90,7 +166,7 @@ class Colours(unittest.TestCase):
     def test_wrong_values_keep_the_default(self):
         self.write({"accent": "teal", "text": 12, "raised": "#000000"})
         tokens.apply_colours(self.path)
-        self.assertEqual(tokens.TIDE, "#C43D18")
+        self.assertEqual(tokens.TIDE, "#005FB8")
         self.assertEqual(tokens.TEXT, "#141414")
         self.assertEqual(tokens.RAISED, "#000000")
         self.write("not json")

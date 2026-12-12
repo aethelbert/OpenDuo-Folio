@@ -76,7 +76,7 @@ def light() -> dict:
         "raised": "#E8E2D4",
         "dim": tokens.PAPER_DIM,
         "accent_bg": tokens.TIDE,
-        "accent": tokens.TIDE,
+        "accent": tokens.PAPER_TIDE,  # the accent as text on paper: darker if it is light
         "warning": tokens.AMBER,
     }
 
@@ -85,7 +85,7 @@ def _vars(p: dict) -> str:
     """libadwaita's colour variables (1.6+)."""
     pairs = {
         "accent-bg-color": p["accent_bg"],
-        "accent-fg-color": "#FFFFFF",
+        "accent-fg-color": tokens.on(p["accent_bg"]),
         "accent-color": p["accent"],
         "window-bg-color": p["window_bg"],
         "window-fg-color": p["window_fg"],
@@ -164,7 +164,7 @@ def gtk3_css() -> str:
         "theme_base_color": p["view_bg"],
         "theme_text_color": p["window_fg"],
         "theme_selected_bg_color": p["accent_bg"],
-        "theme_selected_fg_color": "#FFFFFF",
+        "theme_selected_fg_color": tokens.on(p["accent_bg"]),
         "insensitive_bg_color": p["card_bg"],
         "borders": p["raised"],
     }
@@ -201,7 +201,7 @@ def kdeglobals() -> str:
     out += [
         "[Colors:Selection]",
         "BackgroundNormal=%s" % _rgb(p["accent_bg"]),
-        "ForegroundNormal=255,255,255",
+        "ForegroundNormal=%s" % _rgb(tokens.on(p["accent_bg"])),
         "",
     ]
     return "\n".join(out)

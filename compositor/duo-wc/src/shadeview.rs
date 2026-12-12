@@ -355,7 +355,9 @@ fn settings_face(
         alpha: 1.0,
         edge: None,
     });
-    v.items.push(Item::Text { rect: auto, text: "auto".into(), size: 13.0, colour: pal().text });
+    // on the accent: white or black, whichever reads (the palette's text may not)
+    let colour = if auto_on { crate::look::on(pal().accent) } else { pal().text };
+    v.items.push(Item::Text { rect: auto, text: "auto".into(), size: 13.0, colour });
     v.hits.push((auto, Hit::Auto));
     if r.brightness.is_some() {
         v.hits.push((Rect::new(x0, y, track.w, 56.0), Hit::Brightness));
@@ -380,17 +382,19 @@ fn settings_face(
         };
         let alpha = if t.available { 1.0 } else { 0.45 };
         v.items.push(Item::Box { rect, radius: CORNER, fill, alpha, edge: None });
+        // on a fill of the accent or the attention colour: white or black, whichever reads
+        let on_fill = crate::look::on(fill);
         v.items.push(Item::Label {
             rect: Rect::new(rect.x + 14.0, rect.y + 10.0, tw - 20.0, 22.0),
             text: crate::dockview::cut(t.title, tw - 24.0, 14.0),
             size: 14.0,
-            colour: pal().text,
+            colour: if t.on { on_fill } else { pal().text },
         });
         v.items.push(Item::Label {
             rect: Rect::new(rect.x + 14.0, rect.y + 34.0, tw - 20.0, 20.0),
             text: crate::dockview::cut(&t.subtitle, tw - 24.0, 12.0),
             size: 12.0,
-            colour: if t.on { pal().text } else { pal().muted },
+            colour: if t.on { on_fill } else { pal().muted },
         });
         if t.available {
             v.hits.push((rect, Hit::Setting(t.key.into())));
@@ -554,6 +558,42 @@ mod tests {
         assert_eq!(tile2("wifi").y, tile2("bluetooth").y);
         assert!(tile2("airplane").y > tile2("wifi").y, "two across on an upright panel");
         assert!(!texts(&wide.items).contains(&"14:05".to_owned()), "the time on one panel only");
+    }
+
+    #[test]
+    fn text_on_the_accent_reads() {
+        // what is on is filled with the accent (or the attention colour): its text white or
+        // black, whichever reads on it (Mica's blue: white, not the palette's dark text)
+        let r = Readings {
+            brightness: Some(40),
+            auto_brightness: Some(true),
+            wifi: Some(true),
+            ..Readings::default()
+        };
+        let v = view(input(&r, &[]), Face::Settings, (538.0, 757.0), false, false, 0.0, &key);
+        let fills: Vec<(Rect, [f32; 3])> = v
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { rect, fill, .. }
+                    if (*fill == pal().accent || *fill == pal().attention) && rect.h > 20.0 =>
+                {
+                    Some((*rect, *fill))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(fills.len() >= 2, "the Wi-Fi tile and auto: {fills:?}");
+        let mut seen = 0;
+        for i in &v.items {
+            if let Item::Text { rect, colour, .. } | Item::Label { rect, colour, .. } = i {
+                if let Some((_, fill)) = fills.iter().find(|(f, _)| f.contains(rect.x + 1.0, rect.y + 1.0)) {
+                    assert_eq!(*colour, crate::look::on(*fill), "{i:?}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 3, "auto, the tile's title and what it is set to");
     }
 
     #[test]

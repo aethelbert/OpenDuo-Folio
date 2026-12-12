@@ -1026,23 +1026,71 @@ class Appearance(unittest.TestCase):
         )
         self.assertEqual(ap.kde_action("light", None, None)[0], "keep")
 
-    def test_tool(self):
-        """duo-appearance's commands with the system parts stood in."""
+    def tool(self, d, calls):
+        """duo-appearance with the system parts stood in and its files in `d`."""
         path = os.path.join(os.path.dirname(HERE), "duo-appearance")
         loader = importlib.machinery.SourceFileLoader("duo_appearance", path)
         spec = importlib.util.spec_from_loader(loader.name, loader)
         tool = importlib.util.module_from_spec(spec)
         loader.exec_module(tool)
-        from duosettings import appearance as ap
-
-        calls = []
         tool.apply_gsettings = lambda scheme: calls.append(("gtk", scheme)) or True
         tool.apply_kde = lambda scheme: calls.append(("qt", scheme)) or False
         tool.apply_android = lambda scheme, force=False: (
             calls.append(("android", scheme)) or "not running"
         )
         tool.timer = lambda on: calls.append(("timer", on))
+        tool.COLOURS = os.path.join(d, "duo-folio", "colours.json")
+        tool.INTERFACE_STATE = os.path.join(d, "state", "appearance-interface")
+        return tool
+
+    def test_the_interface_follows_dark_and_light(self):
+        """Dark and Light bring Mica's dark or light colours along; Automatic at its switch."""
+        from duosettings import appearance as ap
+        from duosettings import colourprefs as cp
+
+        mica, mica_dark = cp.PRESETS["mica"][1], cp.PRESETS["mica-dark"][1]
+        calls = []
         with tempfile.TemporaryDirectory() as d:
+            tool = self.tool(d, calls)
+            conf = os.path.join(d, "appearance.conf")
+            real = ap.config_path
+            ap.config_path = lambda: conf
+            try:
+                self.assertEqual(tool.main(["set", "dark"]), 0)
+                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
+                self.assertEqual(tool.main(["set", "light"]), 0)
+                self.assertEqual(cp.load(tool.COLOURS), mica)
+                # Automatic: at the switch (dark from 19:00); a palette chosen by hand in
+                # between stays until the next switch
+                tool.now_minutes = lambda: 20 * 60
+                self.assertEqual(tool.main(["set", "auto"]), 0)
+                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
+                cp.save(mica, tool.COLOURS)
+                self.assertEqual(tool.main([]), 0)  # the timer, still evening
+                self.assertEqual(cp.load(tool.COLOURS), mica)
+                tool.now_minutes = lambda: 8 * 60
+                self.assertEqual(tool.main([]), 0)  # morning: light, Mica already
+                self.assertEqual(cp.load(tool.COLOURS), mica)
+                tool.now_minutes = lambda: 19 * 60 + 15
+                self.assertEqual(tool.main([]), 0)  # evening again
+                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
+                # colours changed by hand are never overwritten
+                custom = dict(mica, accent="#123456")
+                cp.save(custom, tool.COLOURS)
+                tool.now_minutes = lambda: 8 * 60
+                self.assertEqual(tool.main([]), 0)
+                self.assertEqual(tool.main(["set", "dark"]), 0)
+                self.assertEqual(cp.load(tool.COLOURS), custom)
+            finally:
+                ap.config_path = real
+
+    def test_tool(self):
+        """duo-appearance's commands with the system parts stood in."""
+        from duosettings import appearance as ap
+
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            tool = self.tool(d, calls)
             conf = os.path.join(d, "appearance.conf")
             real = ap.config_path
             ap.config_path = lambda: conf

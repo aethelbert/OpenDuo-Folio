@@ -275,6 +275,26 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the Agenda tab and the hinge's tray (empty) open. Not tried on the
   phone: clipping and placing, real calendar events, side by side, the
   pen on the hinge.
+- A dark theme, and blue by default (the owner, 2026-12-12). Mica's
+  accent is the Fluent board's blue, #005FB8, in duo-wc, Folio and
+  Settings; a colours file Settings wrote with the first, vermilion
+  accent reads as the blue, while colours changed by hand stay. Mica
+  dark is a new preset (Windows 11's dark Mica: #202020 ground,
+  #2B2B2B surfaces, #323232 cards, white text, Fluent's #60CDFF
+  accent). Settings > Appearance's Dark and Light now bring the
+  interface along: Dark makes Mica Mica dark, Light makes it Mica again;
+  Automatic does the same at the time it switches (`duo-appearance`,
+  from its timer and the session only when dark or light changed);
+  colours of one's own and presets without a pair are never switched.
+  The colours group says plainly that each colour can be changed. Text
+  on the accent's fills is white or black, whichever reads better (the
+  shade's tiles that are on and its "auto", the keyboard's pressed keys
+  and buttons, Folio's accent buttons, the apps' `accent-fg-color`),
+  and the Journal's paper takes the accent darker where it would not
+  read. Tested with host tests (Settings, Folio, duo-wc), clippy and
+  the Appearance page rendered under GTK in a container (Mica, then
+  Dark giving Mica dark, Light Mica again, custom colours kept through
+  both). Not tried on the phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

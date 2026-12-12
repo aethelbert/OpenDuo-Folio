@@ -5,8 +5,11 @@ One file, ~/.config/duo-folio/colours.json: a colour per role and the preset it 
 the keyboard and multitasking in them (compositor/duo-wc/src/look.rs, read again within two
 seconds); Folio's own screens and the apps' look follow too (shell/duo-folio duofolio/tokens.py).
 A role missing or wrong in the file is the default's: Mica, the design the owner chose on
-2026-12-12 (Fluent's structure in modern paper's colours). The file is replaced whole (written
-next to it, then renamed), so a reader never sees half of it.
+2026-12-12 (Fluent's structure in modern paper's colours), with the Fluent board's blue accent
+(#005FB8, Windows 11's light accent; it was vermilion at first, and a file Settings wrote then
+reads as the blue). Mica dark is its dark theme: Settings' Dark and Light switch between the two
+(LIGHT_DARK, `follow`); colours changed by hand are never switched. The file is replaced whole
+(written next to it, then renamed), so a reader never sees half of it.
 """
 
 import json
@@ -38,8 +41,22 @@ PRESETS = {
             "raised": "#FFFDFA",
             "text": "#141414",
             "muted": "#6B665E",
-            "accent": "#C43D18",
+            "accent": "#005FB8",
             "attention": "#B7791F",
+        },
+    ),
+    # Mica's dark theme: Windows 11's dark Mica (a neutral #202020 ground, layers a step lighter,
+    # white text) with Fluent's dark accent, the light blue that reads on it
+    "mica-dark": (
+        "Mica dark",
+        {
+            "background": "#202020",
+            "surface": "#2B2B2B",
+            "raised": "#323232",
+            "text": "#FFFFFF",
+            "muted": "#A8A8A8",
+            "accent": "#60CDFF",
+            "attention": "#E0A33A",
         },
     ),
     "night": (
@@ -120,6 +137,14 @@ PRESETS = {
 # The colours without a file (or for what it lacks).
 DEFAULT = "mica"
 
+# Mica's accent before it was blue: a file that says Mica with it was written by Settings with
+# the old default (the owner never chose the red), so it reads as Mica now.
+OLD_MICA_ACCENT = "#C43D18"
+
+# The presets with a light and a dark theme of one design: Dark and Light (Settings > Appearance,
+# duo-appearance) switch the interface between them.
+LIGHT_DARK = {"mica": "mica-dark"}
+
 
 def is_light(colours: dict) -> bool:
     """Whether the ground is light (dark text on it): the apps then look light too."""
@@ -155,6 +180,8 @@ def load(path: str = PATH) -> dict:
             value = _hex(data.get(role))
             if value:
                 out[role] = value
+        if data.get("preset") == DEFAULT and out["accent"] == OLD_MICA_ACCENT:
+            out["accent"] = PRESETS[DEFAULT][1]["accent"]
     return out
 
 
@@ -164,6 +191,28 @@ def preset_of(colours: dict) -> str | None:
         if all(colours.get(role) == value for role, value in preset.items()):
             return name
     return None
+
+
+def counterpart(name: str | None, scheme: str) -> str | None:
+    """The preset of `name`'s design for `scheme` ("dark" or "light"); None for a preset
+    without a pair, or for colours changed by hand (name None)."""
+    for light, dark in LIGHT_DARK.items():
+        if name in (light, dark):
+            return dark if scheme == "dark" else light
+    return None
+
+
+def follow(scheme: str, path: str = PATH) -> dict | None:
+    """The interface to `scheme` ("dark" or "light"): a preset with a pair becomes its dark or
+    light theme. The colours written, or None (already, or nothing to switch)."""
+    colours = load(path)
+    name = preset_of(colours)
+    want = counterpart(name, scheme)
+    if want is None or want == name:
+        return None
+    colours = dict(PRESETS[want][1])
+    save(colours, path)
+    return colours
 
 
 def save(colours: dict, path: str = PATH) -> None:

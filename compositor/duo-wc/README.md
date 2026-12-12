@@ -1270,12 +1270,18 @@ multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
 - **The interface's colours** by role (background, surface, raised, text, muted, accent,
   attention), Mica's by default (`Palette::MICA`, design E "Fluent and modern paper", the
   owner's choice on 2026-12-12: #EEEAE6 ground, #FAF8F4 surfaces, #FFFDFA cards, #141414 text,
-  #C43D18 accent), from `~/.config/duo-folio/colours.json`, which Duo Settings > Appearance >
-  Interface colours writes (presets Mica, Night, Ink, Forest, Plum, Ember, Paper, or each colour
-  by hand). duo-wc looks at the file at most every 2 s and draws again in the new colours (the
-  keyboard, the drawer, the shade, the taskbar, the app icons' plates and its tinted icons); a
-  role the file lacks or gets wrong keeps the default's. On a light palette multitasking frosts
-  the home screen instead of darkening it.
+  the Fluent board's blue #005FB8 accent; a file that says Mica with the first, vermilion
+  #C43D18 accent reads as the blue), from `~/.config/duo-folio/colours.json`, which Duo
+  Settings > Appearance > Interface colours writes (presets Mica, Mica dark (`Palette::MICA_DARK`: #202020
+  ground, #2B2B2B surfaces, #323232 cards, white text, #60CDFF accent; Settings' Dark and Light
+  switch Mica and Mica dark), Night, Ink, Forest, Plum, Ember, Paper, or each colour by hand).
+  duo-wc looks at the file at most every 2 s and draws again in the new colours (the keyboard,
+  the drawer, the shade, the taskbar, the app icons' plates and its tinted icons); a role the
+  file lacks or gets wrong keeps the default's. Text on a fill of the accent or the attention
+  colour (the shade's tiles that are on, its "auto", the keyboard's pressed keys and buttons) is
+  white or black, whichever reads better on it (`look::on`): white on Mica's blue, black on Mica
+  dark's light blue. On a light palette multitasking frosts the home screen instead of darkening
+  it.
 - **App icons** sit on a rounded plate (`Shape::Squircle`, the default now) in the interface's
   card colour with a hairline (`appicons::plate_colours`), so every app has the same shape and
   ground whoever drew its icon; the cache's names include the plate's colours. Folio's own screens and the apps' look follow the same file

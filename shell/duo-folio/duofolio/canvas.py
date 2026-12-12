@@ -354,7 +354,7 @@ class InkCanvas(Gtk.Widget):
     def _overlays(self, cr: cairo.Context, w: int) -> None:
         self._selection_overlay(cr, w)
         if self._lasso and len(self._lasso) > 1:
-            cr.set_source_rgb(*inkdraw.rgb(tokens.TIDE))
+            cr.set_source_rgb(*inkdraw.rgb(tokens.PAPER_TIDE))
             cr.set_line_width(2)
             cr.set_dash([6, 4])
             cr.move_to(self._lasso[0][0] * w, self._lasso[0][1] * w)
@@ -370,7 +370,7 @@ class InkCanvas(Gtk.Widget):
         boxes = [s.bbox() for s in chosen]
         x0, y0 = min(b[0] for b in boxes) * w - 8, min(b[1] for b in boxes) * w - 8
         x1, y1 = max(b[2] for b in boxes) * w + 8, max(b[3] for b in boxes) * w + 8
-        cr.set_source_rgb(*inkdraw.rgb(tokens.TIDE))
+        cr.set_source_rgb(*inkdraw.rgb(tokens.PAPER_TIDE))
         cr.set_line_width(2)
         cr.set_dash([6, 4])
         cr.rectangle(x0, y0, x1 - x0, y1 - y0)
@@ -439,7 +439,7 @@ def draw_cards(cr: cairo.Context, cards: list[Card], w: float) -> None:
             card.label or "Event",
             tokens.px(11),
             Pango.Weight.SEMIBOLD,
-            tokens.TIDE,
+            tokens.PAPER_TIDE,
             cw - 2 * pad,
         )
         cr.move_to(pad, pad + used + 2)

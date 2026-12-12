@@ -1,12 +1,13 @@
 """Folio's visual tokens: colours and the mockup-to-logical size scale.
 
 The interface's colours start as Mica's, the design the owner chose on 2026-12-12
-(Fluent's structure in modern paper's colours: warm mica, paper glass, ink, a
-vermilion accent); the token names are older (Night's, the first design: NIGHT
-is the glance surfaces' colour whatever it is now, TIDE the accent, AMBER the
-attention colour). Paper is the Journal's, for ink. Sizes in the mockups were
-drawn at 432x608 per panel; a panel is 538x757 logical px, so a mockup px is
-1.245 logical px.
+(Fluent's structure in modern paper's colours: warm mica, paper glass, ink, the
+Fluent board's blue accent, #005FB8; it was vermilion at first, and a file that
+says Mica with the vermilion reads as the blue); the token names are older
+(Night's, the first design: NIGHT is the glance surfaces' colour whatever it is
+now, TIDE the accent, AMBER the attention colour). Paper is the Journal's, for
+ink. Sizes in the mockups were drawn at 432x608 per panel; a panel is 538x757
+logical px, so a mockup px is 1.245 logical px.
 
 The interface's colours are the owner's to choose (Settings > Appearance writes
 ~/.config/duo-folio/colours.json; duo-wc reads the same file,
@@ -28,8 +29,10 @@ DOTS = "#D9D1BF"  # its dots
 INK = "#1E2B4F"  # text and the default pen
 AMBER = "#B7791F"  # needs you (fills)
 AMBER_TEXT = "#926119"  # its glyphs and text
-TIDE = "#C43D18"  # the accent: in progress, chosen (fills)
-TIDE_LIGHT = "#C43D18"  # the accent as text and glyphs
+TIDE = "#005FB8"  # the accent: in progress, chosen (fills)
+TIDE_LIGHT = "#005FB8"  # the accent as text and glyphs
+ON_TIDE = "#FFFFFF"  # text and glyphs on the accent's fills
+PAPER_TIDE = "#005FB8"  # the accent on the Journal's paper (which stays light)
 MIST = "#6B665E"  # secondary text
 DIM = "#807C74"  # labels
 PAPER_DIM = "#8C8573"  # labels on paper
@@ -60,6 +63,8 @@ ROLES = {
 }
 # The default's (Mica's), as the tokens above start.
 _DEFAULT = {token: globals()[token] for token in ROLES.values()}
+# Mica's accent before it was blue (a file Settings wrote then still says it).
+_OLD_MICA_ACCENT = "#C43D18"
 # Night's, the first design's (a preset now), and its own shades of them.
 _NIGHT = {
     "OFF": "#050810",
@@ -101,6 +106,35 @@ def _luma(colour: str) -> float:
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
+def _luminance(colour: str) -> float:
+    """WCAG's relative luminance."""
+    ch = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in ch)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    """WCAG's contrast ratio of two colours (1 to 21)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def on(fill: str) -> str:
+    """Text on `fill`: white or black, whichever reads better (Fluent's text on the accent:
+    white on Mica's blue, black on Mica dark's light blue)."""
+    return "#FFFFFF" if contrast(fill, "#FFFFFF") >= contrast(fill, "#000000") else "#000000"
+
+
+def on_paper(colour: str) -> str:
+    """`colour` as it reads on the Journal's paper: as it is, or towards the ink until it
+    does (3:1; a light accent of a dark palette would vanish on the paper)."""
+    for step in range(11):
+        c = mix(colour, INK, step / 10)
+        if contrast(c, PAPER) >= 3.0:
+            return c
+    return INK
+
+
 def is_light() -> bool:
     """Whether the interface's colours are light (dark text on a light ground)."""
     return _luma(OFF) > 0.5
@@ -114,7 +148,9 @@ def shades(roles: dict) -> dict:
     out = {
         "NIGHT": _SHADES["NIGHT"]
         if same["OFF"] and same["SLAB"]
-        else mix(roles["OFF"], roles["SLAB"], 0.4)
+        else mix(roles["OFF"], roles["SLAB"], 0.4),
+        "ON_TIDE": on(roles["TIDE"]),
+        "PAPER_TIDE": on_paper(roles["TIDE"]),
     }
     if _luma(roles["OFF"]) > 0.5:
         out["DIM"] = mix(roles["MIST"], roles["SLAB"], 0.15)
@@ -146,6 +182,8 @@ def read_colours(path: str | None = None) -> dict:
             value = _hex(data.get(role))
             if value:
                 out[role] = value
+        if data.get("preset") == "mica" and out["accent"] == _OLD_MICA_ACCENT:
+            out["accent"] = _DEFAULT["TIDE"]
     return out
 
 

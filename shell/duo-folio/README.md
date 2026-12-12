@@ -71,8 +71,14 @@ Colours: the interface's are the owner's (Settings > Appearance > Interface colo
 `~/.config/duo-folio/colours.json`). `tokens.apply_colours` puts them in Folio's tokens at the
 start and whenever the file changes (a file monitor): Folio's stylesheet is made again and the
 apps' look is written again (apps take it when they start again). duo-wc reads the same file
-(compositor/duo-wc/README.md, "Folio's look"). The Journal's paper and the pens keep their own
-colours. Every rounded corner in Folio's stylesheet is 8 px (tests/test_tokens.py checks it).
+(compositor/duo-wc/README.md, "Folio's look"). The default is Mica with the Fluent board's blue
+accent (#005FB8; a file that says Mica with the first, vermilion accent reads as the blue);
+Mica dark is its dark theme, which Settings' Dark and Light switch to and from. Text on the
+accent's fills (`ON_TIDE`, the apps' `accent-fg-color`) is white or black, whichever reads
+better: white on Mica's blue, black on Mica dark's light blue. The Journal's paper and the pens
+keep their own colours; on the paper the accent is darkened where it would not read
+(`PAPER_TIDE`, Mica dark's light blue). Every rounded corner in Folio's stylesheet is 8 px
+(tests/test_tokens.py checks it).
 
 The aim: Folio replaces the stock (classic) UI entirely, as an image or package the user switches
 to. Still classic underneath: notification banners, the volume display, the SIM PIN dialog, the

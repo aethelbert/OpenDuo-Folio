@@ -60,7 +60,6 @@ mod tokens {
     pub const INK: Rgb = rgb(0x1E2B4F);
     pub const TIDE_LIGHT: Rgb = rgb(0x4FC3B5);
     pub const PAPER_DIM: Rgb = rgb(0x8C8573);
-    pub const TEXT: Rgb = rgb(0xEEF1F7);
     pub const WHITE: Rgb = rgb(0xFFFFFF);
 }
 
@@ -384,7 +383,7 @@ pub fn view(
             let colour = if latch == Latch::Once {
                 p.accent_light
             } else if pressed || latch == Latch::Locked {
-                tokens::TEXT
+                crate::look::on(p.accent)
             } else {
                 p.text
             };
@@ -501,7 +500,7 @@ pub fn view(
             Button::Reset => "Reset".into(),
         };
         let size = if text.chars().count() == 1 { 17.0 } else { 13.0 };
-        let colour = if on { tokens::TEXT } else { p.text };
+        let colour = if on { crate::look::on(p.accent) } else { p.text };
         v.items.push(Item::Text { rect: *r, text, size, colour });
         v.hits.push((*r, Hit::Button(*b)));
     }
@@ -563,7 +562,7 @@ pub fn view(
                 (Button::Done, false) => "OK",
                 _ => "Reset",
             };
-            let colour = if *b == Button::Done { tokens::TEXT } else { p.text };
+            let colour = if *b == Button::Done { crate::look::on(p.accent) } else { p.text };
             v.items.push(Item::Text { rect: *r, text: text.into(), size: 13.0, colour });
             v.hits.push((*r, Hit::Button(*b)));
         }
@@ -807,6 +806,22 @@ mod tests {
         assert!(v.items.iter().any(
             |i| matches!(i, Item::Text { text, colour, .. } if text == "Alt" && *colour == p.accent_light)
         ));
+    }
+
+    #[test]
+    fn text_on_the_accent_follows_its_lightness() {
+        // a light accent (Mica dark's) takes dark text, a deep one (Mica's) white
+        let s = wide_split(base());
+        for (accent, want) in [("#60CDFF", crate::look::BLACK), ("#005FB8", crate::look::WHITE)] {
+            let theme = Theme { accent: Some(accent.into()), ..Theme::default() };
+            let v = render(&s, &state(&[], Adjust::Move, false, &theme, &us), opts());
+            assert!(
+                v.items.iter().any(
+                    |i| matches!(i, Item::Text { text, colour, .. } if text == "Done" && *colour == want)
+                ),
+                "{accent}"
+            );
+        }
     }
 
     #[test]

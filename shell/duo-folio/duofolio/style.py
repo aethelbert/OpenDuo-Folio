@@ -58,12 +58,12 @@ JOURNAL = """
   border: 1px solid alpha(%(INK)s, 0.12); box-shadow: 0 8px 16px rgba(0, 0, 0, 0.10); }
 .folio-tray-label { font-size: %(p12)dpx; font-weight: 600; letter-spacing: 0.04em;
   color: %(PAPER_DIM)s; }
-.folio-tray-when { font-size: %(p11)dpx; font-weight: 600; color: %(TIDE_LIGHT)s; }
+.folio-tray-when { font-size: %(p11)dpx; font-weight: 600; color: %(PAPER_TIDE)s; }
 .folio-tray-text { font-size: %(p13)dpx; color: %(INK)s; }
 .folio-tray-empty { font-size: %(p13)dpx; color: %(PAPER_DIM)s; }
 .folio-tray .folio-tool { min-width: 36px; min-height: 36px; }
 .folio-place { min-height: 36px; padding: 0 12px; border-radius: 8px; border: none;
-  background: %(TIDE)s; color: #FFFFFF; font-weight: 600; box-shadow: none; }
+  background: %(TIDE)s; color: %(ON_TIDE)s; font-weight: 600; box-shadow: none; }
 """
 
 TODAY = """
@@ -103,7 +103,7 @@ TODAY = """
   background: %(OFF)s; color: %(TEXT)s; font-size: %(p12)dpx; font-weight: 600; box-shadow: none; }
 /* in the hinge: the accent, at once (no fade: the tap's answer) */
 .folio-clip, .folio-clip-wide { transition: none; }
-.folio-clip.clipped, .folio-clip-wide.clipped { background: %(TIDE)s; color: #FFFFFF; }
+.folio-clip.clipped, .folio-clip-wide.clipped { background: %(TIDE)s; color: %(ON_TIDE)s; }
 .folio-clipping { background: %(CARD)s; border: 1px solid %(HAIRLINE)s; border-radius: 8px;
   padding: %(p8)dpx; }
 .folio-clipping-ink { background: %(PAPER)s; border-radius: 8px; }
@@ -162,7 +162,7 @@ CLASSIC = """
 .duo-sim-pin .sim-sheet { background-color: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s;
   border-radius: 8px; }
 .duo-sim-pin button.key { background-color: %(SLAB)s; color: %(TEXT)s; border: none; }
-.duo-sim-pin button.key.ok { background-color: %(TIDE)s; color: #FFFFFF; }
+.duo-sim-pin button.key.ok { background-color: %(TIDE)s; color: %(ON_TIDE)s; }
 .duo-confirm .confirm-card { background-color: %(SLAB)s; color: %(TEXT)s; border-radius: 8px;
   font-family: %(font)s; }
 .duo-confirm .confirm-buttons button { border-radius: 8px; }

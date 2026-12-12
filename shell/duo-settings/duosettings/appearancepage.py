@@ -1,6 +1,10 @@
 """Settings > Appearance: dark or light apps, or by the time of day
 (appearance.py has what follows the choice; duo-appearance applies it), and the interface's
-colours (colourprefs.py: written for duo-wc and Folio, which follow at once)."""
+colours (colourprefs.py: written for duo-wc and Folio, which follow at once). Dark and Light
+bring the interface along when its colours have a dark and a light theme (Mica, Mica dark);
+colours changed by hand stay as they are."""
+
+import time
 
 from gi.repository import Adw, Gdk, Gtk
 
@@ -18,6 +22,11 @@ def nearest(options, value):
     return min(range(len(options)), key=lambda i: abs(options[i] - value))
 
 
+def now_minutes():
+    t = time.localtime()
+    return t.tm_hour * 60 + t.tm_min
+
+
 class AppearancePage(Page):
     icon = "preferences-desktop-appearance-symbolic"
     title = _("Appearance")
@@ -28,8 +37,9 @@ class AppearancePage(Page):
             _(
                 "The apps follow it: GNOME apps and Flatpaks at once, KDE apps such as Angelfish at once "
                 "or when they start again, Android apps while Android runs (or at its next start). "
-                "The bars, the home screen and the lock screen stay dark: black pixels are off on "
-                "these panels."
+                "The interface comes along when its colours are Mica: Dark makes it Mica dark, "
+                "Light makes it Mica again (Automatic at the time it switches). Colours of your "
+                "own stay as they are."
             ),
         )
         self.style = combo_row(
@@ -53,9 +63,11 @@ class AppearancePage(Page):
         g = self.group(
             _("Interface colours"),
             _(
-                "The shade, the dock and the app drawer, the keyboard, multitasking and the bar "
-                "change at once. Apps take the accent and the surfaces when they start again. "
-                "The Journal's paper stays paper."
+                "Choose a preset, or change any colour below to one of your own: tap it. "
+                "Colours of your own show as Custom and stay as they are. The shade, the app "
+                "drawer, the keyboard, multitasking and the taskbar change at once; apps take "
+                "the accent and the surfaces when they start again. The Journal's paper stays "
+                "paper."
             ),
         )
         self.colour_presets = list(cp.PRESETS)
@@ -63,6 +75,7 @@ class AppearancePage(Page):
             _("Colours"),
             [_(cp.PRESETS[n][0]) for n in self.colour_presets] + [_("Custom")],
             on_select=self.preset_chosen,
+            subtitle=_("Mica is light, Mica dark its dark theme"),
         )
         g.add(self.preset)
         self.colour_buttons = {}
@@ -140,6 +153,16 @@ class AppearancePage(Page):
     def changed(self):
         mode, light_from, dark_from = self.choice()
         self.show_times(mode)
+        # the interface comes along at once (Mica <-> Mica dark; duo-appearance does the same,
+        # and Automatic's timer at the switch); colours of one's own stay
+        prefs = {"mode": mode, "light_from": light_from, "dark_from": dark_from}
+        try:
+            colours = cp.follow(ap.scheme_for(prefs, now_minutes()))
+        except OSError:
+            colours = None
+            self.toast(_("Could not save the colours"))
+        if colours:
+            self.show_colours(colours)
 
         def done(ok, out):
             if not ok:

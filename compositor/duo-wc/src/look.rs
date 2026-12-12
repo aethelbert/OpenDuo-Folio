@@ -5,8 +5,11 @@
 //! looks at the file at most every [`CHECK_EVERY`] ([`refresh`]) and draws with what it holds
 //! from then on; a role the file lacks or gets wrong keeps the default's colour: [`Palette::MICA`],
 //! the design the owner chose on 2026-12-12 (Fluent's structure in modern paper's colours: warm
-//! mica, cards, ink, one vermilion accent). Night stays a preset. The Journal's paper and the
-//! keyboard's Paper theme keep their own colours: paper is paper.
+//! mica, cards, ink, one accent: the Fluent board's blue, vermilion at first; a file that says Mica
+//! with the vermilion reads as the blue). [`Palette::MICA_DARK`] is its dark theme, which Settings'
+//! Dark and Light switch to and from; Night stays a preset. Text on the accent's fills is white or
+//! black, whichever reads better ([`on`]). The Journal's paper and the keyboard's Paper theme keep
+//! their own colours: paper is paper.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
@@ -52,17 +55,41 @@ pub const fn rgb(hex: u32) -> Rgb {
     [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
 }
 
+/// White: text on a deep fill ([`on`]).
+pub const WHITE: Rgb = [1.0, 1.0, 1.0];
+/// Black: text on a light fill ([`on`]).
+pub const BLACK: Rgb = [0.0, 0.0, 0.0];
+
+/// Mica's first accent (vermilion): a file that says Mica with it was written with the old
+/// default, which the owner never chose, so it reads as Mica's blue.
+const OLD_MICA_ACCENT: Rgb = rgb(0xC43D18);
+
 impl Palette {
     /// The design chosen on 2026-12-12 (the canvas's E, "Fluent x modern paper"), the default:
-    /// a warm mica ground, paper glass, white cards, ink text, vermilion for what is on.
+    /// a warm mica ground, paper glass, white cards, ink text, the Fluent board's blue for what
+    /// is on (#005FB8, Windows 11's light accent; the owner: "it should be that blue").
     pub const MICA: Palette = Palette {
         background: rgb(0xEEEAE6),
         surface: rgb(0xFAF8F4),
         raised: rgb(0xFFFDFA),
         text: rgb(0x141414),
         muted: rgb(0x6B665E),
-        accent: rgb(0xC43D18),
+        accent: rgb(0x005FB8),
         attention: rgb(0xB7791F),
+    };
+
+    /// Mica's dark theme, a preset (Settings' Dark brings it, Light Mica again): Windows 11's
+    /// dark Mica, a neutral ground with layers a step lighter, white text, Fluent's dark accent.
+    /// duo-wc reads it from the file like any other colours; it is named here for the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const MICA_DARK: Palette = Palette {
+        background: rgb(0x202020),
+        surface: rgb(0x2B2B2B),
+        raised: rgb(0x323232),
+        text: rgb(0xFFFFFF),
+        muted: rgb(0xA8A8A8),
+        accent: rgb(0x60CDFF),
+        attention: rgb(0xE0A33A),
     };
 
     /// The mockups' Night (Folio's first colours), a preset.
@@ -122,6 +149,29 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
+/// WCAG's relative luminance.
+fn luminance(c: Rgb) -> f32 {
+    let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
+}
+
+/// WCAG's contrast ratio of two colours (1 to 21).
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Text and symbols on a fill of `fill` (the accent, the attention colour): white or black,
+/// whichever reads better. Fluent's text on the accent: white on Mica's blue, black on Mica
+/// dark's light blue (the palette's own text would be dark on the one, white on the other).
+pub fn on(fill: Rgb) -> Rgb {
+    if contrast(fill, WHITE) >= contrast(fill, BLACK) {
+        WHITE
+    } else {
+        BLACK
+    }
+}
+
 /// `#RRGGBB` (the `#` may be left out) as a colour.
 pub fn hex(s: &str) -> Option<Rgb> {
     let s = s.trim();
@@ -132,8 +182,8 @@ pub fn hex(s: &str) -> Option<Rgb> {
     u32::from_str_radix(s, 16).ok().map(rgb)
 }
 
-/// The colours a file's JSON holds: `{"surface": "#1B2440", ...}` (see [`ROLES`]; other keys,
-/// such as Settings' `preset`, are left alone). Anything missing or wrong: the default's.
+/// The colours a file's JSON holds: `{"surface": "#1B2440", ...}` (see [`ROLES`]; Settings'
+/// `preset` only for Mica's old accent). Anything missing or wrong: the default's.
 pub fn parse(json: &str) -> Palette {
     let mut p = Palette::MICA;
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(json) else {
@@ -145,6 +195,9 @@ pub fn parse(json: &str) -> Palette {
         {
             *slot = value;
         }
+    }
+    if map.get("preset").and_then(Value::as_str) == Some("mica") && p.accent == OLD_MICA_ACCENT {
+        p.accent = Palette::MICA.accent;
     }
     p
 }
@@ -262,7 +315,39 @@ mod tests {
     #[test]
     fn mica_is_light_and_night_is_dark() {
         assert!(Palette::MICA.is_light());
+        assert!(!Palette::MICA_DARK.is_light());
         assert!(!Palette::NIGHT.is_light());
-        assert_eq!(Palette::MICA.accent, rgb(0xC43D18));
+    }
+
+    #[test]
+    fn mica_is_blue() {
+        // the owner, 2026-12-12: "It's default to red, it should be that blue we discussed" (the
+        // Fluent board's accent); Mica dark takes Fluent's dark accent
+        assert_eq!(Palette::MICA.accent, rgb(0x005FB8));
+        assert_eq!(Palette::MICA_DARK.accent, rgb(0x60CDFF));
+        assert_eq!(Palette::MICA_DARK.background, rgb(0x202020));
+    }
+
+    #[test]
+    fn the_old_red_default_reads_as_the_blue() {
+        let old = r##"{"preset": "mica", "background": "#EEEAE6", "surface": "#FAF8F4",
+            "raised": "#FFFDFA", "text": "#141414", "muted": "#6B665E", "accent": "#C43D18",
+            "attention": "#B7791F"}"##;
+        assert_eq!(parse(old), Palette::MICA);
+        // the red chosen by hand stays
+        let mine = old.replace("\"mica\"", "\"custom\"");
+        assert_eq!(parse(&mine).accent, rgb(0xC43D18));
+    }
+
+    #[test]
+    fn text_on_a_fill_reads() {
+        // white on Mica's blue, black on Mica dark's light blue (Fluent's text on the accent)
+        assert_eq!(on(Palette::MICA.accent), WHITE);
+        assert_eq!(on(Palette::MICA_DARK.accent), BLACK);
+        assert_eq!(on(Palette::NIGHT.accent), WHITE);
+        assert_eq!(on(Palette::MICA_DARK.attention), BLACK);
+        for fill in [Palette::MICA.accent, Palette::MICA_DARK.accent, Palette::NIGHT.accent, rgb(0xC43D18)] {
+            assert!(contrast(on(fill), fill) >= 4.5, "{fill:?}");
+        }
     }
 }
