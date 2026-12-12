@@ -17,6 +17,13 @@
 #                                                  duo-appearance; exit 3 when
 #                                                  Android does not run (or is
 #                                                  frozen, or still booting)
+#   duo2-android-task events FROM TO              the calendar's events (Outlook's
+#                                                  synced ones) between FROM and TO
+#                                                  (epoch ms, at most 8 days), for
+#                                                  Folio's Today: one
+#                                                  "BEGIN<tab>END<tab>ALLDAY<tab>
+#                                                  TITLE" line each; exit 3 as
+#                                                  night, 4 when the query fails
 #
 # Waydroid runs every app in Android's freeform mode (so that each can be a
 # window of its own); Android's own maximize turns a task into a fullscreen
@@ -46,18 +53,73 @@ ints() {
     done
 }
 
+# check_span FROM TO: two times in epoch milliseconds (whole numbers, no
+# leading zero, at most 15 digits), FROM before TO and at most 8 days apart.
+# They go into a content URI inside Android.
+check_span() {
+    [ $# -eq 2 ] || return 1
+    for v in "$1" "$2"; do
+        case $v in "" | *[!0-9]* | 0?* | ????????????????*) return 1 ;; esac
+    done
+    [ "$1" -lt "$2" ] && [ $(($2 - $1)) -le 691200000 ]
+}
+
+# calendar_rows: `content query` on the calendar's instances, projection
+# begin:end:allDay:title, into "BEGIN<tab>END<tab>ALLDAY<tab>TITLE" lines.
+# The title comes last, so its commas cannot fake a field; its line breaks
+# are joined and its control characters (tabs too) become spaces. A NULL
+# title is empty, a title is cut to 200 bytes, at most 50 rows. Anything
+# else ("No result found.", errors) gives nothing. Bytes, whatever the
+# locale (mawk on the phone, gawk elsewhere).
+calendar_rows() {
+    LC_ALL=C awk '
+        function flush(   r, b, e, a) {
+            if (row == "") return
+            r = row; row = ""
+            if (r !~ /^Row: [0-9]+ begin=-?[0-9]+, end=-?[0-9]+, allDay=[01], title=/) return
+            sub(/^Row: [0-9]+ begin=/, "", r); b = r; sub(/,.*/, "", b)
+            sub(/^-?[0-9]+, end=/, "", r); e = r; sub(/,.*/, "", e)
+            sub(/^-?[0-9]+, allDay=/, "", r); a = substr(r, 1, 1)
+            sub(/^[01], title=/, "", r)
+            if (length(b) > 15 || length(e) > 15) return
+            gsub(/[[:cntrl:]]/, " ", r)
+            if (r == "NULL") r = ""
+            if (n < 50) { n++; print b "\t" e "\t" a "\t" substr(r, 1, 200) }
+        }
+        /^Row: [0-9]+ / { flush(); row = $0; next }
+        row != "" { row = row " " $0 }
+        END { flush() }'
+}
+
+# android_up: exit 3 unless Android runs and has booted. Only into a running
+# container: a frozen one would hold `waydroid shell`.
+android_up() {
+    [ "$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null)" = RUNNING ] ||
+        { echo "duo2-android-task: Android does not run" >&2; exit 3; }
+    [ "$(timeout 20 waydroid shell -- getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] ||
+        { echo "duo2-android-task: Android is still starting" >&2; exit 3; }
+}
+
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
 action=${1:-}
 if [ "$action" = night ]; then
     [ $# -eq 2 ] || die "usage: night yes|no"
     case $2 in yes | no) ;; *) die "night: yes or no, not '$2'" ;; esac
-    # Only into a running container: a frozen one would hold `waydroid shell`.
-    [ "$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null)" = RUNNING ] ||
-        { echo "duo2-android-task: Android does not run" >&2; exit 3; }
-    [ "$(timeout 20 waydroid shell -- getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] ||
-        { echo "duo2-android-task: Android is still starting" >&2; exit 3; }
+    android_up
     timeout 20 waydroid shell -- cmd uimode night "$2"
     exit $?
+fi
+if [ "$action" = events ]; then
+    [ $# -eq 3 ] || die "usage: events FROM TO"
+    check_span "$2" "$3" || die "events: FROM and TO in epoch ms, FROM first, at most 8 days"
+    android_up
+    # Root inside Android may read every provider. No spaces in the
+    # arguments: they stay one word each however `waydroid shell` passes them.
+    out=$(timeout 20 waydroid shell -- content query \
+        --uri "content://com.android.calendar/instances/when/$2/$3" \
+        --projection begin:end:allDay:title --where visible=1 --sort begin) || exit 4
+    printf '%s\n' "$out" | calendar_rows
+    exit 0
 fi
 pkg=${2:-}
 case $pkg in
@@ -149,6 +211,6 @@ restore)
     timeout 20 waydroid shell -- am task resize "$id" "$1" "$2" "$3" "$4"
     ;;
 *)
-    die "usage: fill PACKAGE WIDTH HEIGHT | restore PACKAGE | fit PACKAGE WIDTH HEIGHT | night yes|no"
+    die "usage: fill PACKAGE WIDTH HEIGHT | restore PACKAGE | fit PACKAGE WIDTH HEIGHT | night yes|no | events FROM TO"
     ;;
 esac

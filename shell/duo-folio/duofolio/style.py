@@ -39,6 +39,8 @@ TODAY = """
 .folio-today.wide .folio-weekday { font-size: %(p48)dpx; }
 .folio-weekday { font-family: %(serif)s; font-size: %(p64)dpx; font-weight: 400; color: %(TEXT)s; }
 .folio-dateline { font-size: %(p16)dpx; color: %(MIST)s; }
+.folio-event-dot { background: %(TIDE)s; border-radius: 8px; min-width: 7px; min-height: 7px; }
+.folio-event { font-size: %(p13)dpx; color: %(TEXT)s; }
 .folio-section { font-size: %(p11)dpx; font-weight: 600; letter-spacing: 0.08em; color: %(MIST)s; }
 .folio-empty { font-size: %(p13)dpx; color: %(MIST)s; }
 .folio-ink-chip { background: %(PAPER)s; border-radius: 8px; padding: 4px; }

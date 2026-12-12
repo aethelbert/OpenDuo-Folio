@@ -86,6 +86,17 @@ class TodayView(Gtk.Box):
         self.dateline = _label("", "folio-dateline")
         body.append(self.weekday)
         body.append(self.dateline)
+        # The next calendar event (Outlook's, through Android's calendar): a small accent
+        # dot and one line, under the date; hidden when there is none.
+        self.event_row = Gtk.Box(spacing=8)
+        self.event_row.set_margin_top(MOCK(8))
+        dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
+        dot.add_css_class("folio-event-dot")
+        self.event_row.append(dot)
+        self.event_label = _label("", "folio-event")
+        self.event_label.set_hexpand(True)
+        self.event_row.append(self.event_label)
+        body.append(self.event_row)
 
         section = _label("NEXT", "folio-section")
         section.set_margin_top(MOCK(22))
@@ -107,6 +118,7 @@ class TodayView(Gtk.Box):
         grid.attach(self.battery_slab, 0, 1, 1, 1)
         grid.attach(self.pin_slab, 1, 1, 1, 1)
         self.set_day(datetime.date.today(), None)
+        self.set_event(None)
         self.set_next([])
         self.set_messages(None)
         self.set_player(None)
@@ -174,6 +186,11 @@ class TodayView(Gtk.Box):
     def set_day(self, d: datetime.date, weather: str | None) -> None:
         self.weekday.set_text(weekday(d))
         self.dateline.set_text(date_line(d, weather))
+
+    def set_event(self, line: str | None) -> None:
+        """The next calendar event's line (todaymodel.event_line); `None` hides the row."""
+        self.event_label.set_text(line or "")
+        self.event_row.set_visible(bool(line))
 
     def set_next(self, items: list[tuple[Clip, bool]]) -> None:
         self.task_rows = []

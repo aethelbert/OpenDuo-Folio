@@ -88,3 +88,75 @@ class NextList:
             if len(out) == self.limit:
                 break
         return out
+
+
+# -- the next calendar event (Android's calendar: Outlook's synced events) -------------
+
+TITLE_MAX = 40
+
+
+@dataclass(frozen=True)
+class CalendarEvent:
+    begin_ms: int
+    end_ms: int
+    all_day: bool
+    title: str
+
+
+def _ms(text: str) -> int | None:
+    digits = text[1:] if text.startswith("-") else text
+    return int(text) if digits.isdigit() and digits.isascii() else None
+
+
+def parse_events(text: str) -> list[CalendarEvent]:
+    """duo2-android-task `events` output ("BEGIN<tab>END<tab>ALLDAY<tab>TITLE" lines); lines
+    that are not that are skipped. Android's text: untrusted, so only plain fields pass."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) != 4 or parts[2] not in ("0", "1"):
+            continue
+        begin, end = _ms(parts[0]), _ms(parts[1])
+        if begin is None or end is None:
+            continue
+        title = " ".join(parts[3].split()) or "Event"
+        out.append(CalendarEvent(begin, end, parts[2] == "1", title))
+    return out
+
+
+def next_event(events: list[CalendarEvent], now_ms: int) -> CalendarEvent | None:
+    """The event to show: the one in progress (the soonest to end), unless another begins
+    before it ends, then that one; otherwise the soonest to begin. All-day events and ended
+    ones are not shown."""
+    live = [e for e in events if not e.all_day and e.end_ms > now_ms]
+    running = sorted((e for e in live if e.begin_ms <= now_ms), key=lambda e: e.end_ms)
+    upcoming = sorted((e for e in live if e.begin_ms > now_ms), key=lambda e: e.begin_ms)
+    if running and not (upcoming and upcoming[0].begin_ms < running[0].end_ms):
+        return running[0]
+    return upcoming[0] if upcoming else None
+
+
+def calendar_span(now: datetime.datetime) -> tuple[int, int]:
+    """From `now` to the local midnight after tomorrow, in epoch milliseconds (a naive `now`
+    is local time)."""
+    end = datetime.datetime.combine(now.date() + datetime.timedelta(days=2), datetime.time())
+    end = end.replace(tzinfo=now.tzinfo)
+    return int(now.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+def _when(ms: int, now: datetime.datetime, hm: str) -> str:
+    """ "at 14:00", "tomorrow at 09:00" or "Monday at 09:00"."""
+    t = datetime.datetime.fromtimestamp(ms / 1000, tz=now.tzinfo)
+    days = (t.date() - now.date()).days
+    day = "" if days <= 0 else "tomorrow " if days == 1 else weekday(t.date()) + " "
+    return "%sat %s" % (day, t.strftime(hm))
+
+
+def event_line(ev: CalendarEvent, now: datetime.datetime, hm: str) -> str:
+    """Today's line for the event: "Design review at 14:00", "... until 15:00" while it is
+    on, "... tomorrow at 09:00". `hm` is duo-shell's clock format (timefmt.hm)."""
+    title = ev.title if len(ev.title) <= TITLE_MAX else ev.title[: TITLE_MAX - 1] + "…"
+    if ev.begin_ms <= now.timestamp() * 1000:
+        when = _when(ev.end_ms, now, hm)
+        return "%s until %s" % (title, when[3:] if when.startswith("at ") else when)
+    return "%s %s" % (title, _when(ev.begin_ms, now, hm))

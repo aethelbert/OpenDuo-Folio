@@ -41,11 +41,23 @@ from .powermenu import PowerMenuView
 from .settings import SettingsStore, finger_writes
 from .shadefeed import icon_name, shade_list
 from .signals import load_glibunix, signal_adder
-from .todaymodel import NextList, messages_slab, weather_line
+from .todaymodel import (
+    NextList,
+    calendar_span,
+    event_line,
+    messages_slab,
+    next_event,
+    parse_events,
+    weather_line,
+)
 from .todayview import TodayView
 
 SETTINGS_DESKTOP_ID = "org.duo2os.Settings.desktop"
 MESSAGES_DESKTOP_ID = "sm.puri.Chatty.desktop"
+# Android's calendar (Outlook's synced events) for Today: root's helper, sudo without a
+# password for the GUI user (android/install-files.sh).
+ANDROID_TASK = "/usr/local/sbin/duo2-android-task"
+EVENTS_EVERY_S = 300
 EVERY = (
     LayerShell.Edge.TOP,
     LayerShell.Edge.BOTTOM,
@@ -207,6 +219,8 @@ def _build_class():
             self.pins = ClipStore(data / "pins.json")
             self.next_list = NextList(2)
             self._next_key = None
+            self.events = []
+            self._events_busy = False
             self.finger_writes = finger_writes(self.settings)
             self.link = WcLink(lambda _state: None)  # requests only; the classic shell listens
             self.journal = JournalView(
@@ -247,6 +261,8 @@ def _build_class():
             self._colours_monitor.connect("changed", self._colours_changed)
             self.mpris.start()
             GLib.timeout_add_seconds(1, self.tick_next)
+            GLib.timeout_add_seconds(EVENTS_EVERY_S, self.fetch_events)
+            self.fetch_events()
             self.clips_changed()
             self.notifications_changed()
 
@@ -408,6 +424,48 @@ def _build_class():
                 weather_line(self.weather.lines, self.weather.place_set) if self.weather else None
             )
             self.today.set_day(datetime.date.today(), weather)
+            self.show_event()
+
+        # -- the next calendar event (Android's calendar: Outlook's synced events) ------
+
+        def fetch_events(self) -> bool:
+            """Today and tomorrow from Android's calendar, every few minutes and at the start.
+            When Android does not run (the helper's exit 3) or the query fails, the events
+            read last stay; ended ones drop out by themselves (show_event)."""
+            self.show_event()
+            if self._events_busy or not os.path.exists(ANDROID_TASK):
+                return True
+            start, end = calendar_span(datetime.datetime.now())
+            argv = ["sudo", "-n", ANDROID_TASK, "events", str(start), str(end)]
+            flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE
+            try:
+                proc = Gio.Subprocess.new(argv, flags)
+            except GLib.Error as e:
+                log("calendar: %s" % e.message)
+                return True
+            self._events_busy = True
+            proc.communicate_async(None, None, self._events_read)
+            return True
+
+        def _events_read(self, proc, result) -> None:
+            self._events_busy = False
+            try:
+                _ok, out, _err = proc.communicate_finish(result)
+            except GLib.Error as e:
+                log("calendar: %s" % e.message)
+                return
+            if not (proc.get_if_exited() and proc.get_exit_status() == 0):
+                return
+            # Bytes, decoded leniently: the helper cuts a title at 200 bytes, perhaps inside a
+            # character, which would fail a UTF-8 read of the whole output.
+            data = out.get_data() if out is not None else b""
+            self.events = parse_events(bytes(data).decode("utf-8", "replace"))
+            self.show_event()
+
+        def show_event(self) -> None:
+            now = datetime.datetime.now()
+            ev = next_event(self.events, int(now.timestamp() * 1000))
+            self.today.set_event(event_line(ev, now, timefmt.hm()) if ev is not None else None)
 
         def notifications_changed(self):
             super().notifications_changed()

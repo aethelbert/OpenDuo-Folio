@@ -76,6 +76,7 @@ Gtk.StyleContext.add_provider_for_display(
 view = TodayView()
 first, second = squiggle("one", 0.1, 0.2), squiggle("two", 0.2, 0.3)
 view.set_day(datetime.date(2026, 11, 19), "21\u00b0 clear")
+view.set_event("Design review at 14:00")
 view.set_next([(first, False), (second, True)])
 view.set_messages(MessagesSlab(3, "Mira", "leaving work at 5, ok?"))
 view.set_player(PlayerInfo("x", "Night Drive", "Test", True, 161.0, 278.0))
@@ -88,6 +89,8 @@ window = show(view)
 texts = labels(view)
 check("Thursday" in texts, "weekday: %r" % texts)
 check("19 November \u00b7 21\u00b0 clear" in texts, "date line")
+check("Design review at 14:00" in texts, "the next calendar event: %r" % texts)
+check(view.event_row.get_visible(), "the event row shows")
 check("Mira" in texts and "3" in texts, "the Messages slab")
 check("Night Drive" in texts and "Now playing" in texts, "the Now playing slab")
 check("78" in texts, "the Battery slab")
@@ -104,6 +107,7 @@ check(has_colour(picture, tokens.AMBER_TEXT), "amber (the badge and the task bar
 check(has_colour(picture, tokens.TIDE_LIGHT), "tide (the progress line)")
 check(has_colour(picture, tokens.PAPER), "paper chips under the ink")
 check(has_colour(picture, tokens.SLAB), "slabs")
+check(has_colour(picture, tokens.TIDE), "the accent dot before the event")
 window.close()
 
 # Paused and charging variants.
@@ -129,6 +133,8 @@ for want in (
 empty_picture = os.path.join(OUT, "today-empty.png")
 render(empty, empty_picture, background=tokens.NIGHT)
 check(len(colours(empty_picture)) > 4, "the empty picture has colours")
+check(not empty.event_row.get_visible(), "no event row without an event")
+check(not has_colour(empty_picture, tokens.TIDE), "no accent dot without an event")
 check(not has_colour(empty_picture, tokens.AMBER_TEXT), "no amber when there is nothing waiting")
 print("pictures:", picture, empty_picture)
 # On its side (wider than tall): the tiles move to a column of their own beside the day and Next

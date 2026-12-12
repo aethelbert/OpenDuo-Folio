@@ -109,7 +109,9 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   too (2026-11-21: one stray tap had lost a page for good). Tested with the
   GTK test in a container (`tests/gtk_journal.py`); not tried on the phone.
 - **Today** (right): the weekday and date, weather when one is configured,
-  the next two tasks (ticking one strikes it through, then it leaves the
+  the next calendar event (Android's calendar, which Outlook syncs to:
+  [docs/hardware/android.md](../../docs/hardware/android.md) "Outlook"; only
+  unit and GTK tests, no real event tried yet), the next two tasks (ticking one strikes it through, then it leaves the
   list), a Messages slab, Now playing (any MPRIS player), Battery, Pinned
   note.
 - **Notifications** reuse duo-shell's daemon and banners.

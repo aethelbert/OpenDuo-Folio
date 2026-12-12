@@ -232,6 +232,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the bar, GTK apps light in Inter. Not tried: side by side, an app
   open beside the bar, the mail handler (Outlook is not installed in
   Android there yet), Android's light mode (Android was stopped).
+- Folio's Today shows the next calendar event under the date (a
+  vermilion dot, "Design review at 14:00", "... until 15:00" while it is
+  on): `duo2-android-task events FROM TO` reads Android's calendar,
+  which Outlook syncs to ("Sync calendars" on), and Folio asks every 5
+  minutes. Tried on the phone: the helper through sudo (exit 3 with
+  Android stopped; the query runs with Android started, and found no
+  events, since no calendar account is set up there). Not tried: real
+  events, Folio showing one on the phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

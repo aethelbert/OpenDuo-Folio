@@ -76,9 +76,28 @@ meets it half-way:
   owner set another.
 - Outlook is the first of duo-wc's default favourites when Android has it
   (only where no favourites were saved yet).
+- Folio's Today shows the next calendar event under the date: "Design
+  review at 14:00", "... until 15:00" while it is on, "... tomorrow at
+  09:00"; all-day events are left out. Every 5 minutes Folio runs
+  `sudo -n duo2-android-task events FROM TO` (today and tomorrow, epoch
+  ms), which reads Android's calendar provider as root inside Android
+  (`content query` on `content://com.android.calendar/instances/when/FROM/TO`,
+  visible calendars only) and prints one tab-separated line per event.
+  So Today shows what Outlook syncs into Android's calendar: in Outlook,
+  Settings > the account > **Sync calendars** must be on. When Android
+  does not run (it stops 5 minutes after its last window), the events read
+  last stay and ended ones drop out; after Folio restarts, nothing shows
+  until Android has run once.
 
-Tested with unit tests only (`android/tests/test_android_mailto.py`, a fake
-`waydroid`); not yet tried on the phone.
+The mail handler is tested with unit tests only
+(`android/tests/test_android_mailto.py`, a fake `waydroid`); not yet tried
+on the phone. The calendar read is tested with unit tests
+(`android/tests/test_android_task.py`, `shell/duo-folio/tests/test_todaymodel.py`),
+Today's GTK test, the helper's filter under the phone's mawk, and on the
+phone (2026-12-12): as the GUI user through sudo it exits 3 with Android
+stopped; with Android started the query ran and found nothing ("No result
+found.": no calendar account there, Outlook is not installed). Not tried:
+real events from a synced calendar, and Folio showing one on the phone.
 
 ## Measured
 
