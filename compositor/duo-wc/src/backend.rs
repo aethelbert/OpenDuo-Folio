@@ -696,7 +696,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         || state.carry_animating()
         || crate::drawer::animating_now()
         || state.dock_animating()
-        || state.shade_animating();
+        || state.shade_animating()
+        || state.taskbar_animating();
     let carry = state
         .tty
         .surfaces()

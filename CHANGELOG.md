@@ -328,6 +328,20 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   mid-float (a screenshot comes too late for its 0.2 s) and the
   intermittent short stop with a real finger (a screenshot draws the
   present, never a stopped frame); side by side not tried.
+- The taskbar's apps split across both panels as on the canvas's board 3,
+  with one launcher (the owner, 2026-12-12): half on each by default,
+  or all on one side (6-0, 3-3, 0-6). A finger along the strip scrolls
+  them across the hinge with it, Android-style: they settle at the
+  nearest of the three, or a fling carries them on to the next. A window
+  opening on one panel still sends them all to the free one, and they
+  come back to half each when both are free again. This replaces the
+  bare glass with a grip.
+  Tested with host tests (duo-wc 616), rustfmt and clippy for the phone
+  and the simulator. Tried on the phone stacked (synthetic touches, four
+  favourites): 2-2 at first; a slow slide up the upper strip settled at
+  0-4, and a flick down the lower strip went back to 2-2; Files opened on
+  the lower panel sent them all up, and minimized, back to 2-2. Not seen:
+  the apps crossing the hinge mid-way, side by side, a real finger.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

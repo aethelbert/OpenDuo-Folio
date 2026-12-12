@@ -1227,19 +1227,33 @@ the files kept their `dock` names.
   `clear_of`; none where that edge faces the hinge), the windows kept clear of it as KDE's panel
   keeps a maximized window clear of it; drawn after Windows 10X's taskbar (the canvas's board 3:
   the launcher as four dots, 34 px icons on 52 px slots). Where it starts (stacked the lower
-  panel, side by side the left one, a single panel both ends) it holds the launcher,
-  multitasking, a divider and the favourite and running apps, centred, with a line on the outer
-  side for a running app (longer, in the accent, for the focused one); at its far end (stacked
-  the top of the upper panel, side by side the right end of the right one) the clock, the
-  battery, the network and a dot while notifications wait. The apps move as the Surface Duo's
-  dock did: a window opening under them while the other panel has none sends them to that panel
-  (`follow`), and a slide along the strip sends them the way it went (`classify`, `slide_to`:
-  56 px along and mostly along; inwards is still the absolute bottom's swipe, the drawer).
+  panel, side by side the left one) it holds the one launcher and multitasking, then a divider;
+  at its far end (stacked the top of the upper panel, side by side the right end of the right
+  one) the clock, the battery, the network and a dot while notifications wait. The favourite and
+  running apps (as many as fit on either strip alone, seven stacked) are one row along both
+  strips, each with a line on its outer side while it runs (longer, in the accent, for the
+  focused one), and rest in one of three places (`Split`; the owner, 2026-12-12: "the states
+  should be 6-0, 3-3 (or half) and 0-6"): half on each strip by default, as the canvas's board 3
+  splits them (the start keeps the one over), all on the start strip, or all on the end one,
+  each strip's share centred on it, clear of the clock. A finger along a strip (24 px along and
+  mostly along: `classify`) moves them as Android's pages move: the apps going over follow it one
+  for one across the hinge while the others make room (`along` lerps between two rests,
+  `advance` turns the finger's travel into the way between them); let go slowly they settle at
+  the nearest rest, flung (350 px/s) at the next one the way it went (`settle`), on a spring.
+  A finger stays on its own panel, so 6-0 to 0-6 is two strokes or a fling. The apps follow the
+  windows as the Surface Duo's dock did (`follow_split`): a window opening on one panel while the
+  other has none sends them all to that one, and with both panels free again, apps a window sent
+  come back to half each (put there by hand, they stay). A single panel holds the buttons, the
+  apps that fit and the status. Tried on the phone stacked (2026-12-12, synthetic touches, four
+  favourites): 2-2 at the start, the one launcher at the lower strip's outer end; a slow slide
+  up the upper strip let go past halfway settled at 0-4, in order under the clock; a flick down
+  the lower strip (1221 px/s) brought them back to 2-2; Files opened from the lower strip sent
+  them all up, and minimized, back to 2-2. Not seen: the apps mid-way over the hinge (a
+  screenshot is too slow), side by side, a real finger.
   Stacked, where the absolute bottom's swipe brings the drawer, a swipe in that starts on the strip
   anywhere but the launcher carries the window there instead, as it does upright
   (`taskbar::swipe_grabs`; the owner, 2026-12-12: windows grabbed by swiping from the dock area);
-  the launcher's swipe, or the edge's where the taskbar is hidden, still brings the drawer. The
-  status stays at the device's far end; a panel left with neither is bare glass with a grip.
+  the launcher's swipe, or the edge's where the taskbar is hidden, still brings the drawer.
   Its symbols are line icons drawn with resvg in the text colour (`lineicons.rs`), the apps'
   icons the drawer's. A tap is the button's (the launcher toggles the drawer, multitasking opens
   the overview, an app is started or brought forward, the status toggles the shade) and is felt

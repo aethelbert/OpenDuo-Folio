@@ -369,6 +369,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.osk_touch_cancel();
             state.dock_touch_cancel();
             state.shade_touch_cancel();
+            state.taskbar_drag_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
@@ -599,6 +600,13 @@ pub(crate) fn touch_down(
 
 /// A touch point moves (`fx`, `fy` as in [`touch_down`]).
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
+    if let Some(output) = state.taskbar_drag_output(slot_id) {
+        // a finger moving the taskbar's apps across (crate::taskbar)
+        if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+            state.taskbar_drag_motion(slot_id, at);
+        }
+        return;
+    }
     if state.shade_touching(slot_id) {
         if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
             if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
@@ -787,10 +795,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 crate::taskbar::Move::Swipe => Verdict::Swipe,
                 crate::taskbar::Move::Release => Verdict::Release,
                 crate::taskbar::Move::Slide => {
-                    // the slot stays undelivered: the rest of it is the compositor's
+                    // the slot stays undelivered: the rest of it moves the apps along the strips
                     state.held_touches.remove(&slot_id);
-                    let delta = (location.x - held.start.x, location.y - held.start.y);
-                    state.taskbar_slide(&held.output, delta);
+                    state.taskbar_drag_start(slot_id, &held.output, location);
                     return;
                 }
             }
@@ -1009,6 +1016,10 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
 
 /// A touch point lifts.
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
+    if state.taskbar_drag_end(slot_id) {
+        state.touch_slots.remove(&slot_id);
+        return;
+    }
     if state.shade_touch_up(slot_id) {
         return;
     }
