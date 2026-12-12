@@ -222,9 +222,16 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   light by default, so GTK, Qt and Android apps such as Outlook match
   the interface. Mail links in Linux apps open a new message in
   Android's mail app (`duo2-android-mailto`), and Outlook is the first
-  default favourite when Android has it. Unit tests only (duo-wc,
-  Folio, Settings, the mail handler with a fake `waydroid`): not yet
-  tried on the phone (not reachable).
+  default favourite when Android has it. duo-wc's state names the
+  taskbar's room per panel (`taskbar`), and Folio's Journal and Today
+  keep clear of it. Tried on the phone stacked: the taskbar with the
+  clock, battery and Wi-Fi on the upper panel and the launcher,
+  multitasking and four favourites on themed plates on the lower one,
+  a tap on the launcher opening and closing the drawer, a tap on the
+  clock opening the shade (in Mica), Today and the Journal clear of
+  the bar, GTK apps light in Inter. Not tried: side by side, an app
+  open beside the bar, the mail handler (Outlook is not installed in
+  Android there yet), Android's light mode (Android was stopped).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

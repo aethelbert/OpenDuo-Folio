@@ -48,7 +48,9 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   favourite and running apps where it starts, the clock, battery, network and a notification
   dot (they open the shade) at its far end; beside an app it takes the app's colour. Folio's top
   status bar is gone from the phone's panels (`barmodel.Roles.taskbar`): Today and the Journal
-  start at the top. Not yet tried on the phone.
+  start at the top, and keep clear of the taskbar (`barmodel.home_margins`, from duo-wc's
+  state's `taskbar`). Tried on the phone stacked (taps on the launcher and the clock); side by
+  side not tried.
 - **Swipe up and pause (450 ms)**: multitasking, felt (a haptic tick), one scrolling column of cards per screen (along
   the hinge; stacked one column over both); a card swiped left or right closes, felt too (the
   owner, 2026-11-21: stacked and side by side, either way). The haptics are duo-wc's `haptic`

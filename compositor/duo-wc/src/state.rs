@@ -3532,6 +3532,14 @@ impl DuoWc {
             laptop: self.laptop_summary(),
             keyboard: self.keyboard_summary(),
             displays: self.displays_summary(),
+            taskbar: self
+                .handle_rooms
+                .iter()
+                .map(|(o, room)| {
+                    let edge = self.home_edge(o).name().to_owned();
+                    (o.clone(), crate::events::TaskbarRoom { edge, room: *room })
+                })
+                .collect(),
         }
     }
 

@@ -1225,7 +1225,11 @@ the files kept their `dock` names.
   bottom's (the drawer, held: multitasking). On the home screen it is the interface's surface;
   beside an app it takes the app's colour (`tint.rs` samples the window just inside the strip
   once a second), its symbols dark or light on it. It hides on a panel with Folio's keyboard
-  docked, under a fullscreen window, locked, in multitasking and in laptop mode.
+  docked, under a fullscreen window, locked, in multitasking and in laptop mode. The state's
+  `taskbar` names its room per panel (edge and depth) for Folio, whose home screens keep clear of
+  it. Tried on the phone stacked (2026-12-12, synthetic taps): the launcher opening and closing
+  the drawer, the clock opening the shade, the favourites on themed plates; the open shade
+  covers the bar, so it closes by its swipe. Not tried: side by side, beside an app.
 
 - **Played to the end.** A drawer or the shade let go always settles open or closed on its spring
   from where the finger left it, the finger still or gone early: a frame in which nothing visible

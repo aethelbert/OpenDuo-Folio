@@ -17,6 +17,7 @@ from duofolio.barmodel import (
     content_roles,
     distinct_apps,
     front_window,
+    home_margins,
     layout_roles,
     panel_roles,
     role_content,
@@ -196,6 +197,26 @@ class Bar(unittest.TestCase):
             self.assertEqual((roles.bar("DSI-1"), roles.bar("DSI-2")), ("none", "none"))
         roles = layout_roles([("HDMI-A-1", 0, 0)], taskbar=True)
         self.assertEqual(roles.bar("HDMI-A-1"), "all")
+
+    def test_the_home_screens_keep_clear_of_the_taskbar(self):
+        # duo-wc's state names the taskbar's room per panel (events.rs `taskbar`)
+        stacked = {"DSI-1": {"edge": "right", "room": 40}, "DSI-2": {"edge": "right", "room": 40}}
+        self.assertEqual(
+            home_margins(stacked, "DSI-2"), {"top": 0, "bottom": 0, "left": 0, "right": 40}
+        )
+        side = {"DSI-1": {"edge": "bottom", "room": 40}}
+        self.assertEqual(home_margins(side, "DSI-1")["bottom"], 40)
+        # a panel without it (the keyboard docked there, laptop mode), or nothing known: none
+        self.assertEqual(set(home_margins(side, "DSI-2").values()), {0})
+        self.assertEqual(set(home_margins(None, "DSI-1").values()), {0})
+        # nonsense is ignored
+        for bad in (
+            {"edge": "middle", "room": 40},
+            {"edge": "right", "room": "40"},
+            {"edge": "right", "room": 4000},
+            "x",
+        ):
+            self.assertEqual(set(home_margins({"DSI-1": bad}, "DSI-1").values()), {0})
 
     def test_one_panel_has_the_whole_bar(self):
         roles = layout_roles([("DSI-1", 0, 0)])

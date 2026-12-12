@@ -25,6 +25,7 @@ from .barmodel import (
     content_roles,
     distinct_apps,
     front_window,
+    home_margins,
     layout_roles,
     role_content,
     windows_from_state,
@@ -140,8 +141,23 @@ class FolioHome:
             shell.app, monitor, LayerShell.Layer.BACKGROUND, "duo-folio-home", EVERY, -1
         )
         self.window.set_child(child)
-        # The handle, the app drawer and the notification shade are duo-wc's own
-        # (compositor/duo-wc/src/handle.rs, dockstate.rs, shadestate.rs).
+        # The taskbar, the app drawer and the notification shade are duo-wc's own
+        # (compositor/duo-wc/src/taskbar.rs, dockstate.rs, shadestate.rs).
+        self.margins = {}
+
+    def set_margins(self, margins: dict) -> None:
+        """Keep clear of duo-wc's taskbar (barmodel.home_margins): the layer's margins."""
+        if margins == self.margins:
+            return
+        self.margins = dict(margins)
+        edges = {
+            "top": LayerShell.Edge.TOP,
+            "bottom": LayerShell.Edge.BOTTOM,
+            "left": LayerShell.Edge.LEFT,
+            "right": LayerShell.Edge.RIGHT,
+        }
+        for name, edge in edges.items():
+            LayerShell.set_margin(self.window, edge, margins.get(name, 0))
 
     def present(self) -> None:
         self.window.present()
@@ -342,6 +358,14 @@ def _build_class():
             self._relayout(refresh=False)
             super().refresh()
 
+        def keep_clear_of_taskbar(self) -> None:
+            """duo-wc's taskbar along the absolute bottom (its state's `taskbar`): the Journal
+            and Today keep clear of it, following the keyboard and laptop mode."""
+            taskbar = (self.wc_state or {}).get("taskbar")
+            for home in list(self.homes.values()):
+                if isinstance(home, FolioHome):
+                    home.set_margins(home_margins(taskbar, home.name))
+
         def _relayout(self, refresh: bool = True) -> bool:
             """The roles from the panels' layout now: the Journal on the first panel, Today on
             the second, the bar at the absolute top (stacked: the upper panel's), Today wide
@@ -442,6 +466,7 @@ def _build_class():
             super().on_event(message)
             if message.get("event") == "state" or isinstance(message.get("ok"), dict):
                 self._watch_notebook()
+                self.keep_clear_of_taskbar()
             if isinstance(message.get("ok"), dict):
                 # a (new) subscription: duo-wc may have started again with an empty shade
                 self.send_shade_notes()

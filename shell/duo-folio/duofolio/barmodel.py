@@ -215,6 +215,20 @@ def layout_roles(outputs: list[tuple[str, int, int]], taskbar: bool = False) -> 
     return Roles(first[0], second[0], stacked, taskbar)
 
 
+def home_margins(taskbar, output: str) -> dict[str, int]:
+    """The margins (logical px) that keep a home screen on `output` clear of duo-wc's taskbar,
+    from its state's `taskbar` ({panel: {"edge": ..., "room": px}}): the room on its edge, 0
+    elsewhere and for anything unexpected."""
+    out = {"top": 0, "bottom": 0, "left": 0, "right": 0}
+    room = taskbar.get(output) if isinstance(taskbar, dict) else None
+    if not isinstance(room, dict):
+        return out
+    edge, px = room.get("edge"), room.get("room")
+    if edge in out and type(px) is int and 0 <= px <= 200:
+        out[edge] = px
+    return out
+
+
 def role_content(
     role: str, window: WindowInfo | None, waiting: list[Waiting], finger_writes: bool
 ) -> BarContent:

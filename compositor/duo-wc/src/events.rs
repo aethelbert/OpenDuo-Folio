@@ -65,6 +65,12 @@
 //! `{"event":"keyboard_layout_added","layout":"de","variant":""}` (the shell
 //! adds it to the system's list).
 //!
+//! `taskbar` is the room Folio's taskbar keeps along each panel's absolute
+//! bottom (crate::taskbar, crate::handle): per panel its `edge` (`bottom`,
+//! `right`, `left`) and `room` (logical px); a panel without one is not
+//! listed. Folio keeps its home screens clear of it; its change is named
+//! `taskbar`.
+//!
 //! `idle_inhibit` names who keeps the screen from blanking by itself now (an
 //! idle inhibitor's app, the shell's idle hold's application names:
 //! [`crate::idle`]); empty while nobody does.
@@ -213,6 +219,17 @@ pub struct Snapshot {
     /// the shell is to ask, the panels a mirror shows, and the settings
     /// (crate::mirror).
     pub displays: crate::mirror::Summary,
+    /// The room Folio's taskbar keeps on each panel, by panel (none: not listed).
+    pub taskbar: BTreeMap<String, TaskbarRoom>,
+}
+
+/// The strip Folio's taskbar keeps along a panel's absolute bottom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskbarRoom {
+    /// The edge: `bottom`, `right`, `left` (crate::gesture::Edge::name).
+    pub edge: String,
+    /// Its depth (logical px).
+    pub room: i32,
 }
 
 /// What differs between two snapshots, by the names subscribers filter on.
@@ -290,6 +307,9 @@ pub fn changes(old: &Snapshot, new: &Snapshot) -> Vec<&'static str> {
     if old.keyboard != new.keyboard {
         changed.push("keyboard");
     }
+    if old.taskbar != new.taskbar {
+        changed.push("taskbar");
+    }
     changed
 }
 
@@ -346,7 +366,19 @@ mod tests {
             },
             keyboard: crate::kbdlayout::Summary::default(),
             displays: crate::mirror::Summary::default(),
+            taskbar: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn the_taskbars_room_is_its_own_change() {
+        // Folio keeps its home screens clear of it (stacked: the right edge, 40 px)
+        let mut new = base();
+        new.taskbar.insert("DSI-1".into(), TaskbarRoom { edge: "right".into(), room: 40 });
+        assert_eq!(changes(&base(), &new), vec!["taskbar"]);
+        let json = serde_json::to_value(&new).unwrap();
+        assert_eq!(json["taskbar"]["DSI-1"]["edge"], "right");
+        assert_eq!(json["taskbar"]["DSI-1"]["room"], 40);
     }
 
     #[test]
