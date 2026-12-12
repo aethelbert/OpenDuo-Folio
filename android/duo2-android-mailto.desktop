@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mail in Android
+Comment=Opens mail links in Android's mail app (Outlook)
+Exec=duo2-android-mailto %u
+MimeType=x-scheme-handler/mailto;
+NoDisplay=true
+Terminal=false

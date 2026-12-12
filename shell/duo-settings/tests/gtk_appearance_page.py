@@ -95,10 +95,13 @@ def main():
     for want in ("Interface colours", "Accent", "Surfaces", "Secondary text"):
         if not any(want in (s or "") for s in t):
             failures.append("missing: " + want)
-    if page.preset.get_selected() != page.colour_presets.index("night"):
-        failures.append("no file: not Night (%d)" % page.preset.get_selected())
+    if page.preset.get_selected() != page.colour_presets.index("mica"):
+        failures.append("no file: not Mica (%d)" % page.preset.get_selected())
     page.preset.set_selected(page.colour_presets.index("plum"))
     spin(200)
+    # a dark palette: the apps' style comes along (light by default, dark now)
+    if page.style.get_selected() != 0:
+        failures.append("Plum left the apps' style at %d" % page.style.get_selected())
     try:
         with open(cp.PATH) as f:
             data = json.load(f)

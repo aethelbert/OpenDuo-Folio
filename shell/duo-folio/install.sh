@@ -23,7 +23,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=../../scripts/lib/remote.sh
 . "$here/../../scripts/lib/remote.sh"
 
-packages="fonts-manrope python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0
+packages="fonts-manrope fonts-inter fonts-ebgaramond python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0
 gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0"
 
 restart_shell() {

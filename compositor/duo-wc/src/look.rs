@@ -3,8 +3,10 @@
 //! The owner picks the colours in Settings > Appearance (duo-settings colourprefs.py writes
 //! `$XDG_CONFIG_HOME/duo-folio/colours.json`; Folio's own GTK screens read the same file). duo-wc
 //! looks at the file at most every [`CHECK_EVERY`] ([`refresh`]) and draws with what it holds
-//! from then on; a role the file lacks or gets wrong keeps Night's colour. The Journal's paper
-//! and the keyboard's Paper theme keep their own colours: paper is paper.
+//! from then on; a role the file lacks or gets wrong keeps the default's colour: [`Palette::MICA`],
+//! the design the owner chose on 2026-12-12 (Fluent's structure in modern paper's colours: warm
+//! mica, cards, ink, one vermilion accent). Night stays a preset. The Journal's paper and the
+//! keyboard's Paper theme keep their own colours: paper is paper.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
@@ -26,7 +28,7 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(2);
 /// The interface's colours, by role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
-    /// The deepest: the keyboard's ground, the drawer's shadow (OLED black on Night).
+    /// The deepest: the keyboard's ground, the drawer's shadow (OLED black on Night, mica on Mica).
     pub background: Rgb,
     /// The glass of the shade, the dock and the drawer; the slabs.
     pub surface: Rgb,
@@ -51,7 +53,19 @@ pub const fn rgb(hex: u32) -> Rgb {
 }
 
 impl Palette {
-    /// Folio's own colours (the mockups' Night), the default.
+    /// The design chosen on 2026-12-12 (the canvas's E, "Fluent x modern paper"), the default:
+    /// a warm mica ground, paper glass, white cards, ink text, vermilion for what is on.
+    pub const MICA: Palette = Palette {
+        background: rgb(0xEEEAE6),
+        surface: rgb(0xFAF8F4),
+        raised: rgb(0xFFFDFA),
+        text: rgb(0x141414),
+        muted: rgb(0x6B665E),
+        accent: rgb(0xC43D18),
+        attention: rgb(0xB7791F),
+    };
+
+    /// The mockups' Night (Folio's first colours), a preset.
     pub const NIGHT: Palette = Palette {
         background: rgb(0x050810),
         surface: rgb(0x1B2440),
@@ -61,6 +75,12 @@ impl Palette {
         accent: rgb(0x2E7D74),
         attention: rgb(0xE0A33A),
     };
+
+    /// Whether the ground is light (dark text and icons on it).
+    pub fn is_light(&self) -> bool {
+        let [r, g, b] = self.background;
+        0.299 * r + 0.587 * g + 0.114 * b > 0.5
+    }
 
     /// The text colour as bytes: the tint of the symbolic icons.
     pub fn tint(&self) -> [u8; 3] {
@@ -83,7 +103,7 @@ impl Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Palette::NIGHT
+        Palette::MICA
     }
 }
 
@@ -113,9 +133,9 @@ pub fn hex(s: &str) -> Option<Rgb> {
 }
 
 /// The colours a file's JSON holds: `{"surface": "#1B2440", ...}` (see [`ROLES`]; other keys,
-/// such as Settings' `preset`, are left alone). Anything missing or wrong: Night's.
+/// such as Settings' `preset`, are left alone). Anything missing or wrong: the default's.
 pub fn parse(json: &str) -> Palette {
-    let mut p = Palette::NIGHT;
+    let mut p = Palette::MICA;
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(json) else {
         return p;
     };
@@ -134,12 +154,12 @@ pub fn path() -> PathBuf {
     crate::dockprefs::config_home().join("duo-folio").join("colours.json")
 }
 
-/// The colours `path` holds (Night without a file).
+/// The colours `path` holds (the default without a file).
 pub fn read_from(path: &Path) -> Palette {
-    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or(Palette::NIGHT)
+    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or(Palette::MICA)
 }
 
-static CURRENT: RwLock<Palette> = RwLock::new(Palette::NIGHT);
+static CURRENT: RwLock<Palette> = RwLock::new(Palette::MICA);
 /// When the file was last looked at, and its time then.
 static SEEN: Mutex<(Option<Instant>, Option<SystemTime>)> = Mutex::new((None, None));
 
@@ -191,18 +211,18 @@ mod tests {
         let p = parse(r##"{"preset": "plum", "accent": "#9C6ADE", "surface": "#261B33"}"##);
         assert_eq!(p.accent, rgb(0x9C6ADE));
         assert_eq!(p.surface, rgb(0x261B33));
-        // the rest stays Night
-        assert_eq!(p.text, Palette::NIGHT.text);
-        assert_eq!(p.attention, Palette::NIGHT.attention);
+        // the rest stays the default's
+        assert_eq!(p.text, Palette::MICA.text);
+        assert_eq!(p.attention, Palette::MICA.attention);
     }
 
     #[test]
-    fn a_wrong_file_or_role_keeps_night() {
-        assert_eq!(parse("not json"), Palette::NIGHT);
-        assert_eq!(parse("[1, 2]"), Palette::NIGHT);
+    fn a_wrong_file_or_role_keeps_the_default() {
+        assert_eq!(parse("not json"), Palette::MICA);
+        assert_eq!(parse("[1, 2]"), Palette::MICA);
         let p = parse(r##"{"accent": "teal", "text": 12, "raised": "#000000"}"##);
-        assert_eq!(p.accent, Palette::NIGHT.accent);
-        assert_eq!(p.text, Palette::NIGHT.text);
+        assert_eq!(p.accent, Palette::MICA.accent);
+        assert_eq!(p.text, Palette::MICA.text);
         assert_eq!(p.raised, [0.0, 0.0, 0.0]);
     }
 
@@ -223,6 +243,7 @@ mod tests {
     #[test]
     fn the_icons_take_the_text_colour() {
         assert_eq!(Palette::NIGHT.tint(), [0xEE, 0xF1, 0xF7]);
+        assert_eq!(Palette::MICA.tint(), [0x14, 0x14, 0x14]);
     }
 
     #[test]
@@ -232,7 +253,16 @@ mod tests {
     }
 
     #[test]
-    fn no_file_is_night() {
-        assert_eq!(read_from(Path::new("/nonexistent/colours.json")), Palette::NIGHT);
+    fn no_file_is_the_new_design() {
+        // the owner, 2026-12-12: "apply this new design" (the canvas's E, Fluent x modern paper)
+        assert_eq!(read_from(Path::new("/nonexistent/colours.json")), Palette::MICA);
+        assert_eq!(Palette::default(), Palette::MICA);
+    }
+
+    #[test]
+    fn mica_is_light_and_night_is_dark() {
+        assert!(Palette::MICA.is_light());
+        assert!(!Palette::NIGHT.is_light());
+        assert_eq!(Palette::MICA.accent, rgb(0xC43D18));
     }
 }

@@ -54,7 +54,7 @@ pub fn start(state: &mut DuoWc) {
 pub fn handle_sample(edge: crate::gesture::Edge, size: (i32, i32), scale: f64) -> (i32, i32, i32, i32) {
     use crate::gesture::Edge;
     let (w, h) = size;
-    let inside = ((crate::handle::ROOM + 3.0) * scale).round() as i32 + 4;
+    let inside = ((crate::taskbar::THICK + 3.0) * scale).round() as i32 + 4;
     match edge {
         Edge::Right => (w - inside, h / 10, 4, h - 2 * (h / 10)),
         Edge::Left => (inside - 4, h / 10, 4, h - 2 * (h / 10)),
@@ -193,7 +193,7 @@ mod tests {
         // stacked (the absolute bottom at the right): a thin strip just inside the window, left
         // of the handle's strip, down the middle of the panel; physical px at scale 2.5
         let (x, y, w, h) = handle_sample(Edge::Right, (1892, 1344), 2.5);
-        let room = (crate::handle::ROOM * 2.5).round() as i32;
+        let room = (crate::taskbar::THICK * 2.5).round() as i32;
         assert!(x + w <= 1892 - room && x >= 1892 - room - 20, "{x} {w}");
         assert!(y >= 100 && y + h <= 1344 - 100);
         // at the bottom: above the strip, across the middle

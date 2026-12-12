@@ -282,8 +282,10 @@ pub fn folio() -> Look {
     } else {
         crate::look::mix(ui.background, ui.surface, 0.4)
     };
+    // a light palette (Mica) frosts the home screen instead of darkening it (premultiplied)
+    let (shade, alpha) = if ui.is_light() { (0.62, 0.62) } else { (0.5, 0.5) };
     Look {
-        background: [night[0] * 0.5, night[1] * 0.5, night[2] * 0.5, 0.5],
+        background: [night[0] * shade, night[1] * shade, night[2] * shade, alpha],
         placeholder: crate::look::rgba(ui.surface, 1.0),
         accent: crate::look::rgba(ui.accent, 1.0),
         radius: 0.0,

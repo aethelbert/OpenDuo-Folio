@@ -17,6 +17,10 @@ class Feels(unittest.TestCase):
         self.assertEqual(haptics.event_for("overview"), "button-pressed")
         self.assertEqual(haptics.event_for("close"), "window-close")
 
+    def test_a_taskbar_button_is_felt(self):
+        # duo-wc's taskbar (2026-12-12): the launcher, multitasking, an app, the status
+        self.assertEqual(haptics.event_for("tap"), "button-pressed")
+
     def test_anything_else_plays_nothing(self):
         for feel in (None, "", "ring", 3, "phone-incoming-call"):
             self.assertIsNone(haptics.event_for(feel))

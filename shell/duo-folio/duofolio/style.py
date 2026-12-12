@@ -7,7 +7,9 @@ turned into logical px with `tokens.px`.
 from . import tokens
 from .tokens import px
 
-FONT = 'Manrope, "Cantarell", sans-serif'
+FONT = 'Inter, Manrope, "Cantarell", sans-serif'
+# Display type (the date, big numbers): a serif, as the design's paper is (EB Garamond).
+SERIF = '"EB Garamond", "EB Garamond 12", Georgia, serif'
 
 JOURNAL = """
 .folio-journal { background: %(PAPER)s; color: %(INK)s; font-family: %(font)s; }
@@ -35,24 +37,24 @@ JOURNAL = """
 TODAY = """
 .folio-today { background: %(NIGHT)s; color: %(TEXT)s; font-family: %(font)s; }
 .folio-today.wide .folio-weekday { font-size: %(p48)dpx; }
-.folio-weekday { font-size: %(p64)dpx; font-weight: 200; letter-spacing: -0.03em; color: %(TEXT)s; }
+.folio-weekday { font-family: %(serif)s; font-size: %(p64)dpx; font-weight: 400; color: %(TEXT)s; }
 .folio-dateline { font-size: %(p16)dpx; color: %(MIST)s; }
-.folio-section { font-size: %(p11)dpx; font-weight: 700; letter-spacing: 0.16em; color: %(DIM)s; }
+.folio-section { font-size: %(p11)dpx; font-weight: 600; letter-spacing: 0.08em; color: %(MIST)s; }
 .folio-empty { font-size: %(p13)dpx; color: %(MIST)s; }
 .folio-ink-chip { background: %(PAPER)s; border-radius: 8px; padding: 4px; }
 .folio-struck { opacity: 0.4; }
 .folio-bar-amber { background: %(AMBER_TEXT)s; border-radius: 2px; min-width: 3px; }
-.folio-tick { min-width: 44px; min-height: 44px; padding: 0; border-radius: 8px; border: none;
-  background: %(SLAB)s; color: %(TIDE_LIGHT)s; box-shadow: none; }
-.folio-slab { background: %(SLAB)s; border-radius: 8px; padding: %(p12)dpx %(p14)dpx; border: none;
-  box-shadow: none; color: %(TEXT)s; }
-.folio-slab-label { font-size: %(p12)dpx; font-weight: 600; color: %(MIST)s; }
-.folio-slab-main { font-size: %(p15)dpx; font-weight: 600; color: %(TEXT)s; }
-.folio-slab-sub { font-size: %(p13)dpx; color: #C3CADA; }
-.folio-badge { background: %(AMBER_TEXT)s; color: #1B1405; border-radius: 8px; font-size: %(p11)dpx;
+.folio-tick { min-width: 44px; min-height: 44px; padding: 0; border-radius: 8px;
+  border: 1px solid %(HAIRLINE)s; background: %(CARD)s; color: %(TIDE_LIGHT)s; box-shadow: none; }
+.folio-slab { background: %(CARD)s; border-radius: 8px; padding: %(p12)dpx %(p14)dpx;
+  border: 1px solid %(HAIRLINE)s; box-shadow: 0 2px 6px %(SHADOW_SOFT)s; color: %(TEXT)s; }
+.folio-slab-label { font-size: %(p12)dpx; font-weight: 500; color: %(MIST)s; }
+.folio-slab-main { font-family: %(serif)s; font-size: %(p18)dpx; font-weight: 400; color: %(TEXT)s; }
+.folio-slab-sub { font-size: %(p13)dpx; color: %(SUB)s; }
+.folio-badge { background: %(AMBER_TEXT)s; color: %(ON_AMBER)s; border-radius: 8px; font-size: %(p11)dpx;
   font-weight: 700; min-width: %(p20)dpx; min-height: %(p20)dpx; padding: 0 6px; }
-.folio-big { font-size: %(p34)dpx; font-weight: 200; color: %(TEXT)s; }
-.folio-slab progressbar trough { min-height: 3px; background: #2C3756; border-radius: 2px;
+.folio-big { font-family: %(serif)s; font-size: %(p34)dpx; font-weight: 400; color: %(TEXT)s; }
+.folio-slab progressbar trough { min-height: 3px; background: %(TROUGH)s; border-radius: 2px;
   border: none; box-shadow: none; outline: none; }
 .folio-slab progressbar progress { min-height: 3px; background: %(TIDE_LIGHT)s; border-radius: 2px;
   border: none; box-shadow: none; }
@@ -93,8 +95,8 @@ POWER = """
 # banners, volume display, SIM PIN dialog, overview labels and questions, in Folio's palette,
 # type and shapes (this stylesheet ranks above duo-shell's).
 CLASSIC = """
-.banner-card { background-color: %(SLAB)s; color: %(TEXT)s; border: none; border-radius: 8px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); font-family: %(font)s; }
+.banner-card { background-color: %(CARD)s; color: %(TEXT)s; border: 1px solid %(HAIRLINE)s;
+  border-radius: 8px; box-shadow: 0 8px 16px %(SHADOW)s; font-family: %(font)s; }
 .banner-card.critical { border: 1px solid %(AMBER)s; }
 .banner-card .app { color: %(AMBER_TEXT)s; font-weight: 700; }
 .banner-card .when { color: %(MIST)s; }
@@ -123,7 +125,18 @@ def _values() -> dict:
         if n.isupper() and isinstance(getattr(tokens, n), str)
     }
     values["font"] = FONT
-    for size in (8, 10, 11, 12, 13, 14, 15, 16, 20, 22, 26, 34, 48, 64):
+    values["serif"] = SERIF
+    # shades of the interface's colours the stylesheet needs (light or dark)
+    values["SUB"] = tokens.mix(tokens.TEXT, tokens.MIST, 0.4)
+    values["TROUGH"] = tokens.mix(tokens.SLAB, tokens.TEXT, 0.12)
+    values["ON_AMBER"] = "#FFFFFF" if tokens.is_light() else "#1B1405"
+    # cards: paper on a light ground with a hairline (design E), Night's slabs on a dark one
+    light = tokens.is_light()
+    values["CARD"] = tokens.RAISED if light else tokens.SLAB
+    values["HAIRLINE"] = tokens.mix(values["CARD"], tokens.TEXT, 0.08)
+    values["SHADOW"] = "rgba(0, 0, 0, %s)" % ("0.10" if light else "0.45")
+    values["SHADOW_SOFT"] = "rgba(0, 0, 0, %s)" % ("0.05" if light else "0")
+    for size in (8, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 26, 34, 48, 64):
         values["p%d" % size] = px(size)
     return values
 

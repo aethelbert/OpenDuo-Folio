@@ -163,7 +163,8 @@ pub struct Dock {
     apps: Option<Apps>,
     icons: Option<IconWorker>,
     pending: HashSet<IconKey>,
-    painter: Painter,
+    /// The drawer's pictures, and the taskbar's (crate::taskbar draws with it: the apps' icons).
+    pub(crate) painter: Painter,
     /// The samples of the finger pulling the drawer in.
     pull_samples: Vec<(Instant, f64)>,
     drawer: Option<Drawer>,
@@ -305,6 +306,17 @@ pub fn in_front(namespace: &str, shade_open: bool) -> bool {
     }
 }
 
+/// `r` without a strip `room` deep along its `edge`.
+pub fn off_strip(r: Rect, edge: Edge, room: f64) -> Rect {
+    let room = room.clamp(0.0, r.w.min(r.h));
+    match edge {
+        Edge::Bottom => Rect::new(r.x, r.y, r.w, r.h - room),
+        Edge::Top => Rect::new(r.x, r.y + room, r.w, r.h - room),
+        Edge::Right => Rect::new(r.x, r.y, r.w - room, r.h),
+        Edge::Left => Rect::new(r.x + room, r.y, r.w - room, r.h),
+    }
+}
+
 /// A key for the panels' layout: a turn, a fold or a panel going dark changes it.
 pub fn layout_key(panels: &[Panel]) -> String {
     panels.iter().map(|p| format!("{}:{:?}:{:?};", p.name, p.rect, p.edge)).collect()
@@ -420,17 +432,20 @@ impl Dock {
 }
 
 impl DuoWc {
-    /// The panels the drawer may open on (lit, in use), with their bottom edges.
+    /// The panels the drawer may open on (lit, in use), with their bottom edges; the taskbar's
+    /// strip taken off along them (the drawer comes out of the taskbar, as a start menu does).
     fn dock_panels(&self) -> Vec<Panel> {
         self.outputs
             .iter()
             .filter(|o| o.name().starts_with("DSI") && self.is_lit(&o.name()) && self.pose.in_use(&o.name()))
             .filter_map(|o| {
                 let g = self.space.output_geometry(o)?;
+                let edge = self.home_edge(&o.name());
+                let full = Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64);
                 Some(Panel {
                     name: o.name(),
-                    rect: Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64),
-                    edge: self.home_edge(&o.name()),
+                    rect: off_strip(full, edge, self.handle_room(&o.name()) as f64),
+                    edge,
                 })
             })
             .collect()
@@ -472,6 +487,57 @@ impl DuoWc {
             && !self.laptop_on()
     }
 
+    /// The settings and the app list, read again when changed; the icon thread started (the
+    /// taskbar's way in: crate::taskbar).
+    pub fn dock_refresh_now(&mut self) {
+        self.dock_refresh();
+    }
+
+    /// The apps installed (as last read).
+    pub fn dock_app_list(&self) -> Vec<crate::apps::App> {
+        self.dock.apps.as_ref().map(|a| a.list.clone()).unwrap_or_default()
+    }
+
+    /// The favourites shown (`dock.json`'s `pinned`, not hidden, installed).
+    pub fn dock_favourites(&self) -> Vec<String> {
+        let apps = self.dock.apps.as_ref();
+        self.dock
+            .prefs
+            .pinned
+            .iter()
+            .filter(|id| !self.dock.prefs.hidden.contains(id) && apps.is_some_and(|a| a.get(id).is_some()))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the drawer's painter (the taskbar draws with it too) keeps an image.
+    pub fn dock_has_image(&self, key: &str) -> bool {
+        self.dock.painter.has_image(key)
+    }
+
+    /// Keep an image in the drawer's painter.
+    pub fn dock_set_image(&mut self, key: &str, pixels: &[u8], size: (i32, i32)) {
+        self.dock.painter.set_image(key, pixels, size);
+    }
+
+    /// Ask for the icons of `ids` at `px` pixels (the drawer's shape) where not drawn or asked
+    /// for yet; the image key of an app's icon at that size.
+    pub fn dock_want_icons(&mut self, ids: &[String], px: u32) -> Box<dyn Fn(&str) -> String> {
+        let shape = self.dock.prefs.shape;
+        for id in ids {
+            let key = IconKey { app: id.clone(), size_px: px, shape, tint: None };
+            if self.dock.painter.has_image(&icon_key(id, px, shape)) || self.dock.pending.contains(&key) {
+                continue;
+            }
+            let icon = self.dock.apps.as_ref().and_then(|a| a.get(id)).and_then(|a| a.icon.clone());
+            if let Some(worker) = self.dock.icons.as_ref() {
+                worker.request(key.clone(), icon);
+                self.dock.pending.insert(key);
+            }
+        }
+        Box::new(move |id: &str| icon_key(id, px, shape))
+    }
+
     /// The settings and the app list, read again when changed; the icon thread started.
     fn dock_refresh(&mut self) {
         let mtime = dockprefs::mtime();
@@ -503,7 +569,7 @@ impl DuoWc {
         let name = icon_key(&key.app, key.size_px, key.shape);
         self.dock.painter.set_image(&name, &pixels, (key.size_px as i32, key.size_px as i32));
         self.dock.pending.remove(&key);
-        if self.dock.up() || self.dock.animating(Instant::now()) {
+        if self.dock.up() || self.dock.animating(Instant::now()) || !self.taskbar.hits.is_empty() {
             self.queue_redraw_all();
         }
     }

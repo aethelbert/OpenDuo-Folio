@@ -16,9 +16,13 @@ class Generate(unittest.TestCase):
         css = theme.gtk4_css()
         self.assertTrue(css.startswith(theme.MARK))
         self.assertIn("prefers-color-scheme: dark", css)
+        # the interface is light (Mica): the light look is its colours, the dark one Night's
+        self.assertEqual(theme.light()["window_bg"], tokens.NIGHT)
+        self.assertEqual(theme.light()["card_bg"], tokens.RAISED)
+        self.assertEqual(theme.dark()["window_bg"], "#0F1526")
         self.assertIn("--window-bg-color: %s" % tokens.NIGHT, css)
+        self.assertIn("--window-bg-color: #0F1526", css)
         self.assertIn("--accent-bg-color: %s" % tokens.TIDE, css)
-        self.assertIn("--window-bg-color: %s" % tokens.PAPER, css)  # light: paper
         self.assertIn("@define-color window_bg_color", css)  # older libadwaita names too
         # apps are square: no rounded window corners (the owner)
         self.assertIn("--window-radius: 0px", css)
@@ -30,7 +34,12 @@ class Generate(unittest.TestCase):
         kde = theme.kdeglobals()
         self.assertTrue(kde.startswith("#Folio theme"))
         self.assertIn("[Colors:Window]", kde)
-        self.assertIn("BackgroundNormal=15,21,38", kde)  # NIGHT as r,g,b
+        r, g, b = (int(tokens.NIGHT[i : i + 2], 16) for i in (1, 3, 5))
+        self.assertIn("BackgroundNormal=%d,%d,%d" % (r, g, b), kde)  # the interface's, as r,g,b
+
+    def test_the_type_is_inter(self):
+        self.assertIn(("org.gnome.desktop.interface", "font-name", "'Inter 11'"), theme.SETTINGS)
+        self.assertIn("font-family: Inter,", theme.gtk4_css())
 
 
 class ApplyRemove(unittest.TestCase):

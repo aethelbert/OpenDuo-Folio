@@ -536,9 +536,10 @@ pub struct DuoWc {
     pub dock: crate::dockstate::Dock,
     /// Folio's notification shade, drawn and driven by duo-wc (crate::shadestate).
     pub shade: crate::shadestate::Shade,
-    /// The handle's pill (crate::handle).
-    pub handle_gfx: crate::fx::Gfx,
-    /// The strips kept clear for the handle at the panels' bottoms (crate::handle), per output.
+    /// Folio's taskbar at the device's absolute bottom (crate::taskbar).
+    pub taskbar: crate::taskbar::Bar,
+    /// The strips kept clear for the taskbar at the panels' absolute bottoms (crate::handle), per
+    /// output.
     pub handle_rooms: Vec<(String, i32)>,
     /// The colour of the app beside each panel's handle strip (crate::tint), per output.
     pub handle_tints: Vec<(String, [u8; 3])>,
@@ -1843,8 +1844,7 @@ impl DuoWc {
         let carry = self.carry_plan(output);
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
-        let handle_plan = self.handle_plan(&output.name());
-        let handle_fill = self.handle_fill(&output.name());
+        let taskbar = self.taskbar_plan(&output.name());
         let folio_glass = self.folio_shell();
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;
         // The pointer's cursor, in front of everything (crate::pointer).
@@ -1856,12 +1856,11 @@ impl DuoWc {
             has_pointer,
         );
         let scale_h = output.current_scale().fractional_scale();
-        let mut osk = crate::handle::elements(
-            &mut self.handle_gfx,
+        let mut osk = crate::taskbar::elements(
+            &mut self.dock.painter,
             &mut device.renderer,
             &output.name(),
-            &handle_plan,
-            handle_fill,
+            &taskbar,
             scale_h,
         );
         osk.extend(self.osk.elements(&mut device.renderer, output));

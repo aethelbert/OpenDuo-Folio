@@ -59,6 +59,27 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
   physical one to Android, at every Android start) is left out of the list
   (duo-shell's `notifystore.unwanted`).
 
+## Outlook (2026-12-12)
+
+For mail and the calendar in Outlook for Android, the rest of the phone
+meets it half-way:
+
+- Android's light or dark follows Settings > Appearance, which is light by
+  default and follows the interface colours chosen (Folio's Mica is light), so
+  Outlook looks like the interface round it.
+- Mail links (`mailto:`) in Linux apps open a new message in Android's mail
+  app: `duo2-android-mailto` (installed by `android/install-files.sh`, the
+  system's handler in `/etc/xdg/mimeapps.list` unless one is named there; a
+  user's own `~/.config/mimeapps.list` wins). With Android stopped it opens
+  Outlook first and hands the link over once Android has booted (at most
+  90 s). Android picks the app: Outlook, or the default mail app if the
+  owner set another.
+- Outlook is the first of duo-wc's default favourites when Android has it
+  (only where no favourites were saved yet).
+
+Tested with unit tests only (`android/tests/test_android_mailto.py`, a fake
+`waydroid`); not yet tried on the phone.
+
 ## Measured
 
 The GPU is hardware (`GLES: freedreno, FD660, OpenGL ES 3.2 Mesa`, not

@@ -105,6 +105,11 @@ class AppearancePage(Page):
         colours = dict(cp.PRESETS[self.colour_presets[index]][1])
         self.save_colours(colours)
         self.show_colours(colours)
+        # the apps come along: light with a light palette, dark with a dark one
+        mode = ap.mode_for_colours(STYLES[self.style.get_selected()], cp.is_light(colours))
+        if mode != STYLES[self.style.get_selected()]:
+            select_quietly(self.style, STYLES.index(mode))
+            self.changed()
 
     def colour_chosen(self, button, _pspec, role):
         if self._colours_quiet:

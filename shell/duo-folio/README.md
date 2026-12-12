@@ -35,16 +35,20 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   the drawer, over an app too.
 - **The app drawer** (2026-11-21) is duo-wc's own, drawn and driven in Rust
   (`compositor/duo-wc/src/dockstate.rs`, compositor/duo-wc/README.md "Folio's app drawer and
-  the handle"): a swipe from the absolute bottom opens it (held stacked or one screen sideways,
+  the taskbar"): a swipe from the absolute bottom opens it (held stacked or one screen sideways,
   over an app too; upright, over an app the swipe carries the app and a short one opens the
   drawer), a sheet coming in from that edge, never the whole screen; a swipe back towards it puts
   it away. The favourites come first with a line under them (hold an icon: Add to favourites,
   Remove from favourites, Hide); search with Folio's keyboard. The dock it once had is gone: its
   pinned apps are the favourites. Settings > App drawer sets the grids, the icon size, names and
-  shape, and the hidden apps. The handle is a thin pill in a 14 px strip along the absolute bottom
-  that the windows keep clear of, filled with the colour of the app beside it (as the status bar
-  is). Tried on the phone stacked with synthetic touches; not side by side or one screen
-  sideways.
+  shape, and the hidden apps. Tried on the phone stacked with synthetic touches; not side by
+  side or one screen sideways.
+- **The taskbar** (2026-12-12, design E "Fluent and modern paper"; duo-wc's `taskbar.rs`, in
+  place of the thin handle) runs along the absolute bottom: the launcher, multitasking and the
+  favourite and running apps where it starts, the clock, battery, network and a notification
+  dot (they open the shade) at its far end; beside an app it takes the app's colour. Folio's top
+  status bar is gone from the phone's panels (`barmodel.Roles.taskbar`): Today and the Journal
+  start at the top. Not yet tried on the phone.
 - **Swipe up and pause (450 ms)**: multitasking, felt (a haptic tick), one scrolling column of cards per screen (along
   the hinge; stacked one column over both); a card swiped left or right closes, felt too (the
   owner, 2026-11-21: stacked and side by side, either way). The haptics are duo-wc's `haptic`

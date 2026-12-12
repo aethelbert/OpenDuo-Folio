@@ -57,9 +57,10 @@ impl IconSize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Shape {
     /// As each app draws it.
-    #[default]
     App,
-    /// On a rounded-square plate.
+    /// On a rounded-square plate (the default: every app the same shape on the interface's
+    /// cards, the owner's "theme appropriate" icons, 2026-12-12).
+    #[default]
     Squircle,
     /// On a round plate.
     Circle,
@@ -135,15 +136,17 @@ impl Default for Prefs {
             side: SIDE,
             icon_size: IconSize::Medium,
             labels: true,
-            shape: Shape::App,
+            shape: Shape::Squircle,
             hidden: Vec::new(),
         }
     }
 }
 
 /// Pinned when there is nothing to seed from: the first four of these that are installed
-/// (the classic dock's own defaults, duo-shell's `dockmodel.DEFAULT_PINNED`).
-pub const DEFAULT_PINNED: [&str; 7] = [
+/// (the classic dock's own defaults, duo-shell's `dockmodel.DEFAULT_PINNED`, after Outlook for
+/// Android).
+pub const DEFAULT_PINNED: [&str; 8] = [
+    "waydroid.com.microsoft.office.outlook.desktop",
     "foot.desktop",
     "org.gnome.Console.desktop",
     "org.gnome.TextEditor.desktop",
@@ -291,7 +294,7 @@ mod tests {
     fn defaults_when_missing_or_bad() {
         let d = Prefs::default();
         assert_eq!((d.stacked, d.side), (Grid { columns: 5, rows: 8 }, Grid { columns: 4, rows: 6 }));
-        assert_eq!((d.icon_size, d.labels, d.shape), (IconSize::Medium, true, Shape::App));
+        assert_eq!((d.icon_size, d.labels, d.shape), (IconSize::Medium, true, Shape::Squircle));
         assert!(d.pinned.is_empty() && d.hidden.is_empty());
         assert_eq!(parse(""), d);
         assert_eq!(parse("{\"grid\":7}"), d);
@@ -342,6 +345,10 @@ mod tests {
         let all = |_: &str| true;
         let p = load_from(&dir.join("none.json"), &dir.join("none-either.json"), &all);
         assert_eq!(p.pinned.len(), 4);
+        assert_eq!(p.pinned[0], "waydroid.com.microsoft.office.outlook.desktop");
+        // Outlook first when Android has it, else the classic defaults
+        let no_outlook = |id: &str| !id.starts_with("waydroid.");
+        let p = load_from(&dir.join("none.json"), &dir.join("none-either.json"), &no_outlook);
         assert_eq!(p.pinned[0], "foot.desktop");
         // a file that exists is taken as it is, even with nothing pinned
         let file = dir.join("dock.json");

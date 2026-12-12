@@ -102,7 +102,10 @@ class FolioBar:
             self.shell.link.request("shade", action="open", output=self.name)
 
     def present(self) -> None:
-        self.window.present()
+        # not on a panel duo-wc's taskbar serves (barmodel.Roles.bar): no flash of a bar and
+        # its exclusive zone at the start
+        if self.shell._layout().bar(self.name) != "none":
+            self.window.present()
 
     def get_visible(self) -> bool:
         return self.window.get_visible()
@@ -270,12 +273,14 @@ def _build_class():
 
         def _layout(self) -> Roles:
             monitors = [self.monitors.get_item(i) for i in range(self.monitors.get_n_items())]
+            # duo-wc's taskbar carries the status on the phone's panels: no top bar there
             return layout_roles(
                 [
                     (m.get_connector(), m.get_geometry().x, m.get_geometry().y)
                     for m in monitors
                     if m.get_connector()
-                ]
+                ],
+                taskbar=True,
             )
 
         def make_bar(self, monitor):

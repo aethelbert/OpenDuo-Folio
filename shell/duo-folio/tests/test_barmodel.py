@@ -188,6 +188,15 @@ class Bar(unittest.TestCase):
         self.assertEqual(roles.bar("DSI-1"), "none")
         self.assertEqual(roles.bar("HDMI-A-1"), "none")
 
+    def test_with_the_taskbar_the_phones_panels_have_no_top_bar(self):
+        # design E (the owner, 2026-12-12): the status is on duo-wc's taskbar at the absolute
+        # bottom, the panels start with their content; a display plugged in keeps its rules
+        for outputs in ([("DSI-1", 0, 0), ("DSI-2", 600, 0)], [("DSI-1", 0, 600), ("DSI-2", 0, 0)]):
+            roles = layout_roles(outputs, taskbar=True)
+            self.assertEqual((roles.bar("DSI-1"), roles.bar("DSI-2")), ("none", "none"))
+        roles = layout_roles([("HDMI-A-1", 0, 0)], taskbar=True)
+        self.assertEqual(roles.bar("HDMI-A-1"), "all")
+
     def test_one_panel_has_the_whole_bar(self):
         roles = layout_roles([("DSI-1", 0, 0)])
         self.assertEqual(roles.bar("DSI-1"), "all")

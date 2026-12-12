@@ -526,11 +526,20 @@ pub(crate) fn touch_down(
     {
         return;
     }
-    if state.edge_swipe && !state.lock.locked {
+    // Folio's taskbar (crate::taskbar): a finger on it is held as at the absolute bottom, all
+    // of it as deep as the strip is: a tap is a button's (at the lift), a swipe in still the
+    // drawer's, held still multitasking.
+    let on_taskbar = !state.lock.locked && state.taskbar_strip_at(&output, location);
+    if (state.edge_swipe || on_taskbar) && !state.lock.locked {
         let roles = edge_roles(state, &output);
         let zone = state.edge_zone;
-        if let Some((edge, role)) = output_area(state, &output)
-            .and_then(|area| crate::gesture::edge_at_zone(area, location.x, location.y, roles.arms(), zone))
+        let home = on_taskbar.then(|| state.home_edge(&output));
+        if let Some((edge, role)) = home
+            .or_else(|| {
+                output_area(state, &output).and_then(|area| {
+                    crate::gesture::edge_at_zone(area, location.x, location.y, roles.arms(), zone)
+                })
+            })
             .and_then(|edge| roles.of(edge).map(|role| (edge, role)))
         {
             debug!(output, slot = slot_id, edge = edge.name(), role = role.name(), "touch held at an edge");
@@ -1115,9 +1124,16 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         // ... and on: the up below lifts it.
     }
     if let Some(held) = state.held_touches.remove(&slot_id) {
-        // Lifted before anything was decided: a tap at the edge. While Folio's shade is down it
-        // is the shade's, while its dock is up the dock's (a tap beside it puts it away), never
-        // the app's under them.
+        // Lifted before anything was decided: a tap at the edge. On Folio's taskbar its button's;
+        // while Folio's shade is down it is the shade's, while its dock is up the dock's (a tap
+        // beside it puts it away), never the app's under them.
+        if held.held.lifted() == Verdict::Release {
+            if let Some(hit) = state.taskbar_at(&held.output, held.start) {
+                state.touch_slots.remove(&slot_id);
+                state.taskbar_tap(&held.output, hit);
+                return;
+            }
+        }
         if held.held.lifted() == Verdict::Release
             && state.shade_open()
             && state.shade_touch_down(slot_id, &held.output, held.start)

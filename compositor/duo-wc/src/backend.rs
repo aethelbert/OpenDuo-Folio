@@ -731,22 +731,16 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     let ambient = ambient_now != crate::render::Ambient::Off;
     // X11's menus and tooltips (crate::xwayland).
     let x11_popups = state.x11_overlays();
-    // The handle at the device's hardware bottom (crate::handle), planned before the device is borrowed.
-    let handle_plan = state
+    // The taskbar at the device's hardware bottom (crate::taskbar), planned before the device is
+    // borrowed.
+    let taskbar = state
         .tty
         .surfaces()
         .iter()
         .find(|s| s.crtc == crtc)
         .map(|s| s.output.name())
-        .map(|n| state.handle_plan(&n))
+        .map(|n| state.taskbar_plan(&n))
         .unwrap_or_default();
-    let handle_fill = state
-        .tty
-        .surfaces()
-        .iter()
-        .find(|s| s.crtc == crtc)
-        .map(|s| s.output.name())
-        .and_then(|n| state.handle_fill(&n));
     // An ambient screen shows over a lock (only the shell's strip, on black).
     let locked = if ambient { None } else { locked };
     // A spanning window is paced (frame callbacks, presentation feedback) by
@@ -877,12 +871,11 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         mirror.unwrap_or_default()
     } else {
         let scale_h = output.current_scale().fractional_scale();
-        let mut osk = crate::handle::elements(
-            &mut state.handle_gfx,
+        let mut osk = crate::taskbar::elements(
+            &mut state.dock.painter,
             &mut device.renderer,
             &output.name(),
-            &handle_plan,
-            handle_fill,
+            &taskbar,
             scale_h,
         );
         osk.extend(state.osk.elements(&mut device.renderer, &output));

@@ -1,11 +1,12 @@
 """The Folio look for every app the phone runs, from Folio's tokens (one palette):
 
 - GTK 4 and libadwaita apps: ~/.config/gtk-4.0/gtk.css (libadwaita's colour variables and the
-  older @define-color names; Night when the system is dark, Paper when light: duo-appearance
-  keeps choosing which);
+  older @define-color names): the interface's own colours for the style they are (light with
+  Mica, the default), Night's or Paper's for the other one; duo-appearance keeps choosing which
+  style, and Settings brings it along with the colours chosen;
 - GTK 3 apps (and what follows GTK 3's colours: Firefox's widgets, Chromium in GTK mode):
-  ~/.config/gtk-3.0/gtk.css;
-- Qt and KDE apps: ~/.config/kdeglobals [Colors:*] (Night);
+  ~/.config/gtk-3.0/gtk.css, in the interface's colours;
+- Qt and KDE apps: ~/.config/kdeglobals [Colors:*], in the interface's colours;
 - no window buttons in title bars (the gestures close and move windows) and Folio's type, through
   gsettings; the values before are kept and put back by `remove`.
 
@@ -24,18 +25,21 @@ FILES = (".config/gtk-4.0/gtk.css", ".config/gtk-3.0/gtk.css", ".config/kdegloba
 STATE = ".local/state/duo-folio/theme.json"
 SETTINGS = (
     ("org.gnome.desktop.wm.preferences", "button-layout", ":"),
-    ("org.gnome.desktop.interface", "font-name", "'Manrope 11'"),
+    ("org.gnome.desktop.interface", "font-name", "'Inter 11'"),
 )
+FONT = "Inter, Manrope, Cantarell, sans-serif"
 
 
-def dark() -> dict:
-    """The dark look, in the interface's colours (tokens.apply_colours)."""
+def interface() -> dict:
+    """The look in the interface's colours (tokens.apply_colours), light or dark as they are:
+    on a light ground the content and the cards are its brightest colour, the paper."""
+    light = tokens.is_light()
     return {
         "window_bg": tokens.NIGHT,
         "window_fg": tokens.TEXT,
-        "view_bg": tokens.NIGHT,
-        "card_bg": tokens.SLAB,
-        "raised": tokens.RAISED,
+        "view_bg": tokens.RAISED if light else tokens.NIGHT,
+        "card_bg": tokens.RAISED if light else tokens.SLAB,
+        "raised": tokens.SLAB if light else tokens.RAISED,
         "dim": tokens.MIST,
         "accent_bg": tokens.TIDE,
         "accent": tokens.TIDE_LIGHT,
@@ -43,8 +47,27 @@ def dark() -> dict:
     }
 
 
+def dark() -> dict:
+    """The dark look: the interface's colours if they are dark, else Night's with its accent."""
+    if not tokens.is_light():
+        return interface()
+    return {
+        "window_bg": "#0F1526",
+        "window_fg": "#EEF1F7",
+        "view_bg": "#0F1526",
+        "card_bg": "#1B2440",
+        "raised": "#263152",
+        "dim": "#A3ADC2",
+        "accent_bg": tokens.TIDE,
+        "accent": tokens.mix(tokens.TIDE, "#FFFFFF", 0.35),
+        "warning": tokens.AMBER,
+    }
+
+
 def light() -> dict:
-    """The light look: paper, with the interface's accent."""
+    """The light look: the interface's colours if they are light, else paper with its accent."""
+    if tokens.is_light():
+        return interface()
     return {
         "window_bg": tokens.PAPER,
         "window_fg": tokens.INK,
@@ -111,7 +134,7 @@ def _defines(p: dict) -> str:
 def gtk4_css() -> str:
     shape = (
         "/* Folio's shapes: square windows, one 8 px radius for cards and buttons, the type */\n"
-        "window, dialog, popover { font-family: Manrope, Cantarell, sans-serif; }\n"
+        "window, dialog, popover { font-family: " + FONT + "; }\n"
         "window { border-radius: 0; }\n"
         "button { border-radius: 8px; }\n"
         ".card, list.boxed-list, .boxed-list { border-radius: 8px; }\n"
@@ -119,9 +142,9 @@ def gtk4_css() -> str:
     )
     return (
         MARK
-        + _defines(dark())
+        + _defines(interface())
         + ":root {\n"
-        + _vars(dark())
+        + _vars(interface())
         + "}\n"
         + "@media (prefers-color-scheme: dark) {\n:root {\n"
         + _vars(dark())
@@ -134,7 +157,7 @@ def gtk4_css() -> str:
 
 
 def gtk3_css() -> str:
-    p = dark()
+    p = interface()
     names = {
         "theme_bg_color": p["window_bg"],
         "theme_fg_color": p["window_fg"],
@@ -154,7 +177,7 @@ def _rgb(hex_colour: str) -> str:
 
 
 def kdeglobals() -> str:
-    p = dark()
+    p = interface()
     groups = {
         "Window": (p["window_bg"], p["window_fg"]),
         "View": (p["view_bg"], p["window_fg"]),

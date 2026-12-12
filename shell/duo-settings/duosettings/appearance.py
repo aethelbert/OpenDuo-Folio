@@ -13,16 +13,26 @@ tests/test_settings.py). The choice is ~/.config/duo2/appearance.conf;
   notifyChange, as Plasma does);
 - Android (Waydroid): its night mode (`cmd uimode night`), through the root
   helper duo2-android-task, while Android runs (and at its next start).
-The shell's bars, home screen and lock screen stay dark (AMOLED panels); the
-on-screen keyboard (phosh-osk-stub, libadwaita) follows the apps.
+Light by default, as Folio's default colours (Mica, colourprefs.py) are: choosing
+colours in Settings brings the apps along ([`mode_for_colours`]: a light palette
+makes them light, a dark one dark), so an Android app such as Outlook looks like
+the interface round it.
 """
 
 import os
 
 MODES = ("dark", "light", "auto")
-DEFAULT = {"mode": "dark", "light_from": 7 * 60, "dark_from": 19 * 60}
+DEFAULT = {"mode": "light", "light_from": 7 * 60, "dark_from": 19 * 60}
 MARK = "# duo2-appearance:"
 KDE_LIGHT = "/usr/share/color-schemes/BreezeLight.colors"
+
+
+def mode_for_colours(mode, light):
+    """The apps' style once interface colours were chosen: light with a light
+    palette, dark with a dark one; automatic is left to the time of day."""
+    if mode == "auto":
+        return mode
+    return "light" if light else "dark"
 
 
 def config_path():
@@ -89,7 +99,7 @@ def scheme_for(prefs, minutes_now):
     """'dark' or 'light' for the setting at this time of day (minutes since
     midnight). Automatic: light from light_from until dark_from (either may
     be the earlier one: a span over midnight)."""
-    mode = prefs.get("mode", "dark")
+    mode = prefs.get("mode", DEFAULT["mode"])
     if mode in ("dark", "light"):
         return mode
     lo, hi = prefs["light_from"], prefs["dark_from"]

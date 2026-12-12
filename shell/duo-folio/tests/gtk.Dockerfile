@@ -5,5 +5,5 @@ FROM debian:trixie
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-gtk4layershell-1.0 \
         gir1.2-graphene-1.0 libgtk-4-bin librsvg2-common adwaita-icon-theme fonts-cantarell \
-        gsettings-desktop-schemas fonts-manrope gir1.2-gdkpixbuf-2.0 && \
+        gsettings-desktop-schemas fonts-manrope fonts-inter fonts-ebgaramond gir1.2-gdkpixbuf-2.0 && \
     rm -rf /var/lib/apt/lists/*

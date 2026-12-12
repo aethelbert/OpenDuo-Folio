@@ -203,6 +203,28 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   always between two rows of icons at rest; on one screen it is at most
   half the width from a side, or 90 % of the width from the bottom. Unit
   tests only: not yet tried on the phone.
+  Folio's new design, "Fluent and modern paper" (the owner's choice,
+  2026-12-12): the default interface colours are Mica (a warm mica
+  ground, paper cards with a hairline, ink text, a vermilion accent) in
+  duo-wc, Folio and Settings, where Night stays a preset. A taskbar along
+  the absolute bottom replaces the handle (`taskbar.rs`, `lineicons.rs`):
+  the launcher, multitasking and the favourite and running apps where it
+  starts (stacked the lower panel, side by side the left one), and the
+  clock, battery, network and a notification dot at its far end, which
+  open the shade; beside an app it takes the app's colour. Folio's top
+  status bar is gone from the phone's panels (the window actions are in
+  multitasking, finger writing in the shade). App icons sit on rounded
+  plates in the interface's card colour with a hairline (the drawer's
+  default shape now), drawn again when the colours change. The type is
+  Inter, with EB Garamond for Today's date and its cards' titles
+  (fonts-inter, fonts-ebgaramond). Choosing interface colours in
+  Settings brings the apps' light or dark style along, and the style is
+  light by default, so GTK, Qt and Android apps such as Outlook match
+  the interface. Mail links in Linux apps open a new message in
+  Android's mail app (`duo2-android-mailto`), and Outlook is the first
+  default favourite when Android has it. Unit tests only (duo-wc,
+  Folio, Settings, the mail handler with a fake `waydroid`): not yet
+  tried on the phone (not reachable).
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

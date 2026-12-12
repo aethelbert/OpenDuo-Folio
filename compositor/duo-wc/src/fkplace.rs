@@ -79,9 +79,9 @@ pub const FLOAT_ASPECT: f64 = 0.62;
 pub const GRAB_H: f64 = 22.0;
 /// A new floating keyboard's distance from the bottom (px).
 pub const FLOAT_GAP: f64 = 24.0;
-/// The handle's strip under a keyboard docked at the bottom (px): the strip
-/// the windows keep clear for it (crate::handle).
-pub const NAV_H: f64 = crate::handle::ROOM;
+/// The strip under a keyboard docked at the bottom (px): the swipe from the
+/// edge starts there (the taskbar hides on the keyboard's panel).
+pub const NAV_H: f64 = 14.0;
 
 /// The adjustments of one way of holding the phone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

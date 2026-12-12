@@ -1,6 +1,6 @@
 """What Folio plays for duo-wc's haptic events: the compositor sends `{"event": "haptic",
 "feel": ...}` to its trusted subscribers when multitasking opens (`overview`) and when an app is
-closed there (`close`); Folio plays the matching feedbackd event through the shell's haptics,
+closed there (`close`), a taskbar button (`tap`); Folio plays the matching feedbackd event through the shell's haptics,
 so the phone's sound and vibration mode decide (the theme for this phone,
 microsoft,surface-duo2.json, has both as short vibrations). The keyboard's keys go the same way
 (keyglue.py)."""
@@ -8,6 +8,7 @@ microsoft,surface-duo2.json, has both as short vibrations). The keyboard's keys 
 FEELS = {
     "overview": "button-pressed",
     "close": "window-close",
+    "tap": "button-pressed",  # a taskbar button (duo-wc's taskbar)
 }
 
 

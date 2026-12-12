@@ -71,6 +71,7 @@ mod input;
 mod ipc;
 mod keymapsync;
 mod laptopmode;
+mod lineicons;
 mod lock;
 mod mirrorlive;
 mod paint;
@@ -85,6 +86,7 @@ mod shadestate;
 mod shadeview;
 mod state;
 mod tablet;
+mod taskbar;
 mod taskview;
 mod teardown;
 mod textspy;
@@ -335,7 +337,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         osk: Default::default(),
         dock: Default::default(),
         shade: Default::default(),
-        handle_gfx: Default::default(),
+        taskbar: Default::default(),
         handle_rooms: Vec::new(),
         handle_tints: Vec::new(),
         edge_swipe: config.edge_swipe,

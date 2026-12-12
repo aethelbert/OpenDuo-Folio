@@ -1,14 +1,17 @@
 //! Text, for Folio's on-screen keyboard ([`crate::fkstate`]): a line of text
 //! rasterised with the phone's own TrueType fonts (fontdue, pure Rust) into
 //! a premultiplied ARGB8888 picture, at the panel's physical pixel size.
-//! Manrope (Folio's face) first; a character it has not got (⇧ ⌫ ⏎ ⌄ ⋯ ✕ ✥)
+//! Inter (Folio's face since design E, 2026-12-12; Manrope before it, kept
+//! as the next choice) first; a character it has not got (⇧ ⌫ ⏎ ⌄ ⋯ ✕ ✥)
 //! from DejaVu Sans. Without the fonts there is no text, and nothing else is
 //! lost (the keys still type).
 
 use fontdue::{Font, FontSettings};
 
-/// The faces, in order of preference (Debian's fonts-manrope, fonts-dejavu-core).
-pub const FACES: [&str; 2] = [
+/// The faces, in order of preference (Debian's fonts-inter, fonts-manrope,
+/// fonts-dejavu-core); one that is not there is left out.
+pub const FACES: [&str; 3] = [
+    "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
     "/usr/share/fonts/truetype/manrope/Manrope-Medium.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];

@@ -198,7 +198,7 @@ pub fn closes(hit: Option<&Hit>) -> bool {
 }
 
 /// The local time and the date line ("14:05", "Sat 21 Nov · 88%").
-fn clock(battery: Option<u32>) -> (String, String) {
+pub fn clock(battery: Option<u32>) -> (String, String) {
     let format = |fmt: &str| -> String {
         // SAFETY: localtime_r and strftime write into the buffers given, sized here
         unsafe {
@@ -348,11 +348,15 @@ impl DuoWc {
                 // a finger on the slider: its value, not a reading from before it
                 let sliding = state.shade.touches.values().any(|t| t.slider);
                 let brightness = state.shade.readings.brightness;
+                // what the taskbar shows of it (crate::taskbar): the battery, the network
+                let old = &state.shade.readings;
+                let status = (old.battery, &old.wifi_name, old.mobile.present, old.mobile.data_on)
+                    != (r.battery, &r.wifi_name, r.mobile.present, r.mobile.data_on);
                 state.shade.readings = r;
                 if sliding {
                     state.shade.readings.brightness = brightness;
                 }
-                if state.shade.up() {
+                if state.shade.up() || (status && !state.taskbar.hits.is_empty()) {
                     state.queue_redraw_all();
                 }
             }));
@@ -368,6 +372,23 @@ impl DuoWc {
                     }
                 }));
         }
+    }
+
+    /// The readings thread started (the taskbar shows the battery and the network).
+    pub fn shade_readings_start(&mut self) {
+        if self.shade.info.is_none() {
+            self.shade_start();
+        }
+    }
+
+    /// The phone's readings, as last read.
+    pub fn shade_readings(&self) -> &crate::shademodel::Readings {
+        &self.shade.readings
+    }
+
+    /// Whether notifications wait.
+    pub fn shade_has_notes(&self) -> bool {
+        !self.shade.notes.is_empty()
     }
 
     /// The notification service's list (`set_notifications`).

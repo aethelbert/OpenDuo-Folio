@@ -174,10 +174,16 @@ class Roles:
     first: str | None  # the Journal's (left, or the top one when stacked)
     second: str | None  # Today's (right, or the bottom one)
     stacked: bool  # one above the other (the phone on its side)
+    # duo-wc's taskbar carries the status on the phone's panels (design E, 2026-12-12)
+    taskbar: bool = False
 
     def bar(self, output: str) -> str:
         """What the panel's bar carries: "status" (the clock and status), "menu" (the pill and
-        the glyphs), "all" (both: the top panel when stacked, or a single panel) or "none"."""
+        the glyphs), "all" (both: the top panel when stacked, or a single panel) or "none" (also
+        on the phone's panels while duo-wc's taskbar is there: the window actions are the
+        overview's, writing with a finger the shade's and the Journal's)."""
+        if self.taskbar and output.startswith("DSI"):
+            return "none"
         if output not in (self.first, self.second):
             return "none"
         if self.first == self.second or self.stacked:
@@ -195,18 +201,18 @@ def content_roles(connectors: list[str]) -> tuple[str | None, str | None]:
     return (panels[0], panels[1] if len(panels) > 1 else None)
 
 
-def layout_roles(outputs: list[tuple[str, int, int]]) -> Roles:
+def layout_roles(outputs: list[tuple[str, int, int]], taskbar: bool = False) -> Roles:
     """(connector, x, y) outputs -> Roles. The phone's panels (DSI-*) when there are any. Stacked
     when they share a column: the bar then goes to the absolute top, the upper panel."""
     panels = [o for o in outputs if o[0].startswith("DSI")] or list(outputs)
     if not panels:
-        return Roles(None, None, False)
+        return Roles(None, None, False, taskbar)
     ordered = sorted(panels, key=lambda o: (o[1], o[2]))
     first, second = ordered[0], ordered[-1]
     stacked = first is not second and abs(first[1] - second[1]) < abs(first[2] - second[2])
     if stacked:
         first, second = sorted((first, second), key=lambda o: o[2])
-    return Roles(first[0], second[0], stacked)
+    return Roles(first[0], second[0], stacked, taskbar)
 
 
 def role_content(

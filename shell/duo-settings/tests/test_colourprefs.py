@@ -19,9 +19,18 @@ class Colours(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.path = os.path.join(self.dir.name, "duo-folio", "colours.json")
 
-    def test_no_file_is_night(self):
-        self.assertEqual(cp.load(self.path), cp.PRESETS["night"][1])
-        self.assertEqual(cp.preset_of(cp.load(self.path)), "night")
+    def test_no_file_is_mica_the_design_chosen(self):
+        # the owner, 2026-12-12: "apply this new design" (Fluent x modern paper)
+        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
+        self.assertEqual(cp.preset_of(cp.load(self.path)), "mica")
+        self.assertEqual(list(cp.PRESETS)[0], "mica")
+        self.assertEqual(cp.DEFAULT, "mica")
+
+    def test_light_and_dark_presets(self):
+        self.assertTrue(cp.is_light(cp.PRESETS["mica"][1]))
+        self.assertTrue(cp.is_light(cp.PRESETS["paper"][1]))
+        self.assertFalse(cp.is_light(cp.PRESETS["night"][1]))
+        self.assertFalse(cp.is_light(cp.PRESETS["ink"][1]))
 
     def test_every_preset_names_every_role_in_hex(self):
         for name, (label, colours) in cp.PRESETS.items():
@@ -29,7 +38,9 @@ class Colours(unittest.TestCase):
             self.assertEqual(sorted(colours), sorted(cp.ROLES), name)
             for role, value in colours.items():
                 self.assertRegex(value, r"^#[0-9A-F]{6}$", (name, role))
-        # Night is Folio's own (compositor/duo-wc/src/look.rs Palette::NIGHT, duofolio/tokens.py)
+        # Mica and Night are duo-wc's own (compositor/duo-wc/src/look.rs Palette::MICA, ::NIGHT)
+        self.assertEqual(cp.PRESETS["mica"][1]["accent"], "#C43D18")
+        self.assertEqual(cp.PRESETS["mica"][1]["background"], "#EEEAE6")
         self.assertEqual(cp.PRESETS["night"][1]["accent"], "#2E7D74")
         self.assertEqual(cp.PRESETS["night"][1]["surface"], "#1B2440")
 
@@ -50,17 +61,17 @@ class Colours(unittest.TestCase):
         # nothing left behind but the file
         self.assertEqual(os.listdir(os.path.dirname(self.path)), ["colours.json"])
 
-    def test_wrong_values_read_as_night(self):
+    def test_wrong_values_read_as_the_default(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w") as f:
             json.dump({"accent": "teal", "text": 3, "raised": "#abcdef"}, f)
         c = cp.load(self.path)
-        self.assertEqual(c["accent"], "#2E7D74")
-        self.assertEqual(c["text"], cp.PRESETS["night"][1]["text"])
+        self.assertEqual(c["accent"], "#C43D18")
+        self.assertEqual(c["text"], cp.PRESETS["mica"][1]["text"])
         self.assertEqual(c["raised"], "#ABCDEF")
         with open(self.path, "w") as f:
             f.write("not json")
-        self.assertEqual(cp.load(self.path), cp.PRESETS["night"][1])
+        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
 
     def test_hex_from_rgba(self):
         self.assertEqual(cp.hex_of(0.0, 0.5, 1.0), "#0080FF")

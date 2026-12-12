@@ -1163,7 +1163,7 @@ notifications, dock, lock screen client, the overview's card labels) is
   waits for one too. A panic is logged with its backtrace (`main.rs`; the
   unit sets `RUST_BACKTRACE=1`).
 
-## Folio's app drawer and the handle (2026-11-21)
+## Folio's app drawer and the taskbar (2026-11-21, the taskbar 2026-12-12)
 
 When Folio is the shell (its `duo-folio-` layers are there) duo-wc draws and drives Folio's app
 drawer itself (`dockstate.rs`, with the pure `apps.rs`, `appicons.rs`, `dockprefs.rs`,
@@ -1210,17 +1210,22 @@ the files kept their `dock` names.
   icon size, labels, shape, hidden apps), written by the drawer and by Duo Settings > App drawer,
   read again when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) opens
   and closes the drawer for testing.
-- **The handle** (`handle.rs`): a thin pill (139 x 4 px) in a 14 px strip along the absolute
-  bottom, while an app is open (stacked: down the right of both panels, split across the hinge for
-  an app over both). The windows keep clear of the strip, as KDE's panel keeps a maximized window
-  clear of it (`handle_room`, `clear_of`, and as a bar's zone for spanning windows; a fullscreen
-  window still covers it and hides the handle). The strip takes the colour of the window beside
-  it, as the status bar does (`tint.rs` samples 4 px of the window just inside the strip once a
-  second, in the same off-screen render as the bar's strip; the pill dark on a light app, light on
-  a dark one: `pill_on`); with no app colour it stays see-through, a plain pill over what is
-  behind the windows (no glass). Under a docked keyboard its strip, at the bottom or down a side,
-  stays see-through too (no ground, no blur: the owner found the glass there slow), and the
-  keyboard's put-away button moved into its toolbar.
+- **The taskbar** (`taskbar.rs`, 2026-12-12, in place of the thin handle before it): a 40 px
+  strip along the absolute bottom of each panel (`handle.rs` keeps the room: `handle_room`,
+  `clear_of`; none where that edge faces the hinge), the windows kept clear of it as KDE's panel
+  keeps a maximized window clear of it. Where it starts (stacked the lower panel, side by side
+  the left one, a single panel both ends) it holds the launcher, multitasking, a divider and the
+  favourite and running apps, centred, with a line on the outer side for a running app (longer,
+  in the accent, for the focused one); at its far end (stacked the top of the upper panel, side
+  by side the right end of the right one) the clock, the battery, the network and a dot while
+  notifications wait. Its symbols are line icons drawn with resvg in the text colour
+  (`lineicons.rs`), the apps' icons the drawer's. A tap is the button's (the launcher toggles the
+  drawer, multitasking opens the overview, an app is started or brought forward, the status
+  toggles the shade) and is felt (`haptic` `tap`); a swipe from it is still the absolute
+  bottom's (the drawer, held: multitasking). On the home screen it is the interface's surface;
+  beside an app it takes the app's colour (`tint.rs` samples the window just inside the strip
+  once a second), its symbols dark or light on it. It hides on a panel with Folio's keyboard
+  docked, under a fullscreen window, locked, in multitasking and in laptop mode.
 
 - **Played to the end.** A drawer or the shade let go always settles open or closed on its spring
   from where the finger left it, the finger still or gone early: a frame in which nothing visible
@@ -1251,11 +1256,17 @@ multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
   dot) rounds to its half. The shade's round quick icons are gone: every one was also a tile on
   the settings face.
 - **The interface's colours** by role (background, surface, raised, text, muted, accent,
-  attention), Night's by default, from `~/.config/duo-folio/colours.json`, which Duo Settings >
-  Appearance > Interface colours writes (presets Night, Ink, Forest, Plum, Ember, Paper, or each
-  colour by hand). duo-wc looks at the file at most every 2 s and draws again in the new colours
-  (the keyboard, the drawer, the shade and its tinted icons); a role the file lacks
-  or gets wrong keeps Night's. Folio's own screens and the apps' look follow the same file
+  attention), Mica's by default (`Palette::MICA`, design E "Fluent and modern paper", the
+  owner's choice on 2026-12-12: #EEEAE6 ground, #FAF8F4 surfaces, #FFFDFA cards, #141414 text,
+  #C43D18 accent), from `~/.config/duo-folio/colours.json`, which Duo Settings > Appearance >
+  Interface colours writes (presets Mica, Night, Ink, Forest, Plum, Ember, Paper, or each colour
+  by hand). duo-wc looks at the file at most every 2 s and draws again in the new colours (the
+  keyboard, the drawer, the shade, the taskbar, the app icons' plates and its tinted icons); a
+  role the file lacks or gets wrong keeps the default's. On a light palette multitasking frosts
+  the home screen instead of darkening it.
+- **App icons** sit on a rounded plate (`Shape::Squircle`, the default now) in the interface's
+  card colour with a hairline (`appicons::plate_colours`), so every app has the same shape and
+  ground whoever drew its icon; the cache's names include the plate's colours. Folio's own screens and the apps' look follow the same file
   (shell/duo-folio `tokens.apply_colours`); the Journal's paper, the keyboard's Paper theme and
   the pens keep their own colours.
 

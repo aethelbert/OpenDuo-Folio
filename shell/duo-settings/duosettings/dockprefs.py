@@ -62,7 +62,7 @@ def load(path: str = PATH) -> dict:
         "side": _grid(data, "side"),
         "icon_size": data.get("icon_size") if data.get("icon_size") in sizes else "medium",
         "labels": data.get("labels") if isinstance(data.get("labels"), bool) else True,
-        "shape": data.get("shape") if data.get("shape") in shapes else "app",
+        "shape": data.get("shape") if data.get("shape") in shapes else "squircle",
         "hidden": [h for h in hidden if isinstance(h, str)] if isinstance(hidden, list) else [],
     }
 

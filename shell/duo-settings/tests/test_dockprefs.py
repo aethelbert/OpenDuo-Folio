@@ -32,7 +32,7 @@ class Prefs(unittest.TestCase):
         self.assertEqual(p["side"], (4, 6))
         self.assertEqual(p["icon_size"], "medium")
         self.assertTrue(p["labels"])
-        self.assertEqual(p["shape"], "app")
+        self.assertEqual(p["shape"], "squircle")  # one shape for every app (2026-12-12)
         self.assertEqual(p["hidden"], [])
 
     def test_update_keeps_other_keys(self):

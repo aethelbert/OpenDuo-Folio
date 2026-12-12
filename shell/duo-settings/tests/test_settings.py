@@ -956,6 +956,22 @@ class Appearance(unittest.TestCase):
         "[Colors:Window]\nBackgroundNormal=239,240,241\n\n[General]\nName=Breeze Light\n\n[KDE]\nx=1\n"
     )
 
+    def test_light_by_default_as_the_interface_is(self):
+        from duosettings import appearance as ap
+
+        # the default colours (Mica) are light: so are the apps, Outlook on Android included
+        self.assertEqual(ap.DEFAULT["mode"], "light")
+        self.assertEqual(ap.load("/nonexistent/appearance.conf")["mode"], "light")
+
+    def test_the_apps_follow_the_interface_colours(self):
+        from duosettings import appearance as ap
+
+        # a light palette chosen: the apps light; a dark one: dark; automatic stays automatic
+        self.assertEqual(ap.mode_for_colours("dark", light=True), "light")
+        self.assertEqual(ap.mode_for_colours("light", light=False), "dark")
+        self.assertEqual(ap.mode_for_colours("light", light=True), "light")
+        self.assertEqual(ap.mode_for_colours("auto", light=False), "auto")
+
     def test_file_round_trip_and_defaults(self):
         from duosettings import appearance as ap
 

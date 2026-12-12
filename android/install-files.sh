@@ -60,6 +60,21 @@ install -m 0644 systemd/user/duo2-android-location.service /etc/systemd/user/
 install -D -m 0644 duo2-android-location.desktop /usr/local/share/applications/duo2-android-location.desktop
 install -D -m 0644 dbus/id.waydro.Session.service /usr/share/dbus-1/services/id.waydro.Session.service
 
+# Mail links from Linux apps open a new message in Android's mail app (Outlook):
+# the system's handler of mailto:, unless the list names one already (a user's
+# own ~/.config/mimeapps.list overrides it).
+install -m 0755 duo2-android-mailto /usr/local/bin/
+install -D -m 0644 duo2-android-mailto.desktop /usr/local/share/applications/duo2-android-mailto.desktop
+list=/etc/xdg/mimeapps.list
+if ! grep -qs '^x-scheme-handler/mailto=' "$list"; then
+    if grep -qs '^\[Default Applications\]' "$list"; then
+        sed -i '/^\[Default Applications\]/a x-scheme-handler/mailto=duo2-android-mailto.desktop' "$list"
+    else
+        install -d /etc/xdg
+        printf '[Default Applications]\nx-scheme-handler/mailto=duo2-android-mailto.desktop\n' >>"$list"
+    fi
+fi
+
 # duo-wc's Android full screen sizes an app's task inside Android (through
 # `waydroid shell`, so root): the GUI user may run this one helper, which
 # checks its arguments (compositor/duo-wc/README.md "Android apps").

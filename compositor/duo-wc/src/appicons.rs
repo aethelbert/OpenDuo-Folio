@@ -6,10 +6,12 @@
 //! directory of exactly the size asked first, then scalable ones, then the nearest larger,
 //! then the nearest smaller; SVG before PNG. An absolute `Icon=` path is used as it is.
 //!
-//! **Shapes**: "as drawn" leaves the icon alone; a rounded square or a circle puts the icon,
-//! scaled to [`PLATE_SHARE`] of the side, on a plate of that shape in Folio's Paper, the way
-//! Android puts icons not made for masking on a plate: desktop icons have outlines of their
-//! own that a cut would clip.
+//! **Shapes**: "as drawn" leaves the icon alone; a rounded square (the default since the owner's
+//! "Fix the icons so they're theme appropriate", 2026-12-12) or a circle puts the icon, scaled
+//! to [`PLATE_SHARE`] of the side, on a plate of that shape in the interface's card colour with
+//! a hairline round it ([`plate_colours`]), the way Android puts icons not made for masking on a
+//! plate: desktop icons have outlines of their own that a cut would clip. Every app then has the
+//! same shape and ground, whoever drew its icon (GNOME, Mozilla, an Android app).
 //!
 //! **Never on the compositor's thread**: [`IconWorker`] rasterises on a thread of its own (and
 //! keeps a disk cache under `$XDG_CACHE_HOME/duo-wc/icons`); finished icons come back to the
@@ -25,11 +27,16 @@ use crate::dockprefs::Shape;
 
 /// The icon's share of the side on a plate.
 pub const PLATE_SHARE: f64 = 0.70;
-/// The plate: Folio's Paper (#F7F4EC).
-const PAPER: [u8; 3] = [0xF7, 0xF4, 0xEC];
-/// The placeholder and the generic icon: Folio's Raised (#263152), with Mist (#A3ADC2).
-const RAISED: [u8; 3] = [0x26, 0x31, 0x52];
-const MIST: [u8; 3] = [0xA3, 0xAD, 0xC2];
+/// The plate's corner as a share of its side (the design's 8 px at a 36 px icon).
+pub const PLATE_CORNER: f32 = 0.22;
+
+/// The plate's colour and its hairline's in the interface's colours now: its cards' colour, the
+/// line a little towards its text.
+pub fn plate_colours() -> ([u8; 3], [u8; 3]) {
+    let p = crate::look::palette();
+    let bytes = |c: crate::look::Rgb| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    (bytes(p.raised), bytes(crate::look::mix(p.raised, p.text, 0.14)))
+}
 
 /// How a theme directory's icons fit a size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +262,9 @@ pub fn rasterise(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
         return None; // nothing drawn: not an icon after all
     }
     if let Some(plate) = plate_path(shape, side as f32) {
-        fill(&mut canvas, &plate, PAPER);
+        let (ground, line) = plate_colours();
+        fill(&mut canvas, &plate, ground);
+        outline(&mut canvas, &plate, line, side as f32 / 48.0);
     }
     canvas.draw_pixmap(
         0,
@@ -310,7 +319,10 @@ fn plate_path(shape: Shape, side: f32) -> Option<tiny_skia::Path> {
     match shape {
         Shape::App => None,
         Shape::Circle => tiny_skia::PathBuilder::from_circle(side / 2.0, side / 2.0, side / 2.0),
-        Shape::Squircle => rounded(0.0, 0.0, side, side, side * 0.28),
+        Shape::Squircle => {
+            let inset = (side / 96.0).max(0.5); // the hairline inside the picture
+            rounded(inset, inset, side - 2.0 * inset, side - 2.0 * inset, side * PLATE_CORNER)
+        }
     }
 }
 
@@ -332,6 +344,15 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     b.finish()
 }
 
+/// A hairline `width` px round `path`.
+fn outline(canvas: &mut tiny_skia::Pixmap, path: &tiny_skia::Path, rgb: [u8; 3], width: f32) {
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
+    paint.anti_alias = true;
+    let stroke = tiny_skia::Stroke { width: width.max(1.0), ..Default::default() };
+    canvas.stroke_path(path, &paint, &stroke, tiny_skia::Transform::identity(), None);
+}
+
 fn fill(canvas: &mut tiny_skia::Pixmap, path: &tiny_skia::Path, rgb: [u8; 3]) {
     let mut paint = tiny_skia::Paint::default();
     paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
@@ -348,8 +369,8 @@ fn bgra(canvas: tiny_skia::Pixmap) -> Vec<u8> {
     data
 }
 
-/// An app without a usable icon: a drawn one (a rounded square in Folio's Raised with a
-/// Mist window in it), in `shape`.
+/// An app without a usable icon: a drawn one (a rounded square in the interface's surface with
+/// a window in its muted colour), in `shape`.
 pub fn generic(size_px: u32, shape: Shape) -> Vec<u8> {
     let side = size_px.max(1);
     let s = side as f32;
@@ -358,10 +379,13 @@ pub fn generic(size_px: u32, shape: Shape) -> Vec<u8> {
     };
     let outline = plate_path(shape, s).or_else(|| rounded(s * 0.08, s * 0.08, s * 0.84, s * 0.84, s * 0.22));
     if let Some(path) = outline {
-        fill(&mut canvas, &path, RAISED);
+        let p = crate::look::palette();
+        let bytes = |c: crate::look::Rgb| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        fill(&mut canvas, &path, bytes(crate::look::mix(p.surface, p.text, 0.08)));
     }
     if let Some(window) = rounded(s * 0.32, s * 0.34, s * 0.36, s * 0.30, s * 0.05) {
-        fill(&mut canvas, &window, MIST);
+        let p = crate::look::palette();
+        fill(&mut canvas, &window, p.muted.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
     }
     bgra(canvas)
 }
@@ -394,7 +418,9 @@ pub fn tint(pixels: &mut [u8], rgb: [u8; 3]) {
 /// an updated icon is drawn again).
 pub fn cache_name(path: &Path, mtime: Option<std::time::SystemTime>, size_px: u32, shape: Shape) -> String {
     let mut h = DefaultHasher::new();
-    (path, mtime, size_px, shape).hash(&mut h);
+    // the plate's colours too: other interface colours, other plates
+    let plate = if shape == Shape::App { None } else { Some(plate_colours()) };
+    (path, mtime, size_px, shape, plate).hash(&mut h);
     format!("{:016x}-{size_px}.bgra", h.finish())
 }
 
@@ -610,9 +636,11 @@ mod tests {
         let at = |x: usize, y: usize| &px[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
         assert_eq!(at(1, 1)[3], 0, "the corner is outside the circle");
         assert_eq!(at(32, 32), &[0, 0, 255, 255], "the icon in the middle");
-        // between the icon (70 %) and the plate's edge: the plate (Paper), not the icon cut
-        let plate = at(32, 4);
-        assert_eq!((plate[2], plate[1], plate[0], plate[3]), (PAPER[0], PAPER[1], PAPER[2], 255));
+        // between the icon (70 %) and the plate's edge: the plate (the interface's cards' colour),
+        // not the icon cut
+        let plate = at(32, 6);
+        let (ground, _) = plate_colours();
+        assert_eq!((plate[2], plate[1], plate[0], plate[3]), (ground[0], ground[1], ground[2], 255));
         // the icon is whole: its own corner (a square's) is red, inside the plate
         let corner = (32.0 - 64.0 * PLATE_SHARE / 2.0 + 2.0) as usize;
         assert_eq!(at(corner, corner)[2], 255);

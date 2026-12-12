@@ -821,9 +821,11 @@ mod tests {
 
     #[test]
     fn themes() {
+        // the default theme is the interface's colours (Mica's light ground now), Paper paper's
         let night = palette(&Theme::default());
         let paper = palette(&Theme { preset: Preset::Paper, ..Theme::default() });
-        assert!(paper.ground[0] > 0.9 && night.ground[0] < 0.1);
+        assert_eq!(night.ground, crate::look::palette().background);
+        assert!(paper.ground[0] > 0.9);
         let glass = palette(&Theme { preset: Preset::Glass, blur: true, tint: 0.3, ..Theme::default() });
         assert!(glass.ground_alpha <= 0.3 && glass.key_alpha < 0.5);
         let mine = palette(&Theme {

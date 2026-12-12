@@ -1,0 +1,52 @@
+#!/bin/sh
+# duo2-android-mailto: a mail link (mailto:) from a Linux app (Firefox, a GNOME
+# app) opens a new message in Android's mail app (Outlook when Android has to be
+# started first). The GUI user's; duo2-android-mailto.desktop makes it the system's handler of mail
+# links (/etc/xdg/mimeapps.list, which the user's own list overrides).
+#
+#   duo2-android-mailto mailto:ADDRESS?subject=...
+#
+# Android not running: Outlook is opened first (its icon's command, which
+# starts Android through D-Bus), then the link is handed over once Android has
+# booted. Android picks the app for the link: Outlook, or the one chosen as
+# its default for mail.
+set -eu
+PKG=com.microsoft.office.outlook
+
+die() {
+    echo "duo2-android-mailto: $*" >&2
+    exit 2
+}
+
+uri=${1:-}
+case $uri in
+[Mm][Aa][Ii][Ll][Tt][Oo]:*) ;;
+*) die "not a mail link" ;;
+esac
+[ ${#uri} -le 8192 ] || die "a mail link too long"
+# One line of printable characters: Android gets nothing but the link.
+case $uri in
+*"
+"*) die "a mail link of more than one line" ;;
+esac
+if printf '%s' "$uri" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    die "control characters in a mail link"
+fi
+
+running() { waydroid status 2>/dev/null | grep -q '^Session:[[:space:]]*RUNNING'; }
+booted() { [ "$(waydroid prop get sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+
+if ! running; then
+    waydroid app launch "$PKG" >/dev/null 2>&1 || true
+fi
+wait=${DUO2_MAILTO_WAIT:-90}
+i=0
+until running && booted; do
+    i=$((i + 1))
+    [ "$i" -le "$wait" ] || {
+        echo "duo2-android-mailto: Android did not start" >&2
+        exit 1
+    }
+    sleep 1
+done
+exec waydroid app intent android.intent.action.SENDTO "$uri"
