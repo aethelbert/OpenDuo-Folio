@@ -198,6 +198,11 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   there are felt (feedbackd's button-pressed and window-close, played by
   Folio for duo-wc's `haptic` events). Tried on the phone stacked; the
   vibration itself not felt remotely (feedbackd was seen called).
+  The app drawer is narrower and taller: held stacked it runs down the
+  right of both panels as one sheet at most half a panel wide, the hinge
+  always between two rows of icons at rest; on one screen it is at most
+  half the width from a side, or 90 % of the width from the bottom. Unit
+  tests only: not yet tried on the phone.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

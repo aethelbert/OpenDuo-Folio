@@ -390,9 +390,13 @@ impl Dock {
         self.drawer.as_ref().is_some_and(|d| d.typing && d.open.to > 0.5)
     }
 
-    /// The panel the drawer is on (the keyboard goes there).
+    /// The panel the drawer is on (the keyboard goes there; stacked, the lower one).
     pub fn drawer_output(&self) -> Option<String> {
-        self.drawer.as_ref().map(|d| d.on.clone())
+        let d = self.drawer.as_ref()?;
+        match self.space.as_ref() {
+            Some(space) if space.stacked => space.panels.last().map(|(name, _, _)| name.clone()),
+            _ => Some(d.on.clone()),
+        }
     }
 
     /// What `output` shows of the drawer and the menu, front first.
@@ -801,12 +805,41 @@ impl DuoWc {
                 // stacked (two panels turned wide): its own grid
                 let stacked = panels.len() == 2 && p.rect.w > p.rect.h;
                 let grid = if stacked { prefs.stacked } else { prefs.side };
-                let top =
-                    if self.layer_shown(&p.name, &["duo-folio-bar"]) { drawermodel::TOP_BAR } else { 0.0 };
-                let local = Rect::new(0.0, 0.0, p.rect.w, p.rect.h);
-                // along the absolute bottom, coming in from it
-                let l = drawermodel::sheet(local, p.edge, grid, prefs.icon_size.px(), prefs.labels, top);
-                let space = drawermodel::space(&[(p.name.clone(), local)], 0.0);
+                let bar = |name: &str| {
+                    if self.layer_shown(name, &["duo-folio-bar"]) {
+                        drawermodel::TOP_BAR
+                    } else {
+                        0.0
+                    }
+                };
+                // along the absolute bottom, coming in from it; stacked, down both panels and
+                // the hinge as one tall screen (the owner: narrower and taller)
+                let (space, l) = if stacked && p.edge.is_side() {
+                    let gap = crate::layout::HINGE_GAP_PX as f64 / scale;
+                    let both: Vec<(String, Rect)> = panels.iter().map(|q| (q.name.clone(), q.rect)).collect();
+                    let space = drawermodel::space(&both, gap);
+                    let top = space.panels.first().map(|(n, _, _)| bar(n)).unwrap_or(0.0);
+                    let l = drawermodel::tall_sheet(
+                        &space,
+                        p.edge,
+                        grid,
+                        prefs.icon_size.px(),
+                        prefs.labels,
+                        top,
+                    );
+                    (space, l)
+                } else {
+                    let local = Rect::new(0.0, 0.0, p.rect.w, p.rect.h);
+                    let l = drawermodel::sheet(
+                        local,
+                        p.edge,
+                        grid,
+                        prefs.icon_size.px(),
+                        prefs.labels,
+                        bar(&p.name),
+                    );
+                    (drawermodel::space(&[(p.name.clone(), local)], 0.0), l)
+                };
                 let matched: Vec<String> = drawermodel::search(&apps.list, &prefs.hidden, query)
                     .into_iter()
                     .map(|i| apps.list[i].id.clone())
@@ -855,9 +888,8 @@ impl DuoWc {
         let mut blur_areas: HashMap<String, (Rect, (f64, f64))> = HashMap::new();
         for p in &panels {
             let mut view = View::default();
-            if let (Some((open_value, _, scroll, query)), Some((on, space, l, edge))) = (&drawer_now, &sheet)
-            {
-                if *on == p.name {
+            if let (Some((open_value, _, scroll, query)), Some((_, space, l, edge))) = (&drawer_now, &sheet) {
+                if space.panels.iter().any(|(n, _, _)| *n == p.name) {
                     let shown_apps: Vec<Option<&crate::apps::App>> =
                         found.iter().map(|id| id.as_ref().and_then(|id| apps.get(id))).collect();
                     let v = dockview::drawer(
@@ -878,7 +910,12 @@ impl DuoWc {
                     view.grid = grid;
                     view.clip =
                         Some(Rect::new(v.clip.x + sx * doff, v.clip.y + sy * doff, v.clip.w, v.clip.h));
-                    blur_areas.insert(p.name.clone(), (l.window, (sx * doff, sy * doff)));
+                    // the glass under its part on this panel
+                    if let Some((_, _, part)) =
+                        drawermodel::to_local(space, l.window).into_iter().find(|(o, _, _)| *o == p.name)
+                    {
+                        blur_areas.insert(p.name.clone(), (part, (sx * doff, sy * doff)));
+                    }
                     if *open_value > 0.9 {
                         view.hits = v.hits;
                     }
@@ -1055,7 +1092,8 @@ impl DuoWc {
         if !t.in_drawer || self.dock.menu.is_some() {
             return None;
         }
-        let d = self.dock.drawer.as_ref().filter(|d| d.on == t.output && d.open.to > 0.5)?;
+        let on_it = self.dock.space.as_ref().is_some_and(|s| s.panels.iter().any(|(n, _, _)| *n == t.output));
+        let d = self.dock.drawer.as_ref().filter(|d| on_it && d.open.to > 0.5)?;
         if d.pulled.is_some() {
             return None;
         }

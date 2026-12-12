@@ -1187,9 +1187,13 @@ the files kept their `dock` names.
   Held still, the swipe opens the overview in every posture. A tap beside it, a launch, back, a
   window opening or a change of the panels' layout puts it away. (For an hour on 2026-11-21 the
   swipe and the drawer were moved to the screen's bottom as held; the owner put them back.)
-- **The drawer** is a sheet on the screen swiped on (`drawermodel::sheet`), along the absolute
-  bottom and coming in from it (stacked: the height of the panel at its right), below Folio's bar,
-  never the whole screen; its own grid stacked and side by side. **Favourites** come
+- **The drawer** is a sheet along the absolute bottom and coming in from it, below Folio's bar,
+  never the whole screen. Stacked it is one narrow, tall sheet down the right of both panels and
+  the hinge (`drawermodel::tall_sheet`: at most half a panel wide; its rows spaced at least the
+  hinge's width apart and placed so that at every resting scroll the hinge falls between two rows;
+  the owner asked for it narrower and taller, 2026-12-12; not yet tried on the phone); on one
+  panel it is `drawermodel::sheet` (from a side at most half the width, from the bottom 90 % of it,
+  centred, up to 94 % of the height); its own grid stacked and side by side. **Favourites** come
   first, their last row ended with gaps and a thin line under them, then every app (`slots`);
   with a search, only what matches. Its search field brings Folio's keyboard; the keys go into the
   search, not an app.

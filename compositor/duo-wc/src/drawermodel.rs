@@ -116,8 +116,12 @@ pub struct Layout {
 
 /// The sheet's margin along its sides (its edge side meets the screen's edge).
 pub const SHEET_SIDE: f64 = 8.0;
-/// The sheet is at most this share of the screen deep (never the whole screen).
-pub const SHEET_SHARE: f64 = 0.88;
+/// The sheet from the bottom is at most this share of the screen deep (never the whole screen).
+pub const SHEET_SHARE: f64 = 0.94;
+/// ... and this share of its width, centred (the owner: narrower, taller).
+pub const BOTTOM_SHARE: f64 = 0.9;
+/// The sheet along a side is at most this share of the screen's width.
+pub const TALL_SHARE: f64 = 0.5;
 
 /// The app drawer as a sheet on one screen (`panel`, its own coordinates), sliding in from
 /// `edge` (the edge the swipe came from) over the content: from the bottom across the
@@ -130,8 +134,8 @@ pub fn sheet(panel: Rect, edge: Edge, grid: Grid, icon: f64, labels: bool, top_i
     let header = INNER + SEARCH_H + INNER;
     let fit_columns = |w: f64| ((w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32;
     let (window, columns, cell_w, rows) = if edge.is_side() {
-        // along the height, as wide as its columns (at most SHEET_SHARE of the width)
-        let max_w = panel.w * SHEET_SHARE;
+        // along the height, as wide as its columns (at most TALL_SHARE of the width)
+        let max_w = panel.w * TALL_SHARE;
         let columns = grid.columns.clamp(1, fit_columns(max_w));
         let cell_w = (icon * 1.7).min((max_w - 2.0 * INNER) / columns as f64);
         let w = columns as f64 * cell_w + 2.0 * INNER;
@@ -142,8 +146,9 @@ pub fn sheet(panel: Rect, edge: Edge, grid: Grid, icon: f64, labels: bool, top_i
         let rows = ((h - header) / pitch).floor().max(1.0) as u32;
         (Rect::new(x, y, w, h), columns, cell_w, rows)
     } else {
-        // across the width, as deep as its rows (at most SHEET_SHARE of the height)
-        let w = panel.w - 2.0 * SHEET_SIDE;
+        // across most of the width, centred, as deep as its rows (at most SHEET_SHARE of the
+        // height)
+        let w = (panel.w * BOTTOM_SHARE).min(panel.w - 2.0 * SHEET_SIDE);
         let columns = grid.columns.clamp(1, fit_columns(w));
         let cell_w = (w - 2.0 * INNER) / columns as f64;
         let max_h = (panel.h * SHEET_SHARE).min(panel.h - top_inset - SHEET_SIDE);
@@ -151,12 +156,55 @@ pub fn sheet(panel: Rect, edge: Edge, grid: Grid, icon: f64, labels: bool, top_i
         let rows = grid.rows.clamp(1, fits);
         let h = header + rows as f64 * pitch;
         let y = if edge == Edge::Bottom { panel.y + panel.h - h } else { panel.y + top_inset };
-        (Rect::new(panel.x + SHEET_SIDE, y, w, h), columns, cell_w, rows)
+        (Rect::new(panel.x + (panel.w - w) / 2.0, y, w, h), columns, cell_w, rows)
     };
     Layout {
         window,
         search: Rect::new(window.x + INNER, window.y + INNER, window.w - 2.0 * INNER, SEARCH_H),
         content: Rect::new(window.x + INNER, window.y + header, window.w - 2.0 * INNER, rows as f64 * pitch),
+        columns,
+        cell: (cell_w, cell_h),
+        pitch,
+        icon,
+        rows,
+    }
+}
+
+/// The app drawer held stacked: one narrow sheet along `edge` (a side: the absolute bottom) of
+/// both panels of `space` and the hinge between them, as one tall screen (the owner: narrower and
+/// taller). As wide as its columns, at most [`TALL_SHARE`] of a panel; from below the status bar's
+/// band (`top_inset`) to the device's bottom, less a margin; its rows spaced at least the hinge's
+/// width apart and placed so that at every resting scroll (whole rows) the hinge falls in the
+/// middle of a gap between two rows: no icon rests under it.
+pub fn tall_sheet(space: &Space, edge: Edge, grid: Grid, icon: f64, labels: bool, top_inset: f64) -> Layout {
+    let (first, last) = match (space.panels.first(), space.panels.last()) {
+        (Some(a), Some(b)) => (a.1, b.1),
+        _ => return sheet(Rect::new(0.0, 0.0, 0.0, 0.0), edge, grid, icon, labels, top_inset),
+    };
+    let full = Rect::new(first.x, first.y, first.w, last.y + last.h - first.y);
+    let cell_h = icon + 10.0 + if labels { LABEL_H } else { 0.0 };
+    let spacing = SPACING.max(space.gap + 8.0);
+    let pitch = cell_h + spacing;
+    let header = INNER + SEARCH_H + INNER;
+    let fit_columns = |w: f64| ((w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32;
+    let max_w = first.w * TALL_SHARE;
+    let columns = grid.columns.clamp(1, fit_columns(max_w));
+    let cell_w = (icon * 1.7).min((max_w - 2.0 * INNER) / columns as f64);
+    let w = columns as f64 * cell_w + 2.0 * INNER;
+    let x = if edge == Edge::Left { full.x } else { full.x + full.w - w };
+    let top = full.y + top_inset + SHEET_SIDE;
+    let bottom = full.y + full.h - SHEET_SIDE;
+    // the hinge in the middle of a gap between rows: the window's top on that phase, the first
+    // such place at or below the top
+    let mid = first.y + first.h + space.gap / 2.0;
+    let y = top + (mid - (top + header + cell_h + spacing / 2.0)).rem_euclid(pitch);
+    let rows = ((bottom - y - header) / pitch).floor().max(1.0) as u32;
+    let h = header + rows as f64 * pitch;
+    let window = Rect::new(x, y, w, h);
+    Layout {
+        window,
+        search: Rect::new(x + INNER, y + INNER, w - 2.0 * INNER, SEARCH_H),
+        content: Rect::new(x + INNER, y + header, w - 2.0 * INNER, rows as f64 * pitch),
         columns,
         cell: (cell_w, cell_h),
         pitch,
@@ -361,7 +409,9 @@ mod tests {
         let panel = Rect::new(0.0, 0.0, 538.0, 757.0);
         let l = sheet(panel, Edge::Bottom, Grid { columns: 4, rows: 6 }, 48.0, true, TOP_BAR);
         assert!((l.window.y + l.window.h - 757.0).abs() < 0.01, "meets the bottom edge: {l:?}");
-        assert!(l.window.x <= SHEET_SIDE + 0.01 && l.window.x + l.window.w >= 538.0 - SHEET_SIDE - 0.01);
+        // most of the width, centred (the owner: narrower)
+        assert!((l.window.w - 538.0 * BOTTOM_SHARE).abs() < 0.01);
+        assert!((l.window.x - (538.0 - l.window.w) / 2.0).abs() < 0.01);
         assert!(l.window.y >= TOP_BAR, "below the bar");
         assert!(l.window.h <= 757.0 * SHEET_SHARE + 0.01, "not the whole screen");
         assert!(l.content.y > l.search.y, "the search above the grid");
@@ -382,6 +432,43 @@ mod tests {
         // the left edge's sheet, likewise
         let left = sheet(panel, Edge::Left, Grid { columns: 5, rows: 8 }, 48.0, true, 0.0);
         assert!(left.window.x.abs() < 0.01);
+    }
+
+    #[test]
+    fn stacked_it_runs_down_both_panels_narrow_the_hinge_between_rows() {
+        // the owner: narrower and taller; stacked it runs down the absolute bottom (the right
+        // edge) of both panels, over the hinge
+        let s = stacked();
+        let grid = Grid { columns: 5, rows: 8 };
+        for icon in [40.0, 48.0, 56.0] {
+            for labels in [true, false] {
+                let l = tall_sheet(&s, Edge::Right, grid, icon, labels, TOP_BAR);
+                let hinge = (538.0, 538.0 + 26.0);
+                // over both panels, at the right edge, no wider than half a panel
+                assert!(l.window.y < hinge.0 && l.window.y + l.window.h > hinge.1, "{l:?}");
+                assert!((l.window.x + l.window.w - 757.0).abs() < 1e-9);
+                assert!(l.window.w <= 757.0 * TALL_SHARE + 1e-9, "{}", l.window.w);
+                assert!(l.columns <= grid.columns);
+                // below the status bar, inside the device
+                assert!(l.window.y >= TOP_BAR && l.window.y + l.window.h <= 538.0 * 2.0 + 26.0);
+                // the search field clear of the hinge
+                assert!(l.search.y + l.search.h <= hinge.0 || l.search.y >= hinge.1);
+                // at every resting scroll no icon is under the hinge
+                for rest in 0..4 {
+                    for (_, c) in cells(&l, 200, rest as f64 * l.pitch) {
+                        assert!(c.y + c.h <= hinge.0 + 1e-9 || c.y >= hinge.1 - 1e-9, "{c:?} at {rest}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn from_the_bottom_it_is_narrower_than_the_screen() {
+        let panel = Rect::new(0.0, 0.0, 538.0, 757.0);
+        let l = sheet(panel, Edge::Bottom, Grid { columns: 4, rows: 6 }, 48.0, true, TOP_BAR);
+        assert!(l.window.w <= 538.0 * BOTTOM_SHARE + 1e-9 && l.window.w >= 538.0 * BOTTOM_SHARE - 1.0);
+        assert!(((l.window.x + l.window.w / 2.0) - 269.0).abs() < 1e-9, "centred");
     }
 
     #[test]
