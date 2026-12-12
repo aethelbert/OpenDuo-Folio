@@ -162,15 +162,10 @@ impl Roles {
 /// [`hardware_bottom`]; the panel's own bottom when that would be its top,
 /// which keeps the shade), the shade at the top, back at the other sides
 /// (`back_left`, `back_right`: the back-swipe setting), nothing at a bottom
-/// that is not home. An edge facing the hinge (`facing`) starts nothing,
-/// unless back is wanted on both sides (`back_inner`).
-pub fn roles(
-    home: Edge,
-    back_left: bool,
-    back_right: bool,
-    back_inner: bool,
-    facing: Option<crate::split::Side>,
-) -> Roles {
+/// that is not home. An edge facing the hinge (`facing`) starts nothing, back
+/// included: back is only ever from the device's own edges (the owner,
+/// 2026-12-12: "never from the join between screens").
+pub fn roles(home: Edge, back_left: bool, back_right: bool, facing: Option<crate::split::Side>) -> Roles {
     use crate::split::Side;
     let home = if home == Edge::Top { Edge::Bottom } else { home };
     let faces = |e: Edge| {
@@ -193,8 +188,7 @@ pub fn roles(
                 Edge::Right => back_right.then_some(Edge::Right),
             }
         };
-        let back = matches!(r, Some(Edge::Left | Edge::Right));
-        r.filter(|_| !faces(e) || (back && back_inner))
+        r.filter(|_| !faces(e))
     };
     Roles {
         bottom: role(Edge::Bottom),
@@ -482,13 +476,13 @@ mod tests {
     fn stacked_home_is_the_right_edge_back_the_left_the_bottom_nothing() {
         use crate::split::Side;
         // the lower panel: its top faces the hinge
-        let r = roles(Edge::Right, true, true, false, Some(Side::Top));
+        let r = roles(Edge::Right, true, true, Some(Side::Top));
         assert_eq!(r.of(Edge::Right), Some(Edge::Bottom));
         assert_eq!(r.of(Edge::Left), Some(Edge::Left));
         assert_eq!(r.of(Edge::Bottom), None);
         assert_eq!(r.of(Edge::Top), None);
         // the upper panel: the shade from its top, home from its right too
-        let r = roles(Edge::Right, true, true, false, Some(Side::Bottom));
+        let r = roles(Edge::Right, true, true, Some(Side::Bottom));
         assert_eq!(
             (r.of(Edge::Top), r.of(Edge::Right), r.of(Edge::Bottom)),
             (Some(Edge::Top), Some(Edge::Bottom), None)
@@ -498,14 +492,14 @@ mod tests {
     #[test]
     fn side_by_side_home_is_the_bottom_and_back_the_outer_side() {
         use crate::split::Side;
-        let left_panel = roles(Edge::Bottom, true, true, false, Some(Side::Right));
+        let left_panel = roles(Edge::Bottom, true, true, Some(Side::Right));
         assert_eq!(left_panel.of(Edge::Bottom), Some(Edge::Bottom));
         assert_eq!(left_panel.of(Edge::Left), Some(Edge::Left));
         assert_eq!(left_panel.of(Edge::Right), None); // faces the hinge
-        let both = roles(Edge::Bottom, true, true, true, Some(Side::Right));
-        assert_eq!(both.of(Edge::Right), Some(Edge::Right)); // back on both sides asked for
-                                                             // upside down: home keeps the bottom, the shade its top
-        let r = roles(Edge::Top, true, true, false, None);
+                                                      // the owner, 2026-12-12: "a swipe back should only happen on the absolute screen edges,
+                                                      // never from the join between screens": back_swipe = both is the outer sides too
+                                                      // upside down: home keeps the bottom, the shade its top
+        let r = roles(Edge::Top, true, true, None);
         assert_eq!((r.of(Edge::Bottom), r.of(Edge::Top)), (Some(Edge::Bottom), Some(Edge::Top)));
     }
 

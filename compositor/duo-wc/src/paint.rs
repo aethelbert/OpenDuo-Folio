@@ -80,6 +80,20 @@ impl Painter {
         scale: f64,
         clip: Option<Rect>,
     ) -> Vec<Element> {
+        self.elements_alpha(renderer, prefix, items, scale, clip, 1.0)
+    }
+
+    /// [`Painter::elements`], all of them shown at `alpha` (a drawer fading in).
+    pub fn elements_alpha(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        prefix: &str,
+        items: &[Item],
+        scale: f64,
+        clip: Option<Rect>,
+        fade: f32,
+    ) -> Vec<Element> {
+        let fade = fade.clamp(0.0, 1.0);
         if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. } | Item::Label { .. })) {
             self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
         }
@@ -89,7 +103,7 @@ impl Painter {
                 Item::Box { rect, radius, fill, alpha, edge } => {
                     let colour = [fill[0], fill[1], fill[2], 1.0];
                     let (edge_c, border) = match edge {
-                        Some((w, c)) => (crate::fx::premul([c[0], c[1], c[2], 1.0], 1.0), *w),
+                        Some((w, c)) => (crate::fx::premul([c[0], c[1], c[2], 1.0], fade), *w),
                         None => ([0.0; 4], 0.0),
                     };
                     out.push(self.gfx.rounded(
@@ -98,7 +112,7 @@ impl Painter {
                         crate::fx::RoundedBox {
                             rect: *rect,
                             radius: *radius,
-                            fill: crate::fx::premul(colour, *alpha),
+                            fill: crate::fx::premul(colour, *alpha * fade),
                             edge: edge_c,
                             border,
                             soft: 0.0,
@@ -140,7 +154,7 @@ impl Painter {
                     let x = if left { rect.x * scale } else { cx * scale - size_px.0 as f64 / 2.0 };
                     let at = (x.round(), (cy * scale - size_px.1 as f64 / 2.0).round());
                     let drawn = (at.0, at.1, size_px.0 as f64, size_px.1 as f64);
-                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip) {
+                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip, fade) {
                         out.push(e);
                     }
                 }
@@ -150,7 +164,7 @@ impl Painter {
                     };
                     let drawn =
                         ((rect.x * scale).round(), (rect.y * scale).round(), rect.w * scale, rect.h * scale);
-                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip) {
+                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip, fade) {
                         out.push(e);
                     }
                 }
@@ -162,7 +176,7 @@ impl Painter {
 }
 
 /// A bitmap of `size_px` drawn at `drawn` (physical x, y, w, h), only inside `clip`
-/// (logical) when given.
+/// (logical) when given, at `fade` (1: as it is).
 fn bitmap(
     renderer: &mut GlesRenderer,
     buffer: &MemoryRenderBuffer,
@@ -170,6 +184,7 @@ fn bitmap(
     drawn: (f64, f64, f64, f64),
     scale: f64,
     clip: Option<Rect>,
+    fade: f32,
 ) -> Option<Element> {
     let (x, y, w, h) = drawn;
     let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + w, y + h);
@@ -195,7 +210,7 @@ fn bitmap(
         renderer,
         location,
         buffer,
-        None,
+        (fade < 1.0).then_some(fade),
         Some(src),
         Some(size),
         ElementKind::Unspecified,

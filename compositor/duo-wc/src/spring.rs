@@ -18,15 +18,30 @@ pub struct Params {
     /// The damping ratio: 1 settles without overshooting, below 1 overshoots
     /// a little (a "spring" feel), above 1 creeps.
     pub zeta: f64,
+    /// How many pixels one unit of the value is on screen: 1 for a value in
+    /// pixels, [`SHARE_PX`] for a share of a way (0 closed, 1 open). Its rest
+    /// is judged in pixels either way.
+    pub px: f64,
 }
+
+/// The length a share spring's way is taken to be (px): about the shade's or
+/// the drawer's travel. With a pixel spring's rest (a quarter, 2 per second)
+/// a share from 0 to 1 came to rest at about 95 %, and the shade and the drawer
+/// stopped drawing short of open (seen on the phone, 2026-12-12).
+pub const SHARE_PX: f64 = 1000.0;
 
 /// The house springs.
 impl Params {
     /// A window following a finger or settling into its place: quick, with a
     /// hint of overshoot (settles in ~300 ms).
-    pub const SNAPPY: Params = Params { omega: 26.0, zeta: 0.82 };
+    pub const SNAPPY: Params = Params { omega: 26.0, zeta: 0.82, px: 1.0 };
     /// A window opening or going home (settles in ~350 ms, no overshoot).
-    pub const SMOOTH: Params = Params { omega: 20.0, zeta: 1.0 };
+    pub const SMOOTH: Params = Params { omega: 20.0, zeta: 1.0, px: 1.0 };
+
+    /// The same spring for a share of a way (0 closed, 1 open), not pixels.
+    pub const fn shares(self) -> Params {
+        Params { px: SHARE_PX, ..self }
+    }
 }
 
 /// One value on a spring.
@@ -64,7 +79,7 @@ impl Spring {
 
     /// Value and speed `t` seconds after the start.
     fn eval(&self, t: f64) -> (f64, f64) {
-        let Params { omega, zeta } = self.params;
+        let Params { omega, zeta, .. } = self.params;
         let x0 = self.from - self.to;
         let v0 = self.velocity;
         let t = t.max(0.0);
@@ -98,7 +113,8 @@ impl Spring {
     /// Whether it has come to rest at its target.
     pub fn done(&self, now: Instant) -> bool {
         let (x, v) = self.eval(self.since(now));
-        (x - self.to).abs() < REST_DISTANCE && v.abs() < REST_SPEED
+        let px = self.params.px;
+        (x - self.to).abs() * px < REST_DISTANCE && v.abs() * px < REST_SPEED
     }
 
     /// Go somewhere else from where it is now, keeping its speed.
@@ -187,6 +203,34 @@ mod tests {
         let p = peak(&snappy);
         assert!(p > 100.0 && p < 103.0, "overshoot {p}");
         assert!(peak(&smooth) <= 100.0 + 1e-9);
+    }
+
+    #[test]
+    fn a_share_spring_rests_only_when_it_is_there() {
+        // on the phone (2026-12-12): the shade and the drawer go from 0 (closed) to 1 (open),
+        // and with a pixel spring's rest (a quarter, 2 per second) their frames stopped at about
+        // 95 %: on a still screen they stayed short of open until something else drew
+        let t0 = Instant::now();
+        for params in [Params::SNAPPY.shares(), Params::SMOOTH.shares()] {
+            let s = Spring::new(0.0, 1.0, t0, params);
+            let rest = (0..2000).find(|ms| s.done(at(t0, *ms))).expect("comes to rest");
+            let x = s.value(at(t0, rest));
+            assert!((x - 1.0).abs() < 0.001, "at rest at {x} after {rest} ms");
+            assert!(rest < 700, "and soon: {rest} ms");
+            // closing, the same
+            let s = Spring::new(1.0, 0.0, t0, params);
+            let rest = (0..2000).find(|ms| s.done(at(t0, *ms))).expect("comes to rest");
+            assert!(s.value(at(t0, rest)).abs() < 0.001);
+        }
+        // a pixel spring is judged as before
+        let s = Spring::new(0.0, 100.0, t0, Params::SNAPPY);
+        let rest = (0..2000).find(|ms| s.done(at(t0, *ms))).unwrap();
+        assert!((s.value(at(t0, rest)) - 100.0).abs() < 0.25);
+        // retargeted, it stays a share spring
+        let mut s = Spring::new(0.0, 1.0, t0, Params::SNAPPY.shares());
+        s.retarget(0.0, at(t0, 50));
+        let rest = (50..2000).find(|ms| s.done(at(t0, *ms))).unwrap();
+        assert!(s.value(at(t0, rest)).abs() < 0.001);
     }
 
     #[test]

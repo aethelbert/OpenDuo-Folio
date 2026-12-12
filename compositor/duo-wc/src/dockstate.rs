@@ -48,7 +48,10 @@ const DRAWER_SPAN: f64 = 0.5;
 /// A finger that moved this far is not a tap.
 const SLOP: f64 = 10.0;
 /// How the drawer settles.
-const SETTLE: Params = Params::SNAPPY;
+/// The drawer's opening: a share of the way (0 closed, 1 open), at rest only when there.
+const SETTLE: Params = Params::SNAPPY.shares();
+/// Its list's fling, in pixels.
+const SCROLL: Params = Params::SNAPPY;
 /// The glass's blur strength (the keyboard's Glass default).
 const GLASS_BLUR: f64 = 0.5;
 
@@ -151,6 +154,8 @@ struct View {
     frame: Vec<Item>,
     grid: Vec<Item>,
     clip: Option<Rect>,
+    /// How much of the drawer shows (floating, it fades in; none: all of it).
+    alpha: Option<f32>,
     menu: Vec<Item>,
     hits: Vec<(Rect, Hit)>,
 }
@@ -185,7 +190,7 @@ pub struct Dock {
     /// The glass behind the drawer (crate::blur), per output: where it rests and how far it is
     /// carried now.
     pub blur: crate::blur::Blur,
-    blur_areas: HashMap<String, (Rect, (f64, f64))>,
+    blur_areas: HashMap<String, crate::blur::Glass>,
 }
 
 /// The speed of a pull (px per second) from its last samples.
@@ -341,6 +346,60 @@ fn shifted(items: &mut [Item], dx: f64, dy: f64) {
     }
 }
 
+/// The glass under the drawer's part `part` of a panel (output-local), the drawer's whole window
+/// being `whole` there (past the panel, stacked): floating at `float` (its open value; the
+/// picture stays, cut to the window as it grows and fading with it), or slid by `shift` (the
+/// picture rides along); cut to the window's rounded corners either way.
+fn drawer_glass(whole: Rect, part: Rect, float: Option<f64>, shift: (f64, f64)) -> crate::blur::Glass {
+    match float {
+        Some(open) => {
+            let (s, alpha) = drawermodel::float_look(open);
+            let (cx, cy) = whole.center();
+            let shape = Rect::new(cx + (whole.x - cx) * s, cy + (whole.y - cy) * s, whole.w * s, whole.h * s);
+            crate::blur::Glass {
+                area: part,
+                shift: (0.0, 0.0),
+                strength: GLASS_BLUR,
+                shape: Some((shape, drawermodel::RADIUS * s)),
+                alpha: alpha as f32,
+            }
+        }
+        None => crate::blur::Glass {
+            area: part,
+            shift,
+            strength: GLASS_BLUR,
+            shape: Some((whole, drawermodel::RADIUS)),
+            alpha: 1.0,
+        },
+    }
+}
+
+/// `items` grown or shrunk to `s` of their size about `centre` (the floating drawer coming).
+fn scaled(items: &mut [Item], centre: (f64, f64), s: f64) {
+    if s == 1.0 {
+        return;
+    }
+    let grow = |r: &mut Rect| {
+        *r = Rect::new(centre.0 + (r.x - centre.0) * s, centre.1 + (r.y - centre.1) * s, r.w * s, r.h * s);
+    };
+    for item in items {
+        match item {
+            Item::Box { rect, radius, edge, .. } => {
+                grow(rect);
+                *radius *= s;
+                if let Some((w, _)) = edge {
+                    *w *= s;
+                }
+            }
+            Item::Text { rect, size, .. } | Item::Label { rect, size, .. } => {
+                grow(rect);
+                *size *= s;
+            }
+            Item::Image { rect, .. } => grow(rect),
+        }
+    }
+}
+
 /// Which way the drawer comes in from an edge: (dx, dy) per px of its absence.
 fn away(edge: Edge) -> (f64, f64) {
     match edge {
@@ -376,8 +435,8 @@ impl Dock {
 
     /// Where to blur behind the drawer on `output`: the area where it rests, how far it is
     /// carried now and the strength.
-    pub fn blur_area(&self, output: &str) -> Option<(Rect, (f64, f64), f64)> {
-        self.blur_areas.get(output).map(|(r, shift)| (*r, *shift, GLASS_BLUR))
+    pub fn blur_area(&self, output: &str) -> Option<crate::blur::Glass> {
+        self.blur_areas.get(output).copied()
     }
 
     /// Whether it is up (or coming): its touches are its own.
@@ -419,14 +478,23 @@ impl Dock {
         };
         let scale = output.current_scale().fractional_scale();
         let mut out = self.painter.elements(renderer, &format!("dock/{name}/menu"), &view.menu, scale, None);
-        out.extend(self.painter.elements(
+        let alpha = view.alpha.unwrap_or(1.0);
+        out.extend(self.painter.elements_alpha(
             renderer,
             &format!("dock/{name}/grid"),
             &view.grid,
             scale,
             view.clip,
+            alpha,
         ));
-        out.extend(self.painter.elements(renderer, &format!("dock/{name}/frame"), &view.frame, scale, None));
+        out.extend(self.painter.elements_alpha(
+            renderer,
+            &format!("dock/{name}/frame"),
+            &view.frame,
+            scale,
+            None,
+            alpha,
+        ));
         out
     }
 }
@@ -878,21 +946,13 @@ impl DuoWc {
                         0.0
                     }
                 };
-                // along the absolute bottom, coming in from it; stacked, down both panels and
-                // the hinge as one tall screen (the owner: narrower and taller)
+                // along the absolute bottom, coming in from it; stacked, floating in the middle
+                // of both panels and the hinge as one tall screen (drawermodel::float_sheet)
                 let (space, l) = if stacked && p.edge.is_side() {
                     let gap = crate::layout::HINGE_GAP_PX as f64 / scale;
                     let both: Vec<(String, Rect)> = panels.iter().map(|q| (q.name.clone(), q.rect)).collect();
                     let space = drawermodel::space(&both, gap);
-                    let top = space.panels.first().map(|(n, _, _)| bar(n)).unwrap_or(0.0);
-                    let l = drawermodel::tall_sheet(
-                        &space,
-                        p.edge,
-                        grid,
-                        prefs.icon_size.px(),
-                        prefs.labels,
-                        top,
-                    );
+                    let l = drawermodel::float_sheet(&space, grid, prefs.icon_size.px(), prefs.labels);
                     (space, l)
                 } else {
                     let local = Rect::new(0.0, 0.0, p.rect.w, p.rect.h);
@@ -951,7 +1011,7 @@ impl DuoWc {
             }
         };
         let mut views: HashMap<String, View> = HashMap::new();
-        let mut blur_areas: HashMap<String, (Rect, (f64, f64))> = HashMap::new();
+        let mut blur_areas: HashMap<String, crate::blur::Glass> = HashMap::new();
         for p in &panels {
             let mut view = View::default();
             if let (Some((open_value, _, scroll, query)), Some((_, space, l, edge))) = (&drawer_now, &sheet) {
@@ -965,23 +1025,46 @@ impl DuoWc {
                         &p.name,
                         &|id: &str| icon_key(id, drawer_px, shape),
                     );
-                    // the sheet slides in from the edge the swipe came from, over the content
-                    let (sx, sy) = away(*edge);
-                    let doff = (1.0 - open_value.min(1.0)) * slide_depth(l, *edge, (p.rect.w, p.rect.h));
                     let (mut frame, mut grid) = (v.frame, v.grid);
                     placeholder(&mut grid);
-                    shifted(&mut frame, sx * doff, sy * doff);
-                    shifted(&mut grid, sx * doff, sy * doff);
+                    let mine =
+                        drawermodel::to_local(space, l.window).into_iter().find(|(o, _, _)| *o == p.name);
+                    if space.stacked {
+                        // floating: it grows about its middle and fades in, where it is
+                        let (s, alpha) = drawermodel::float_look(*open_value);
+                        let centre = mine.as_ref().map(|(_, whole, _)| whole.center()).unwrap_or((0.0, 0.0));
+                        scaled(&mut frame, centre, s);
+                        scaled(&mut grid, centre, s);
+                        let mut clip = vec![Item::Image { rect: v.clip, key: String::new() }];
+                        scaled(&mut clip, centre, s);
+                        if let Some(Item::Image { rect, .. }) = clip.first() {
+                            view.clip = Some(*rect);
+                        }
+                        view.alpha = Some(alpha as f32);
+                        if let Some((_, whole, part)) = mine {
+                            blur_areas.insert(
+                                p.name.clone(),
+                                drawer_glass(whole, part, Some(*open_value), (0.0, 0.0)),
+                            );
+                        }
+                    } else {
+                        // the sheet slides in from the edge the swipe came from, over the content
+                        let (sx, sy) = away(*edge);
+                        let doff = (1.0 - open_value.min(1.0)) * slide_depth(l, *edge, (p.rect.w, p.rect.h));
+                        shifted(&mut frame, sx * doff, sy * doff);
+                        shifted(&mut grid, sx * doff, sy * doff);
+                        view.clip =
+                            Some(Rect::new(v.clip.x + sx * doff, v.clip.y + sy * doff, v.clip.w, v.clip.h));
+                        // the glass under its part on this panel
+                        if let Some((_, whole, part)) = mine {
+                            blur_areas.insert(
+                                p.name.clone(),
+                                drawer_glass(whole, part, None, (sx * doff, sy * doff)),
+                            );
+                        }
+                    }
                     view.frame = frame;
                     view.grid = grid;
-                    view.clip =
-                        Some(Rect::new(v.clip.x + sx * doff, v.clip.y + sy * doff, v.clip.w, v.clip.h));
-                    // the glass under its part on this panel
-                    if let Some((_, _, part)) =
-                        drawermodel::to_local(space, l.window).into_iter().find(|(o, _, _)| *o == p.name)
-                    {
-                        blur_areas.insert(p.name.clone(), (part, (sx * doff, sy * doff)));
-                    }
                     if *open_value > 0.9 {
                         view.hits = v.hits;
                     }
@@ -1219,7 +1302,7 @@ impl DuoWc {
             let speed = if t.moved { velocity(&t.samples) } else { 0.0 };
             if let (Some(d), Some(l)) = (self.dock.drawer.as_mut(), self.dock.layout.as_ref()) {
                 let target = drawermodel::rest(l, self.dock.found.len(), d.scroll - speed * 0.3);
-                d.scroll_spring = Some(Spring::moving(d.scroll, -speed, target, now, SETTLE));
+                d.scroll_spring = Some(Spring::moving(d.scroll, -speed, target, now, SCROLL));
             }
             self.queue_redraw_all();
             return true;
@@ -1310,6 +1393,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_drawer_s_glass_has_its_rounded_corners() {
+        // the owner, 2026-12-12: "When the drawer animations play, the windows go from rounded
+        // corners to square corners" (the glass was a plain rectangle under the rounded window)
+        let whole = Rect::new(40.0, 300.0, 600.0, 700.0); // on past this panel (stacked)
+        let part = Rect::new(40.0, 300.0, 600.0, 238.0);
+        // sliding: the picture rides along, cut to the window's own rounded shape
+        let g = drawer_glass(whole, part, None, (0.0, 120.0));
+        assert_eq!((g.area, g.shift, g.alpha), (part, (0.0, 120.0), 1.0));
+        assert_eq!(g.shape, Some((whole, drawermodel::RADIUS)));
+        // floating: the picture stays where it is, cut to the window as it grows, fading with it
+        let (s, a) = drawermodel::float_look(0.5);
+        let g = drawer_glass(whole, part, Some(0.5), (0.0, 0.0));
+        assert_eq!((g.area, g.shift, g.alpha), (part, (0.0, 0.0), a as f32));
+        let (shape, radius) = g.shape.expect("rounded");
+        assert!((shape.w - whole.w * s).abs() < 1e-9 && (shape.h - whole.h * s).abs() < 1e-9);
+        assert!((radius - drawermodel::RADIUS * s).abs() < 1e-9);
+        let (c, w) = (shape.center(), whole.center());
+        assert!((c.0 - w.0).abs() < 1e-9 && (c.1 - w.1).abs() < 1e-9, "about its middle");
+    }
+
+    #[test]
+    fn a_floating_drawer_s_items_grow_about_its_middle() {
+        let mut items = vec![
+            Item::Box {
+                rect: Rect::new(100.0, 100.0, 200.0, 100.0),
+                radius: 10.0,
+                fill: [0.0; 3],
+                alpha: 1.0,
+                edge: None,
+            },
+            Item::Text {
+                rect: Rect::new(150.0, 120.0, 100.0, 20.0),
+                text: "Files".into(),
+                size: 14.0,
+                colour: [0.0; 3],
+            },
+        ];
+        scaled(&mut items, (200.0, 150.0), 0.5);
+        match &items[0] {
+            Item::Box { rect, radius, .. } => {
+                assert_eq!((rect.x, rect.y, rect.w, rect.h), (150.0, 125.0, 100.0, 50.0));
+                assert_eq!(*radius, 5.0);
+            }
+            other => panic!("{other:?}"),
+        }
+        match &items[1] {
+            Item::Text { rect, size, .. } => {
+                assert_eq!((rect.x, rect.y, rect.w, rect.h), (175.0, 135.0, 50.0, 10.0));
+                assert_eq!(*size, 7.0);
+            }
+            other => panic!("{other:?}"),
+        }
+        // at its full size, unchanged
+        let before = items.clone();
+        scaled(&mut items, (200.0, 150.0), 1.0);
+        assert_eq!(items, before);
+    }
+
+    #[test]
+    fn the_drawer_draws_until_it_is_all_the_way_open() {
+        // on the phone (2026-12-12): opened from the taskbar, the frames stopped short
+        let t0 = Instant::now();
+        let open = Spring::new(0.0, 1.0, t0, SETTLE);
+        let rest = (0..2000u64).find(|ms| open.done(t0 + std::time::Duration::from_millis(*ms))).unwrap();
+        assert!(open.value(t0 + std::time::Duration::from_millis(rest)) > 0.999);
+    }
+
+    #[test]
     fn layout_change_hides() {
         let p = |rect: Rect, edge: Edge| Panel { name: "DSI-1".into(), rect, edge };
         let upright = [p(Rect::new(0.0, 0.0, 538.0, 757.0), Edge::Bottom)];
@@ -1348,7 +1499,10 @@ mod tests {
             }),
             ..Dock::default()
         };
-        dock.blur_areas.insert("DSI-2".into(), (Rect::new(8.0, 60.0, 741.0, 470.0), (0.0, 470.0)));
+        dock.blur_areas.insert(
+            "DSI-2".into(),
+            crate::blur::Glass::plain(Rect::new(8.0, 60.0, 741.0, 470.0), GLASS_BLUR),
+        );
         assert!(dock.settle_hidden(now));
         assert!(dock.drawer.is_none() && dock.menu.is_none() && dock.views.is_empty());
         // no glass left behind it (a sliver of blur stayed at the screen's bottom)

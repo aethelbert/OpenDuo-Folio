@@ -294,7 +294,40 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   read. Tested with host tests (Settings, Folio, duo-wc), clippy and
   the Appearance page rendered under GTK in a container (Mica, then
   Dark giving Mica dark, Light Mica again, custom colours kept through
-  both). Not tried on the phone.
+  both). On the phone (Light style, no colours file): Folio and the shade
+  in Mica with the blue accent, white text on the shade's tiles that are
+  on. Not tried on the phone: Mica dark, Dark and Light switching it,
+  Automatic's timer, an old red colours file.
+- The shade and the app drawer open all the way (the owner, 2026-12-12:
+  they sometimes stopped short, most often after a tap on the clock).
+  Their springs run over a share of the way but rested by pixel
+  thresholds, so they counted as at rest 4 % short, the frames stopped,
+  and the picture stayed short until something else drew. They now rest
+  only within a thousandth of where they go.
+- Held stacked, the app drawer floats: one window in the middle of both
+  panels and the hinge, most of the screen (86 % of the width, up to
+  84 % of the height), growing from 90 % as it fades in, the hinge
+  between two rows at every resting scroll. On one panel it still comes
+  in from the absolute bottom.
+- The drawer's glass keeps the drawer's rounded corners while it moves:
+  the blurred picture under it was a plain rectangle whose square
+  corners showed during the animation.
+- Back comes only from the device's own edges, never from an edge facing
+  the hinge (`back_swipe = both` now means the same as `outer`).
+- Stacked, a swipe in from the taskbar's strip (anywhere but the
+  launcher) grabs the window there; the launcher's swipe still brings
+  the drawer.
+  Tested with host tests (duo-wc 613), rustfmt and clippy for the phone
+  and the simulator. Tried on the phone stacked (synthetic touches): the
+  clock's tap bringing the shade over both panels; the launcher's tap
+  opening the floating drawer, the hinge between two rows and its
+  glass's corners rounded at rest; Files started from the drawer's upper
+  half; a swipe in from the bare strip picking Files up (flung upwards,
+  it went home); a swipe from the edge facing the hinge starting
+  nothing, from the outer side edge going back. Not seen: the drawer
+  mid-float (a screenshot comes too late for its 0.2 s) and the
+  intermittent short stop with a real finger (a screenshot draws the
+  present, never a stopped frame); side by side not tried.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

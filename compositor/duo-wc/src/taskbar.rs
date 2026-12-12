@@ -266,6 +266,15 @@ pub fn is_tap(start: (f64, f64), at: (f64, f64)) -> bool {
     (at.0 - start.0).hypot(at.1 - start.1) <= TAP_SLOP
 }
 
+/// Whether a swipe in from the absolute bottom over a window carries the window (to the other
+/// panel, onto the hinge to span, home): upright always (`sideways` false); held sideways
+/// (stacked: crate::handle::bottom_opens_drawer) when it starts on the strip (`on_strip`), but
+/// not from the launcher button (`from`), whose swipe always brings the drawer. The owner,
+/// 2026-12-12: "I should be able to 'grab' windows by swiping from the dock area".
+pub fn swipe_grabs(sideways: bool, on_strip: bool, from: Option<&Hit>) -> bool {
+    !sideways || (on_strip && from != Some(&Hit::Launcher))
+}
+
 /// Whether the strip shows on a panel: not while something covers everything (`blocked`: locked,
 /// multitasking, the glance), where no room is kept for it, or under a fullscreen window. Folio's
 /// keyboard does not hide it: the keyboard sits above it ([`nav_depth`]).
@@ -1000,6 +1009,22 @@ mod tests {
         assert_eq!(plates(&status()), (false, false));
         assert_eq!(plates(&Status { drawer: true, ..status() }), (true, false));
         assert_eq!(plates(&Status { shade: true, ..status() }), (false, true));
+    }
+
+    #[test]
+    fn a_swipe_from_the_strip_grabs_the_window_but_the_launcher_s_brings_the_drawer() {
+        // the owner, 2026-12-12: "I should be able to 'grab' windows by swiping from the dock
+        // area" (and earlier: the swipe for the app launcher stays). Held stacked, a swipe in
+        // from the strip over a window carries it; from the launcher button, the drawer.
+        assert!(swipe_grabs(true, true, None));
+        assert!(swipe_grabs(true, true, Some(&Hit::Status)));
+        assert!(swipe_grabs(true, true, Some(&Hit::App("org.gnome.Nautilus.desktop".into()))));
+        assert!(!swipe_grabs(true, true, Some(&Hit::Launcher)));
+        // held sideways from beside the strip (none shown): the drawer, as before
+        assert!(!swipe_grabs(true, false, None));
+        // upright: over a window it carries, as before
+        assert!(swipe_grabs(false, false, None));
+        assert!(swipe_grabs(false, true, None));
     }
 
     #[test]

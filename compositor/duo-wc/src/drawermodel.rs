@@ -170,36 +170,51 @@ pub fn sheet(panel: Rect, edge: Edge, grid: Grid, icon: f64, labels: bool, top_i
     }
 }
 
-/// The app drawer held stacked: one narrow sheet along `edge` (a side: the absolute bottom) of
-/// both panels of `space` and the hinge between them, as one tall screen (the owner: narrower and
-/// taller). As wide as its columns, at most [`TALL_SHARE`] of a panel; from below the status bar's
-/// band (`top_inset`) to the device's bottom, less a margin; its rows spaced at least the hinge's
-/// width apart and placed so that at every resting scroll (whole rows) the hinge falls in the
-/// middle of a gap between two rows: no icon rests under it.
-pub fn tall_sheet(space: &Space, edge: Edge, grid: Grid, icon: f64, labels: bool, top_inset: f64) -> Layout {
+/// Held stacked, the floating drawer's share of the device's width ...
+pub const FLOAT_W: f64 = 0.86;
+/// ... and of its height (both panels and the hinge).
+pub const FLOAT_H: f64 = 0.84;
+/// Its size when it starts to come (a share of its own), growing to all of it as it fades in.
+pub const FLOAT_FROM: f64 = 0.9;
+
+/// The app drawer held stacked, floating (the owner, 2026-12-12: "In portrait, the app drawer
+/// should 'float' rather than 'come in'. It should float in the centre of the screen and take up
+/// a majority of the screen."): a window over both panels of `space` and the hinge, centred, most
+/// of the device ([`FLOAT_W`], [`FLOAT_H`]); its rows spaced at least the hinge's width apart and
+/// placed, within half a row of the middle, so that at every resting scroll the hinge falls in
+/// the middle of a gap between two rows: no icon rests under it.
+pub fn float_sheet(space: &Space, grid: Grid, icon: f64, labels: bool) -> Layout {
     let (first, last) = match (space.panels.first(), space.panels.last()) {
         (Some(a), Some(b)) => (a.1, b.1),
-        _ => return sheet(Rect::new(0.0, 0.0, 0.0, 0.0), edge, grid, icon, labels, top_inset),
+        _ => return sheet(Rect::new(0.0, 0.0, 0.0, 0.0), Edge::Bottom, grid, icon, labels, 0.0),
     };
     let full = Rect::new(first.x, first.y, first.w, last.y + last.h - first.y);
     let cell_h = icon + 10.0 + if labels { LABEL_H } else { 0.0 };
     let spacing = SPACING.max(space.gap + 8.0);
     let pitch = cell_h + spacing;
     let header = INNER + SEARCH_H + INNER;
-    let fit_columns = |w: f64| ((w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32;
-    let max_w = first.w * TALL_SHARE;
-    let columns = grid.columns.clamp(1, fit_columns(max_w));
-    let cell_w = (icon * 1.7).min((max_w - 2.0 * INNER) / columns as f64);
-    let w = columns as f64 * cell_w + 2.0 * INNER;
-    let x = if edge == Edge::Left { full.x } else { full.x + full.w - w };
-    let top = full.y + top_inset + SHEET_SIDE;
-    let bottom = full.y + full.h - SHEET_SIDE;
-    // the hinge in the middle of a gap between rows: the window's top on that phase, the first
-    // such place at or below the top
+    let w = (full.w * FLOAT_W).min(full.w - 2.0 * SHEET_SIDE);
+    let x = full.x + (full.w - w) / 2.0;
+    let columns = grid.columns.clamp(1, ((w - 2.0 * INNER) / (icon + 8.0)).floor().max(1.0) as u32);
+    let cell_w = (w - 2.0 * INNER) / columns as f64;
+    let (top, bottom) = (full.y + SHEET_SIDE, full.y + full.h - SHEET_SIDE);
     let mid = first.y + first.h + space.gap / 2.0;
-    let y = top + (mid - (top + header + cell_h + spacing / 2.0)).rem_euclid(pitch);
-    let rows = ((bottom - y - header) / pitch).floor().max(1.0) as u32;
-    let h = header + rows as f64 * pitch;
+    let mut rows = ((full.h * FLOAT_H - header) / pitch).floor().max(1.0) as u32;
+    let place = |rows: u32| {
+        let h = header + rows as f64 * pitch;
+        let centred = full.y + (full.h - h) / 2.0;
+        // the hinge in the middle of a gap: the nearest such place to the middle
+        let mut d = (mid - (centred + header + cell_h + spacing / 2.0)).rem_euclid(pitch);
+        if d > pitch / 2.0 {
+            d -= pitch;
+        }
+        (centred + d, h)
+    };
+    let (mut y, mut h) = place(rows);
+    while rows > 1 && (y < top || y + h > bottom) {
+        rows -= 1;
+        (y, h) = place(rows);
+    }
     let window = Rect::new(x, y, w, h);
     Layout {
         window,
@@ -211,6 +226,14 @@ pub fn tall_sheet(space: &Space, edge: Edge, grid: Grid, icon: f64, labels: bool
         icon,
         rows,
     }
+}
+
+/// The floating drawer at `open` (0 away, 1 there): its size, a share of its own about its
+/// middle, and how much of it shows (it fades in a little ahead of growing).
+pub fn float_look(open: f64) -> (f64, f64) {
+    let t = open.clamp(0.0, 1.0);
+    let scale = if t >= 1.0 { 1.0 } else { FLOAT_FROM + (1.0 - FLOAT_FROM) * t };
+    (scale, (t * 1.4).min(1.0))
 }
 
 /// The cells shown at `scroll`: (app index, its rectangle, device px).
@@ -435,25 +458,26 @@ mod tests {
     }
 
     #[test]
-    fn stacked_it_runs_down_both_panels_narrow_the_hinge_between_rows() {
-        // the owner: narrower and taller; stacked it runs down the absolute bottom (the right
-        // edge) of both panels, over the hinge
+    fn stacked_it_floats_in_the_middle_over_most_of_both_panels() {
+        // the owner, 2026-12-12: "In portrait, the app drawer should 'float' rather than 'come
+        // in'. It should float in the centre of the screen and take up a majority of the screen."
         let s = stacked();
         let grid = Grid { columns: 5, rows: 8 };
+        let device = (757.0, 538.0 * 2.0 + 26.0);
         for icon in [40.0, 48.0, 56.0] {
             for labels in [true, false] {
-                let l = tall_sheet(&s, Edge::Right, grid, icon, labels, TOP_BAR);
+                let l = float_sheet(&s, grid, icon, labels);
+                let w = l.window;
+                // centred both ways (the hinge's middle), within a row's pitch up and down
+                assert!(((w.x + w.w / 2.0) - device.0 / 2.0).abs() < 1e-6, "{w:?}");
+                assert!(((w.y + w.h / 2.0) - device.1 / 2.0).abs() <= l.pitch / 2.0 + 1e-6, "{w:?}");
+                // most of the screen, never all of it
+                assert!(w.w >= device.0 * 0.75 && w.w <= device.0 - 2.0 * SHEET_SIDE, "{w:?}");
+                assert!(w.h >= device.1 * 0.7 && w.y >= SHEET_SIDE && w.y + w.h <= device.1 - SHEET_SIDE);
+                assert!(l.columns <= grid.columns && l.columns >= 1);
+                // the search field clear of the hinge, and no icon resting under it
                 let hinge = (538.0, 538.0 + 26.0);
-                // over both panels, at the right edge, no wider than half a panel
-                assert!(l.window.y < hinge.0 && l.window.y + l.window.h > hinge.1, "{l:?}");
-                assert!((l.window.x + l.window.w - 757.0).abs() < 1e-9);
-                assert!(l.window.w <= 757.0 * TALL_SHARE + 1e-9, "{}", l.window.w);
-                assert!(l.columns <= grid.columns);
-                // below the status bar, inside the device
-                assert!(l.window.y >= TOP_BAR && l.window.y + l.window.h <= 538.0 * 2.0 + 26.0);
-                // the search field clear of the hinge
                 assert!(l.search.y + l.search.h <= hinge.0 || l.search.y >= hinge.1);
-                // at every resting scroll no icon is under the hinge
                 for rest in 0..4 {
                     for (_, c) in cells(&l, 200, rest as f64 * l.pitch) {
                         assert!(c.y + c.h <= hinge.0 + 1e-9 || c.y >= hinge.1 - 1e-9, "{c:?} at {rest}");
@@ -461,6 +485,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn floating_it_grows_and_fades_in() {
+        assert_eq!(float_look(0.0), (FLOAT_FROM, 0.0));
+        assert_eq!(float_look(1.0), (1.0, 1.0));
+        let (s, a) = float_look(0.5);
+        assert!(s > FLOAT_FROM && s < 1.0 && a > 0.0 && a < 1.0);
+        // a spring's overshoot never shows more than all of it
+        assert!(float_look(1.04).1 <= 1.0);
+        assert!(float_look(-0.1).1 >= 0.0);
     }
 
     #[test]

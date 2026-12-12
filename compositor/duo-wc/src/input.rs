@@ -853,15 +853,21 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // it to the other panel, onto the hinge to span, up to go home); over the home
                 // screen it pulls the app menu.
                 let folio = state.folio_shell();
-                // held sideways (stacked, one screen turned) the swipe always brings the drawer
-                // (crate::handle::bottom_opens_drawer): no app is carried
+                // held sideways (stacked, one screen turned) from the taskbar it grabs the window
+                // too, but from its launcher button it brings the drawer (crate::taskbar)
+                let from = held.strip.then(|| state.taskbar_at(&held.output, held.start)).flatten();
+                let grabs = crate::taskbar::swipe_grabs(
+                    state.bottom_swipe_opens_drawer(&held.output),
+                    held.strip,
+                    from.as_ref(),
+                );
                 let carry_window = (edge == crate::gesture::Edge::Bottom
                     && !drawer_closing
                     && open_now.is_none()
                     && folio
-                    && !state.bottom_swipe_opens_drawer(&held.output))
-                .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
-                .flatten();
+                    && grabs)
+                    .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
+                    .flatten();
                 let drawer = open_other.filter(|_| drawer_closing && !rust_shade).or_else(|| {
                     crate::drawer::for_edge(edge)
                         .filter(|_| again.is_none() && carry_window.is_none() && !rust_shade)
@@ -1610,12 +1616,9 @@ fn edge_roles(state: &DuoWc, output: &str) -> crate::gesture::Roles {
         (Some(h), Some(i)) => h.facing_side(i),
         _ => None,
     };
-    let (back, inner) = match state.back_swipe {
-        BackSwipe::Off => (false, false),
-        BackSwipe::Both => (true, true),
-        BackSwipe::Outer => (true, false),
-    };
-    crate::gesture::roles(home, back, back, inner, facing)
+    // `both` and `outer` alike: never from the edge facing the hinge (crate::gesture::roles)
+    let back = state.back_swipe != BackSwipe::Off;
+    crate::gesture::roles(home, back, back, facing)
 }
 
 /// A held side or top touch that has not become a swipe in time is given to

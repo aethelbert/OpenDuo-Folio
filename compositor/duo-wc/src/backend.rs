@@ -906,9 +906,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                     phys,
                     scale,
                     &elements[at..],
-                    rect,
-                    strength,
-                    (0.0, 0.0),
+                    crate::blur::Glass::plain(rect, strength),
                 ) {
                     elements.insert(at, blur);
                 }
@@ -922,26 +920,21 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                     phys,
                     scale,
                     &elements[at..],
-                    rect,
-                    0.6,
-                    (0.0, 0.0),
+                    crate::blur::Glass::plain(rect, 0.6),
                 ) {
                     elements.insert(at, blur);
                 }
             }
             // Folio's dock and app drawer have the same glass (crate::dockstate), carried with
             // them while they slide
-            if let (Some((rect, shift, strength)), Some(phys)) = (state.dock.blur_area(&output.name()), size)
-            {
+            if let (Some(glass), Some(phys)) = (state.dock.blur_area(&output.name()), size) {
                 if let Some(blur) = state.dock.blur.element(
                     &mut device.renderer,
                     &output.name(),
                     phys,
                     scale,
                     &elements[at..],
-                    rect,
-                    strength,
-                    shift,
+                    glass,
                 ) {
                     elements.insert(at, blur);
                 }

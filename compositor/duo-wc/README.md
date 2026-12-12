@@ -342,9 +342,12 @@ notifications, dock, lock screen client, the overview's card labels) is
   | left / right | swipe inwards and let go past 64 px (not on its way back) | **back** (`back`): the overview closes if open (`to: overview`); else a shell surface on that panel closes (the quick menu, the app grid, a question: `to: shell`); else the panel's front window gets the keyboard and a KEY_BACK (XF86Back: libadwaita, Chromium, Firefox go back; `to: app`); no window: `to: none` (the home screen's edit mode ends) |
 
   A compositor-drawn arrow follows a side swipe (a dark disc with a
-  chevron, accent-ringed once letting go would go back). `back_swipe =
-  both` (each panel's two side edges; `outer` = only the edges away from
-  the hinge; `off`). Announced on the event stream:
+  chevron, accent-ringed once letting go would go back). Back comes only
+  from the device's own edges, never from an edge that faces the hinge
+  (`gesture::roles`; the owner, 2026-12-12: a swipe back "should only
+  happen on the absolute screen edges, never from the join between
+  screens"): `back_swipe = both` and `outer` are the same since then
+  (`both` is kept for old configs); `off` turns it off. Announced on the event stream:
   `{"event":"edge_swipe","edge":"left","output":"DSI-2","kind":"back","travel":120.0,"to":"app"}`.
   `edge_swipe = off` (config, or `duoctl set_edge_swipe off`) delivers every
   touch.
@@ -1188,12 +1191,21 @@ the files kept their `dock` names.
   window opening or a change of the panels' layout puts it away. (For an hour on 2026-11-21 the
   swipe and the drawer were moved to the screen's bottom as held; the owner put them back.)
 - **The drawer** is a sheet along the absolute bottom and coming in from it, below Folio's bar,
-  never the whole screen. Stacked it is one narrow, tall sheet down the right of both panels and
-  the hinge (`drawermodel::tall_sheet`: at most half a panel wide; its rows spaced at least the
-  hinge's width apart and placed so that at every resting scroll the hinge falls between two rows;
-  the owner asked for it narrower and taller, 2026-12-12; not yet tried on the phone); on one
-  panel it is `drawermodel::sheet` (from a side at most half the width, from the bottom 90 % of it,
-  centred, up to 94 % of the height); its own grid stacked and side by side. **Favourites** come
+  never the whole screen. Stacked it floats instead (the owner, 2026-12-12: "In portrait, the app
+  drawer should 'float' rather than 'come in'. It should float in the centre of the screen and
+  take up a majority of the screen."): one window in the middle of both panels and the hinge,
+  86 % of the device's width and up to 84 % of its height (`drawermodel::float_sheet`; its rows
+  spaced at least the hinge's width apart and placed, within half a row of the middle, so that at
+  every resting scroll the hinge falls between two rows), growing from 90 % of its size about its
+  middle as it fades in (`float_look`, `dockstate::scaled`, the painter's `elements_alpha`). On
+  one panel it is `drawermodel::sheet` (from a side at most half the width, from the bottom 90 %
+  of it, centred, up to 94 % of the height); its own grid stacked and side by side. (It replaced
+  the narrow sheet down the right of both panels from earlier the same day.)
+- **Its glass has its corners.** The blurred picture under the drawer is cut to the drawer's
+  rounded window (`blur::Glass` with a shape, a small shader in `blur.rs`), sliding or floating.
+  It was a plain rectangle: at rest it matched what was behind it, but while the drawer slid its
+  picture rode along and its square corners showed past the rounded ones (the owner, 2026-12-12:
+  "When the drawer animations play, the windows go from rounded corners to square corners"). **Favourites** come
   first, their last row ended with gaps and a thin line under them, then every app (`slots`);
   with a search, only what matches. Its search field brings Folio's keyboard; the keys go into the
   search, not an app.
@@ -1222,7 +1234,11 @@ the files kept their `dock` names.
   battery, the network and a dot while notifications wait. The apps move as the Surface Duo's
   dock did: a window opening under them while the other panel has none sends them to that panel
   (`follow`), and a slide along the strip sends them the way it went (`classify`, `slide_to`:
-  56 px along and mostly along; inwards is still the absolute bottom's swipe, the drawer). The
+  56 px along and mostly along; inwards is still the absolute bottom's swipe, the drawer).
+  Stacked, where the absolute bottom's swipe brings the drawer, a swipe in that starts on the strip
+  anywhere but the launcher carries the window there instead, as it does upright
+  (`taskbar::swipe_grabs`; the owner, 2026-12-12: windows grabbed by swiping from the dock area);
+  the launcher's swipe, or the edge's where the taskbar is hidden, still brings the drawer. The
   status stays at the device's far end; a panel left with neither is bare glass with a grip.
   Its symbols are line icons drawn with resvg in the text colour (`lineicons.rs`), the apps'
   icons the drawer's. A tap is the button's (the launcher toggles the drawer, multitasking opens
@@ -1239,6 +1255,12 @@ the files kept their `dock` names.
   to the upper panel, a slide down the upper strip brought them back; Folio's keyboard beside
   the strip with every key showing. Not tried: side by side, a real finger's slide.
 
+- **All the way open.** The shade and the drawer move on springs of a share of the way (0 away,
+  1 there), which rest only within a thousandth of where they go (`spring::Params::shares`).
+  Their rest thresholds were a pixel's (a quarter of one, 2 px/s) until 2026-12-12: a spring from
+  0 to 1 counted as at rest about 140 ms in, 4 % short; the frames stopped, and the shade or the
+  drawer stayed that much short until something else drew (the owner saw them not open fully,
+  most often after a tap on the clock). The drawer's list fling stays in pixels.
 - **Played to the end.** A drawer or the shade let go always settles open or closed on its spring
   from where the finger left it, the finger still or gone early: a frame in which nothing visible
   moved (a spring starting from rest moves less than a pixel at first) no longer ends the frames
@@ -1256,6 +1278,13 @@ favourite added and removed through the hold menu (the file followed), a swipe b
 edge closing it, swipe and hold opening the overview, Files ending short of the handle's strip with
 the strip in Files' colour and a light pill on it. Not tried: side by side, one screen held
 sideways, the strip under a light app, the Settings page on the phone.
+
+Tried on the phone (2026-12-12, stacked, synthetic touches): the floating drawer from the launcher's
+tap (in the middle of both panels, the hinge between two rows, the glass's corners rounded at rest),
+Files started from its upper half, a swipe in from the bare strip picking Files up, a swipe from the
+edge facing the hinge starting nothing while one from the outer side edge went back, the clock's
+tap bringing the shade. Not seen: the float mid-way (a screenshot comes too late for it) and the
+old short stop with a real finger.
 
 ## Folio's look: corners and colours
 

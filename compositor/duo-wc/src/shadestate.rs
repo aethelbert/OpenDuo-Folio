@@ -39,8 +39,8 @@ use crate::state::DuoWc;
 
 /// A finger that moved this far is not a tap.
 const SLOP: f64 = 10.0;
-/// How it settles.
-const SETTLE: Params = Params::SNAPPY;
+/// How it settles: the shade's coming down: a share of the way (0 away, 1 down), at rest only when there.
+const SETTLE: Params = Params::SNAPPY.shares();
 /// The glass's blur.
 const GLASS_BLUR: f64 = 0.55;
 /// The brightness goes to the helper at most this often while the finger moves.
@@ -256,10 +256,10 @@ impl Shade {
         let name = output.name();
         let scale = output.current_scale().fractional_scale();
         if let (Some((rect, shift, strength)), Some(phys)) = (self.blur_area(&name), phys) {
-            if let Some(glass) =
-                self.blur.element(renderer, &name, phys, scale, elements, rect, strength, shift)
-            {
-                front.push(glass);
+            // the sheet is square: its glass too, lifted with it
+            let glass = crate::blur::Glass { shift, ..crate::blur::Glass::plain(rect, strength) };
+            if let Some(picture) = self.blur.element(renderer, &name, phys, scale, elements, glass) {
+                front.push(picture);
             }
         }
         elements.splice(0..0, front);
@@ -984,6 +984,21 @@ fn shade_icon_key(icon: &str, tint: Option<[u8; 3]>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shade_draws_until_it_is_all_the_way_open() {
+        // on the phone (2026-12-12): a tap on the taskbar's clock, the frames stopped short
+        let t0 = Instant::now();
+        let open = Spring::new(0.0, 1.0, t0, SETTLE);
+        for ms in 0..2000 {
+            let now = t0 + std::time::Duration::from_millis(ms);
+            if !open.done(now) {
+                continue;
+            }
+            assert!(open.value(now) > 0.999, "the frames stop at {}", open.value(now));
+            break;
+        }
+    }
 
     #[test]
     fn it_steps_aside_for_what_needs_the_user() {

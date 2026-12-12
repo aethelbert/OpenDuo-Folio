@@ -18,7 +18,7 @@
 //! atomic_wake = off         # on: panels come on in non-blocking commits (off: one modeset each)
 //! atomic_off = on           # on: panels go off together in one non-blocking commit
 //! session_lock = off        # on: lock clients (ext-session-lock-v1) may lock the phone
-//! back_swipe = both         # both | outer | off: which side edges swipe back
+//! back_swipe = both         # both | outer | off: side edges swipe back (never at the hinge)
 //! edge_zone = 20            # how deep the edge strips are (logical px, 8 to 60)
 //! animations = on           # off: windows appear and move without springs
 //! rotate_anim_ms = 320       # a turn takes this long, eased in and out (0 = it jumps)
@@ -77,7 +77,9 @@ pub const MAX_IDLE_TIMEOUT_S: u64 = 86_400;
 /// Which side edges swipe back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BackSwipe {
-    /// Both side edges of each panel (the hinge side too).
+    /// Both side edges of each panel, but never one facing the hinge (since
+    /// 2026-12-12, the owner: back only from the device's own edges): the
+    /// same as `Outer` now, kept so a config or Settings naming it still reads.
     #[default]
     Both,
     /// Only the outer edges (the left one of the left panel, the right one
