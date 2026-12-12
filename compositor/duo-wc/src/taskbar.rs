@@ -16,8 +16,8 @@
 //! own colour beside an app (sampled as the handle's was, crate::tint), its glyphs dark or light
 //! to read on it ([`crate::lineicons`]). A tap is a button's; a swipe in from the strip is still
 //! the app drawer's (crate::input holds a finger there as at the edge); held still, multitasking.
-//! Windows keep clear of it ([`THICK`]); hidden on a panel while Folio's keyboard is up there,
-//! locked, in multitasking and under a fullscreen window.
+//! Windows keep clear of it ([`THICK`]) and Folio's keyboard sits above it ([`nav_depth`]);
+//! hidden locked, in multitasking and under a fullscreen window.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -33,24 +33,32 @@ use crate::overview::Rect;
 use crate::paint::Item;
 use crate::render::Element;
 
-/// How deep the strip is (logical px), kept clear of the windows.
-pub const THICK: f64 = 40.0;
+/// How deep the strip is (logical px), kept clear of the windows: the canvas's 3 (the owner,
+/// 2026-12-12: "increase the taskbar size. Make the taskbar like 3"), about a tenth of a panel.
+pub const THICK: f64 = 64.0;
 /// A button's or an app's length along the strip.
-pub const SLOT: f64 = 40.0;
+pub const SLOT: f64 = 52.0;
 /// An app's icon.
-pub const ICON: f64 = 24.0;
+pub const ICON: f64 = 34.0;
 /// A glyph (the buttons', the status').
-pub const GLYPH: f64 = 20.0;
+pub const GLYPH: f64 = 24.0;
+/// The lit plate behind a button whose surface is open (the drawer, the shade).
+pub const PLATE: f64 = 46.0;
 /// The clusters keep this far from the strip's ends.
-pub const MARGIN: f64 = 8.0;
+pub const MARGIN: f64 = 12.0;
 /// The gap with a line between the buttons and the apps.
-pub const DIVIDER: f64 = 9.0;
+pub const DIVIDER: f64 = 13.0;
 /// The status' length along a strip across the panel (bottom, top).
-pub const STATUS_ACROSS: f64 = 112.0;
+pub const STATUS_ACROSS: f64 = 140.0;
 /// The status' length along a strip down the panel (a side).
-pub const STATUS_DOWN: f64 = 96.0;
+pub const STATUS_DOWN: f64 = 116.0;
 /// The time's text size.
-pub const CLOCK_TEXT: f64 = 12.5;
+pub const CLOCK_TEXT: f64 = 15.0;
+/// How far along the strip a finger goes to move the apps to the other panel (the Surface
+/// Duo's dock: "how you can swipe the icons from one side to the other").
+pub const SLIDE_MIN: f64 = 56.0;
+/// How far a finger may wander and still tap a button.
+pub const TAP_SLOP: f64 = 16.0;
 
 /// What a touch on the strip is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,8 +80,11 @@ pub enum Part {
     Start,
     /// The status.
     End,
-    /// Both (one panel).
+    /// Both (one panel, or the apps moved over to the status' panel).
     Both,
+    /// Nothing but the glass and a grip (the apps moved over to the other panel): the drawer's
+    /// swipe and the slide that brings them back still start here.
+    Bare,
 }
 
 /// An app on the strip.
@@ -110,6 +121,10 @@ pub struct Status {
     pub link: Link,
     /// Notifications wait.
     pub unread: bool,
+    /// The app drawer is up (its button lit).
+    pub drawer: bool,
+    /// The shade is down (the status lit).
+    pub shade: bool,
 }
 
 /// The strip's colours.
@@ -162,6 +177,110 @@ pub fn parts(panels: &[(String, Rect)]) -> Vec<(String, Part)> {
             let (start, end) = if a_starts { (a, b) } else { (b, a) };
             vec![(start.clone(), Part::Start), (end.clone(), Part::End)]
         }
+    }
+}
+
+/// [`parts`], with the apps on `apps_on` where the owner or a window put them (the Surface
+/// Duo's dock): moved over to the status' panel, that one holds both and the other is bare.
+/// The status stays at the device's far end.
+pub fn parts_with(panels: &[(String, Rect)], apps_on: Option<&str>) -> Vec<(String, Part)> {
+    let base = parts(panels);
+    let moved = apps_on.is_some_and(|on| base.iter().any(|(n, p)| n == on && *p == Part::End));
+    if !moved {
+        return base;
+    }
+    base.into_iter()
+        .map(|(n, p)| match p {
+            Part::End => (n, Part::Both),
+            Part::Start => (n, Part::Bare),
+            other => (n, other),
+        })
+        .collect()
+}
+
+/// Whether the apps leave their panel for the other one as the windows change (the Surface
+/// Duo's dock, "the way the icons move when a window is opened"): a window opened under them
+/// (`had`, `has`: their panel had one, has one now) while the other panel is free (`other_has`).
+/// Put back by hand, or both panels taken, they stay.
+pub fn follow(had: bool, has: bool, other_has: bool) -> bool {
+    !had && has && !other_has
+}
+
+/// Where a slide along the strip on `from` sends the apps (`delta`: the finger's travel, global
+/// logical px): the panel that lies that way along the device, or `from` itself at the end.
+/// None with one panel (or `from` not among `panels`).
+pub fn slide_to(panels: &[(String, Rect)], from: &str, delta: (f64, f64)) -> Option<String> {
+    if panels.len() < 2 {
+        return None;
+    }
+    let (_, here) = panels.iter().find(|(n, _)| n == from)?;
+    let (a, b) = (&panels[0].1, &panels[1].1);
+    let side_by_side = (a.x - b.x).abs() > (a.y - b.y).abs();
+    let along = if side_by_side { delta.0 } else { delta.1 };
+    let centre = |r: &Rect| if side_by_side { r.x + r.w / 2.0 } else { r.y + r.h / 2.0 };
+    let c = centre(here);
+    let ahead = panels
+        .iter()
+        .filter(|(n, r)| n != from && (centre(r) - c) * along > 0.0)
+        .min_by(|x, y| (centre(&x.1) - c).abs().total_cmp(&(centre(&y.1) - c).abs()));
+    Some(ahead.map(|(n, _)| n.clone()).unwrap_or_else(|| from.to_owned()))
+}
+
+/// What a finger held on the strip is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// Not clear yet.
+    Holding,
+    /// In from the strip: the app drawer's swipe (as from the edge).
+    Swipe,
+    /// Along the strip: the apps go to the other panel.
+    Slide,
+    /// Out past the edge: not the strip's.
+    Release,
+}
+
+/// A finger down on the strip along `edge` at `start`, now at `at` (output-local or global, the
+/// same for both): inwards is the drawer's swipe as from the edge, along is a slide.
+pub fn classify(edge: Edge, start: (f64, f64), at: (f64, f64)) -> Move {
+    let (dx, dy) = (at.0 - start.0, at.1 - start.1);
+    let (inwards, along) = match edge {
+        Edge::Bottom => (-dy, dx.abs()),
+        Edge::Top => (dy, dx.abs()),
+        Edge::Left => (dx, dy.abs()),
+        Edge::Right => (-dx, dy.abs()),
+    };
+    if inwards < -crate::gesture::BACKWARDS_MAX {
+        return Move::Release;
+    }
+    if inwards >= crate::gesture::SWIPE_MIN && inwards >= along * 1.5 {
+        return Move::Swipe;
+    }
+    if along >= SLIDE_MIN && along >= inwards.max(0.0) * 1.5 {
+        return Move::Slide;
+    }
+    Move::Holding
+}
+
+/// Whether a finger lifted at `at` after going down at `start` tapped (it stayed put).
+pub fn is_tap(start: (f64, f64), at: (f64, f64)) -> bool {
+    (at.0 - start.0).hypot(at.1 - start.1) <= TAP_SLOP
+}
+
+/// Whether the strip shows on a panel: not while something covers everything (`blocked`: locked,
+/// multitasking, the glance), where no room is kept for it, or under a fullscreen window. Folio's
+/// keyboard does not hide it: the keyboard sits above it ([`nav_depth`]).
+pub fn strip_shows(blocked: bool, room: bool, fullscreen: bool) -> bool {
+    !blocked && room && !fullscreen
+}
+
+/// How deep the strip Folio's keyboard leaves clear at its panel's absolute bottom is: the
+/// strip's own depth where the strip shows (the keyboard above it, held either way), else the
+/// keyboard's own swipe strip.
+pub fn nav_depth(strip_here: bool) -> f64 {
+    if strip_here {
+        THICK
+    } else {
+        crate::fkplace::NAV_H
     }
 }
 
@@ -238,10 +357,10 @@ fn status_at(edge: Edge, size: (f64, f64)) -> f64 {
 /// The glyphs a strip holding `part` draws with `status`.
 pub fn glyphs(part: Part, status: &Status) -> Vec<Glyph> {
     let mut out = Vec::new();
-    if part != Part::End {
+    if holds_apps(part) {
         out.extend([Glyph::Launcher, Glyph::Tasks]);
     }
-    if part != Part::Start {
+    if holds_status(part) {
         match status.link {
             Link::Wifi => out.push(Glyph::Wifi),
             Link::Mobile => out.push(Glyph::Signal),
@@ -252,6 +371,16 @@ pub fn glyphs(part: Part, status: &Status) -> Vec<Glyph> {
         }
     }
     out
+}
+
+/// Whether a strip holding `part` has the buttons and the apps.
+fn holds_apps(part: Part) -> bool {
+    matches!(part, Part::Start | Part::Both)
+}
+
+/// Whether a strip holding `part` has the status.
+fn holds_status(part: Part) -> bool {
+    matches!(part, Part::End | Part::Both)
 }
 
 /// The battery's glyph, its level in tens (fewer pictures to keep).
@@ -288,7 +417,29 @@ pub fn view(
     }
     let len = length(edge, size);
     let image = |rect: Rect, key: String| Item::Image { rect, key };
-    if part != Part::End {
+    // the lit plate behind a button whose surface is open, as the canvas's 3 lights its buttons
+    let plate_fill = crate::look::mix(look.fill, look.fg, 0.12);
+    let plate = |slot: Rect, long: f64| {
+        let (cx, cy) = slot.center();
+        let rect = if across(edge) {
+            Rect::new(cx - long / 2.0, cy - PLATE / 2.0, long, PLATE)
+        } else {
+            Rect::new(cx - PLATE / 2.0, cy - long / 2.0, PLATE, long)
+        };
+        Item::Box { rect, radius: 8.0, fill: plate_fill, alpha: 1.0, edge: None }
+    };
+    if part == Part::Bare {
+        // a grip in the middle: the apps went to the other panel, a slide brings them back
+        let (cx, cy) = s.center();
+        let rect = if across(edge) {
+            Rect::new(cx - 20.0, cy - 2.0, 40.0, 4.0)
+        } else {
+            Rect::new(cx - 2.0, cy - 20.0, 4.0, 40.0)
+        };
+        items.push(Item::Box { rect, radius: 2.0, fill: look.dim, alpha: 0.6, edge: None });
+        return (items, hits);
+    }
+    if holds_apps(part) {
         // the room the buttons and apps have, and as many apps as fit in it
         let (lo, hi) = match (part, across(edge)) {
             (Part::Both, true) => (MARGIN, status_at(edge, size) - MARGIN),
@@ -303,6 +454,9 @@ pub fn view(
         let mut a = ((len - total) / 2.0).clamp(lo, (hi - total).max(lo));
         for (glyph, hit) in [(Glyph::Launcher, Hit::Launcher), (Glyph::Tasks, Hit::Tasks)] {
             let slot = run(edge, size, a, SLOT);
+            if hit == Hit::Launcher && status.drawer {
+                items.push(plate(slot, PLATE));
+            }
             items.push(image(centred(slot, GLYPH), glyph_key(glyph)));
             hits.push((slot, hit));
             a += SLOT;
@@ -311,9 +465,9 @@ pub fn view(
             let gap = run(edge, size, a, DIVIDER);
             let (cx, cy) = gap.center();
             let line = if across(edge) {
-                Rect::new(cx - 0.5, cy - 8.0, 1.0, 16.0)
+                Rect::new(cx - 0.5, cy - 11.0, 1.0, 22.0)
             } else {
-                Rect::new(cx - 8.0, cy - 0.5, 16.0, 1.0)
+                Rect::new(cx - 11.0, cy - 0.5, 22.0, 1.0)
             };
             items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5, edge: None });
             a += DIVIDER;
@@ -322,7 +476,7 @@ pub fn view(
             let slot = run(edge, size, a, SLOT);
             items.push(image(centred(slot, ICON), app_key(&app.id)));
             if app.running {
-                let (long, colour) = if app.focused { (14.0, look.accent) } else { (6.0, look.dim) };
+                let (long, colour) = if app.focused { (18.0, look.accent) } else { (8.0, look.dim) };
                 items.push(Item::Box {
                     rect: indicator(edge, slot, long),
                     radius: 1.5,
@@ -335,9 +489,12 @@ pub fn view(
             a += SLOT;
         }
     }
-    if part != Part::Start {
+    if holds_status(part) {
         let at = status_at(edge, size);
         let whole = run(edge, size, at, status_len(edge));
+        if status.shade {
+            items.push(plate(whole, status_len(edge) - 4.0));
+        }
         hits.push((whole, Hit::Status));
         let link = match status.link {
             Link::Wifi => Some(Glyph::Wifi),
@@ -351,23 +508,23 @@ pub fn view(
             Clock,
             Dot,
         }
-        let clock_len = if across(edge) { 40.0 } else { 18.0 };
+        let clock_len = if across(edge) { 48.0 } else { 22.0 };
         let mut pieces: Vec<(f64, Piece)> = Vec::new();
         if across(edge) {
-            pieces.extend(link.map(|g| (GLYPH + 4.0, Piece::Glyph(g))));
-            pieces.extend(battery.map(|g| (GLYPH + 8.0, Piece::Glyph(g))));
-            pieces.push((clock_len + 6.0, Piece::Clock));
-        } else {
-            pieces.push((clock_len + 6.0, Piece::Clock));
-            pieces.extend(battery.map(|g| (GLYPH + 6.0, Piece::Glyph(g))));
             pieces.extend(link.map(|g| (GLYPH + 6.0, Piece::Glyph(g))));
+            pieces.extend(battery.map(|g| (GLYPH + 10.0, Piece::Glyph(g))));
+            pieces.push((clock_len + 8.0, Piece::Clock));
+        } else {
+            pieces.push((clock_len + 10.0, Piece::Clock));
+            pieces.extend(battery.map(|g| (GLYPH + 8.0, Piece::Glyph(g))));
+            pieces.extend(link.map(|g| (GLYPH + 8.0, Piece::Glyph(g))));
         }
         if status.unread {
-            pieces.push((8.0, Piece::Dot));
+            pieces.push((10.0, Piece::Dot));
         }
         let used: f64 = pieces.iter().map(|(l, _)| l).sum();
-        // right-aligned across, from the top down a side
-        let mut a = if across(edge) { at + status_len(edge) - used } else { at };
+        // right-aligned across, from the top down a side (inside the lit plate's ends)
+        let mut a = if across(edge) { at + status_len(edge) - used - 4.0 } else { at + 4.0 };
         for (step, piece) in pieces {
             match piece {
                 Piece::Glyph(g) => {
@@ -419,6 +576,11 @@ pub struct Bar {
     pub ticking: bool,
     /// The drawer's settings and apps last looked at.
     pub refreshed: Option<Instant>,
+    /// The panel the apps are on, where a window or the owner's slide put them (None: the
+    /// start panel, [`parts`]).
+    pub apps_on: Option<String>,
+    /// Which panels had a window when last looked at ([`follow`]).
+    pub occupied: Vec<(String, bool)>,
 }
 
 /// A colour as bytes.
@@ -439,25 +601,82 @@ impl crate::state::DuoWc {
             .collect()
     }
 
-    /// Whether `output` keeps room for the strip (Folio the shell, a panel in use, its keyboard
-    /// not up there): what the windows are kept clear of.
+    /// Whether `output` keeps room for the strip (Folio the shell, a panel in use; Folio's
+    /// keyboard sits above it): what the windows are kept clear of.
     pub fn taskbar_room(&self, output: &str) -> bool {
         self.folio_shell()
             && !self.laptop_on()
             && output.starts_with("DSI")
             && self.is_lit(output)
             && self.pose.in_use(output)
-            && self.osk_room(output) == 0
     }
 
     /// Whether the strip shows on `output` now.
     pub fn taskbar_shows(&self, output: &str) -> bool {
-        if self.lock.locked || self.taskview.open || self.ambient.is_some() || self.handle_room(output) <= 0 {
+        let blocked =
+            self.lock.locked || self.taskview.open || self.ambient.is_some() || self.handle_room(output) <= 0;
+        if blocked {
             return false;
         }
         let fullscreen =
             self.output_by_name(output).is_some_and(|o| crate::render::fullscreen_in_front(&self.space, &o));
-        !fullscreen && self.taskbar_room(output)
+        strip_shows(blocked, self.taskbar_room(output), fullscreen)
+    }
+
+    /// Whether a window (not minimised) is on `output`, spanned ones on both.
+    fn taskbar_window_on(&self, output: &str) -> bool {
+        self.space.elements().any(|w| {
+            !*crate::state::window_data(w).minimized.borrow()
+                && match &*crate::state::window_data(w).placement.borrow() {
+                    crate::state::Placement::Span => true,
+                    crate::state::Placement::Output(o) => o == output,
+                }
+        })
+    }
+
+    /// The panel holding the apps now: where they were put, else the start panel.
+    fn taskbar_apps_panel(&self, panels: &[(String, Rect)]) -> Option<String> {
+        self.taskbar.apps_on.clone().filter(|n| panels.iter().any(|(p, _)| p == n)).or_else(|| {
+            parts(panels).into_iter().find(|(_, p)| matches!(p, Part::Start | Part::Both)).map(|(n, _)| n)
+        })
+    }
+
+    /// The apps follow the windows as the Surface Duo's dock did: a window opened under them
+    /// while the other panel is free sends them over there ([`follow`]).
+    fn taskbar_follow(&mut self, panels: &[(String, Rect)]) {
+        let occupied: Vec<(String, bool)> =
+            panels.iter().map(|(n, _)| (n.clone(), self.taskbar_window_on(n))).collect();
+        if occupied == self.taskbar.occupied {
+            return;
+        }
+        let had = |n: &str| self.taskbar.occupied.iter().any(|(o, b)| o == n && *b);
+        let has = |n: &str| occupied.iter().any(|(o, b)| o == n && *b);
+        if let Some(holder) = self.taskbar_apps_panel(panels) {
+            if let Some((other, _)) = panels.iter().find(|(n, _)| *n != holder) {
+                if follow(had(&holder), has(&holder), has(other)) {
+                    tracing::info!(from = holder, to = other, "taskbar: the apps make way for a window");
+                    self.taskbar.apps_on = Some(other.clone());
+                    self.queue_redraw_all();
+                }
+            }
+        }
+        self.taskbar.occupied = occupied;
+    }
+
+    /// A slide along the strip on `output` (`delta`: the finger's travel, global): the apps go
+    /// the way it went ([`slide_to`]).
+    pub fn taskbar_slide(&mut self, output: &str, delta: (f64, f64)) {
+        let panels = self.taskbar_panels();
+        let Some(to) = slide_to(&panels, output, delta) else {
+            return;
+        };
+        if self.taskbar_apps_panel(&panels).as_deref() == Some(to.as_str()) {
+            return;
+        }
+        tracing::info!(output, to, "taskbar: the apps slid over");
+        self.feel("tap");
+        self.taskbar.apps_on = Some(to);
+        self.queue_redraw_all();
     }
 
     /// The apps on the strip: the favourites, then the other running ones.
@@ -502,7 +721,14 @@ impl crate::state::DuoWc {
         } else {
             self.taskbar.clock.clone()
         };
-        Status { clock, battery: r.battery, link, unread: self.shade_has_notes() }
+        Status {
+            clock,
+            battery: r.battery,
+            link,
+            unread: self.shade_has_notes(),
+            drawer: self.dock_up(),
+            shade: self.shade_open(),
+        }
     }
 
     /// The clock's timer: a frame when the minute turns.
@@ -536,7 +762,11 @@ impl crate::state::DuoWc {
             return Vec::new();
         }
         let panels = self.taskbar_panels();
-        let Some(part) = parts(&panels).into_iter().find(|(n, _)| n == output).map(|(_, p)| p) else {
+        self.taskbar_follow(&panels);
+        let apps_on = self.taskbar.apps_on.clone();
+        let Some(part) =
+            parts_with(&panels, apps_on.as_deref()).into_iter().find(|(n, _)| n == output).map(|(_, p)| p)
+        else {
             return Vec::new();
         };
         let Some(&(_, rect)) = panels.iter().find(|(n, _)| n == output) else {
@@ -551,16 +781,10 @@ impl crate::state::DuoWc {
         }
         let scale = self.output_by_name(output).map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0);
         let edge = self.home_edge(output);
-        let apps = if part == Part::End { Vec::new() } else { self.taskbar_apps() };
+        let apps = if holds_apps(part) { self.taskbar_apps() } else { Vec::new() };
         let status = self.taskbar_status();
         // the app's colour beside the strip while an app is on the panel
-        let app_here = self.space.elements().any(|w| {
-            !*crate::state::window_data(w).minimized.borrow()
-                && match &*crate::state::window_data(w).placement.borrow() {
-                    crate::state::Placement::Span => true,
-                    crate::state::Placement::Output(o) => o == output,
-                }
-        });
+        let app_here = self.taskbar_window_on(output);
         let tint =
             app_here.then(|| self.handle_tints.iter().find(|(o, _)| o == output).map(|(_, c)| *c)).flatten();
         let look = look(tint, &crate::look::palette());
@@ -651,7 +875,150 @@ mod tests {
     }
 
     fn status() -> Status {
-        Status { clock: "10:24".into(), battery: Some(76), link: Link::Wifi, unread: true }
+        Status {
+            clock: "10:24".into(),
+            battery: Some(76),
+            link: Link::Wifi,
+            unread: true,
+            ..Status::default()
+        }
+    }
+
+    fn stacked() -> [(String, Rect); 2] {
+        // stacked as the owner holds it: DSI-2 above, DSI-1 below
+        [
+            ("DSI-2".to_string(), Rect::new(0.0, 0.0, 757.0, 538.0)),
+            ("DSI-1".to_string(), Rect::new(0.0, 552.0, 757.0, 538.0)),
+        ]
+    }
+
+    fn side_by_side() -> [(String, Rect); 2] {
+        [
+            ("DSI-1".to_string(), Rect::new(0.0, 0.0, 538.0, 757.0)),
+            ("DSI-2".to_string(), Rect::new(552.0, 0.0, 538.0, 757.0)),
+        ]
+    }
+
+    #[test]
+    fn the_apps_go_where_they_are_put_and_the_status_stays_at_the_far_end() {
+        let both = stacked();
+        // nothing said, or the start panel said: as before
+        assert_eq!(parts_with(&both, None), parts(&both));
+        assert_eq!(parts_with(&both, Some("DSI-1")), parts(&both));
+        // moved up: the upper panel holds the apps and the status, the lower one bare glass
+        let moved = parts_with(&both, Some("DSI-2"));
+        assert!(moved.contains(&("DSI-2".into(), Part::Both)), "{moved:?}");
+        assert!(moved.contains(&("DSI-1".into(), Part::Bare)), "{moved:?}");
+        // a panel that is not there: as before; one panel: both
+        assert_eq!(parts_with(&both, Some("HDMI-A-1")), parts(&both));
+        assert_eq!(parts_with(&both[..1], Some("DSI-1")), vec![("DSI-2".into(), Part::Both)]);
+    }
+
+    #[test]
+    fn a_window_opening_under_the_apps_sends_them_to_the_free_screen() {
+        // follow(their panel had a window, has one now, the other panel has one now)
+        assert!(follow(false, true, false), "opened under them, the other free: they go");
+        assert!(!follow(false, true, true), "both taken (spanned, or one each): they stay");
+        assert!(!follow(true, true, false), "already there (put back by hand): they stay");
+        assert!(!follow(false, false, true), "opened on the other panel: they stay");
+        assert!(!follow(true, false, false), "closed: they stay");
+    }
+
+    #[test]
+    fn a_slide_along_the_strip_sends_the_apps_the_way_it_went() {
+        let both = stacked();
+        // stacked: down the strip (towards the lower panel) from either panel, or up
+        assert_eq!(slide_to(&both, "DSI-2", (0.0, 80.0)), Some("DSI-1".to_string()));
+        assert_eq!(slide_to(&both, "DSI-1", (0.0, 80.0)), Some("DSI-1".to_string()));
+        assert_eq!(slide_to(&both, "DSI-1", (0.0, -80.0)), Some("DSI-2".to_string()));
+        assert_eq!(slide_to(&both, "DSI-2", (0.0, -80.0)), Some("DSI-2".to_string()));
+        // side by side: along the bottom
+        let sbs = side_by_side();
+        assert_eq!(slide_to(&sbs, "DSI-1", (90.0, 0.0)), Some("DSI-2".to_string()));
+        assert_eq!(slide_to(&sbs, "DSI-2", (-90.0, 0.0)), Some("DSI-1".to_string()));
+        // one panel, or one not there: nowhere to go
+        assert_eq!(slide_to(&sbs[..1], "DSI-1", (90.0, 0.0)), None);
+        assert_eq!(slide_to(&sbs, "HDMI-A-1", (90.0, 0.0)), None);
+    }
+
+    #[test]
+    fn on_the_strip_along_is_a_slide_and_inwards_still_the_drawer() {
+        use crate::gesture::SWIPE_MIN;
+        // stacked: the strip down the right edge; inwards is to the left, along is up and down
+        let start = (740.0, 300.0);
+        assert_eq!(classify(Edge::Right, start, (738.0, 310.0)), Move::Holding);
+        assert_eq!(classify(Edge::Right, start, (740.0 - SWIPE_MIN, 305.0)), Move::Swipe);
+        assert_eq!(classify(Edge::Right, start, (736.0, 300.0 + SLIDE_MIN)), Move::Slide);
+        assert_eq!(classify(Edge::Right, start, (736.0, 300.0 - SLIDE_MIN)), Move::Slide);
+        // diagonal: neither yet
+        assert_eq!(classify(Edge::Right, start, (690.0, 350.0)), Move::Holding);
+        // side by side: the strip along the bottom
+        assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (200.0 + SLIDE_MIN, 738.0)), Move::Slide);
+        assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (205.0, 740.0 - SWIPE_MIN)), Move::Swipe);
+        // a tap is a finger that stayed put
+        assert!(is_tap(start, (745.0, 306.0)));
+        assert!(!is_tap(start, (740.0, 330.0)));
+    }
+
+    #[test]
+    fn the_bare_strip_is_glass_with_a_grip_and_takes_no_taps() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let (items, hits) = view(Edge::Right, (757.0, 538.0), Part::Bare, &[], &status(), &look, &ak, &gk);
+        assert!(hits.is_empty());
+        assert!(images(&items).is_empty());
+        let s = strip(Edge::Right, (757.0, 538.0));
+        // the grip: a short pill along the strip, in its middle
+        let grip = items.iter().find_map(|i| match i {
+            Item::Box { rect, radius, .. } if *radius > 0.0 => Some(*rect),
+            _ => None,
+        });
+        let g = grip.expect("a grip");
+        assert!(g.h > g.w && s.contains(g.center().0, g.center().1), "{g:?}");
+        assert!((g.center().1 - 269.0).abs() < 1.0);
+        assert!(glyphs(Part::Bare, &status()).is_empty());
+    }
+
+    #[test]
+    fn the_open_drawer_and_shade_light_their_buttons() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let plates = |st: &Status| {
+            let (items, hits) = view(Edge::Right, (757.0, 538.0), Part::Both, &[], st, &look, &ak, &gk);
+            let at = |h: Hit| hits.iter().find(|(_, x)| *x == h).map(|(r, _)| *r).unwrap();
+            let (launcher, status) = (at(Hit::Launcher), at(Hit::Status));
+            let lit = |slot: Rect| {
+                items.iter().any(|i| match i {
+                    Item::Box { rect, radius, .. } => {
+                        *radius >= 6.0 && slot.contains(rect.center().0, rect.center().1)
+                    }
+                    _ => false,
+                })
+            };
+            (lit(launcher), lit(status))
+        };
+        assert_eq!(plates(&status()), (false, false));
+        assert_eq!(plates(&Status { drawer: true, ..status() }), (true, false));
+        assert_eq!(plates(&Status { shade: true, ..status() }), (false, true));
+    }
+
+    #[test]
+    fn the_strip_stays_under_folio_s_keyboard_which_keeps_above_it() {
+        // the owner, 2026-12-12: "The keyboard needs to be above the dock": the keyboard does not
+        // hide the strip (crate::fkplace keeps the keys clear of it, `nav_depth`)
+        assert!(strip_shows(false, true, false));
+        assert!(!strip_shows(true, true, false), "locked, multitasking, the glance");
+        assert!(!strip_shows(false, false, false), "no room kept");
+        assert!(!strip_shows(false, true, true), "a fullscreen window");
+        assert_eq!(nav_depth(true), THICK);
+        assert_eq!(nav_depth(false), crate::fkplace::NAV_H);
+    }
+
+    #[test]
+    fn the_strip_is_as_deep_as_the_launcher_and_taskbars_board_s() {
+        // the canvas's 3: a strip about a tenth of the panel deep, buttons and icons to match
+        const { assert!(THICK >= 60.0) };
+        const { assert!(ICON >= 32.0 && SLOT >= ICON + 16.0) };
     }
 
     fn keys() -> (impl Fn(&str) -> String, impl Fn(Glyph) -> String) {

@@ -264,7 +264,7 @@ impl DuoWc {
         let mode = self.osk.settings.mode(ctx);
         let tweak = self.osk.settings.tweak(ctx);
         // the keyboard's handle strip on the edge the handle is on (crate::handle)
-        let navs: Vec<(String, fkplace::Nav)> = panels
+        let navs: Vec<(String, (fkplace::Nav, f64))> = panels
             .iter()
             .map(|p| {
                 let nav = match self.home_edge(&p.name) {
@@ -273,13 +273,17 @@ impl DuoWc {
                     crate::gesture::Edge::Right => fkplace::Nav::Right,
                     crate::gesture::Edge::Top => fkplace::Nav::None,
                 };
-                (p.name.clone(), nav)
+                // where Folio's taskbar shows, the keyboard sits above it (crate::taskbar)
+                (p.name.clone(), (nav, crate::taskbar::nav_depth(self.taskbar_shows(&p.name))))
             })
             .collect();
         let nav_of = |name: &str| {
-            navs.iter().find(|(n, _)| n == name).map(|(_, v)| *v).unwrap_or(fkplace::Nav::Bottom)
+            navs.iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| *v)
+                .unwrap_or((fkplace::Nav::Bottom, fkplace::NAV_H))
         };
-        let (surfaces, rooms) = fkplace::surfaces_with(&panels, wanted.as_deref(), mode, &tweak, nav_of);
+        let (surfaces, rooms) = fkplace::surfaces_clear(&panels, wanted.as_deref(), mode, &tweak, nav_of);
         let was_shown = !self.osk.surfaces.is_empty();
         let shown = !surfaces.is_empty();
         if surfaces != self.osk.surfaces || ctx != self.osk.ctx {

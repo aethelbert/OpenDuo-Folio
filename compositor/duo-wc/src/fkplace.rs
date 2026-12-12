@@ -80,7 +80,8 @@ pub const GRAB_H: f64 = 22.0;
 /// A new floating keyboard's distance from the bottom (px).
 pub const FLOAT_GAP: f64 = 24.0;
 /// The strip under a keyboard docked at the bottom (px): the swipe from the
-/// edge starts there (the taskbar hides on the keyboard's panel).
+/// edge starts there. Where Folio's taskbar shows, the strip is the taskbar's
+/// depth and the keyboard sits above it ([`surfaces_clear`]).
 pub const NAV_H: f64 = 14.0;
 
 /// The adjustments of one way of holding the phone.
@@ -246,31 +247,45 @@ pub enum Nav {
     None,
 }
 
-/// The handle's strip down a side, (left, right).
-fn side_room(nav: Nav) -> (f64, f64) {
+/// The strip `depth` deep down a side, (left, right).
+fn side_room(nav: Nav, depth: f64) -> (f64, f64) {
     match nav {
-        Nav::Left => (NAV_H, 0.0),
-        Nav::Right => (0.0, NAV_H),
+        Nav::Left => (depth, 0.0),
+        Nav::Right => (0.0, depth),
         Nav::Bottom | Nav::None => (0.0, 0.0),
     }
 }
 
-fn nav_room(nav: Nav, inset: (f64, f64)) -> (f64, (f64, f64)) {
+fn nav_room(nav: Nav, depth: f64, inset: (f64, f64)) -> (f64, (f64, f64)) {
     match nav {
-        Nav::Bottom => (NAV_H, inset),
-        Nav::Left => (0.0, (inset.0 + NAV_H, inset.1)),
-        Nav::Right => (0.0, (inset.0, inset.1 + NAV_H)),
+        Nav::Bottom => (depth, inset),
+        Nav::Left => (0.0, (inset.0 + depth, inset.1)),
+        Nav::Right => (0.0, (inset.0, inset.1 + depth)),
         Nav::None => (0.0, inset),
     }
 }
 
 /// [`surfaces`], each screen's handle where `nav` says.
+#[cfg(test)]
 pub fn surfaces_with(
     panels: &[Panel],
     focus: Option<&str>,
     mode: Mode,
     t: &Tweak,
     nav_of: impl Fn(&str) -> Nav,
+) -> (Vec<Surface>, Vec<(String, f64)>) {
+    surfaces_clear(panels, focus, mode, t, |name| (nav_of(name), NAV_H))
+}
+
+/// [`surfaces`], each screen's strip where `nav_of` says and how deep: Folio's taskbar's depth
+/// where it shows, so the keyboard sits above it (the owner, 2026-12-12: "The keyboard needs to
+/// be above the dock in portrait and landscape views"), else [`NAV_H`].
+pub fn surfaces_clear(
+    panels: &[Panel],
+    focus: Option<&str>,
+    mode: Mode,
+    t: &Tweak,
+    nav_of: impl Fn(&str) -> (Nav, f64),
 ) -> (Vec<Surface>, Vec<(String, f64)>) {
     let Some(first) = panels.first() else {
         return (Vec::new(), Vec::new());
@@ -324,8 +339,9 @@ pub fn surfaces_with(
             .map(|(i, p)| {
                 let left = i == 0;
                 let inset = if left { (t.left.round(), 0.0) } else { (0.0, t.right.round()) };
-                let (nav, inset) = nav_room(nav_of(&p.name), inset);
-                let side_nav = side_room(nav_of(&p.name));
+                let (edge, depth) = nav_of(&p.name);
+                let (nav, inset) = nav_room(edge, depth, inset);
+                let side_nav = side_room(edge, depth);
                 let content = height(t, p.h, nav + lift);
                 let h = content + nav + lift;
                 let room_w = p.w - inset.0 - inset.1;
@@ -348,8 +364,9 @@ pub fn surfaces_with(
             })
             .collect()
     } else {
-        let (nav, inset) = nav_room(nav_of(&here.name), (t.left.round(), t.right.round()));
-        let side_nav = side_room(nav_of(&here.name));
+        let (edge, depth) = nav_of(&here.name);
+        let (nav, inset) = nav_room(edge, depth, (t.left.round(), t.right.round()));
+        let side_nav = side_room(edge, depth);
         let content = height(t, here.h, nav + lift);
         let h = content + nav + lift;
         let room_w = (here.w - inset.0 - inset.1).max(1.0);
@@ -692,6 +709,28 @@ mod tests {
         let (s, _) = surfaces_with(&stacked(), Some("DSI-2"), Mode::Split, &t, |_| Nav::Right);
         assert_eq!((s[0].nav, s[0].inset), (0.0, (0.0, NAV_H)));
         assert_eq!(s[0].y + s[0].h, 538.0); // still to the bottom
+    }
+
+    #[test]
+    fn the_keyboard_sits_above_the_taskbar_held_either_way() {
+        // the owner, 2026-12-12: "The keyboard needs to be above the dock in portrait and
+        // landscape views": the taskbar stays, the keyboard keeps clear of it
+        use crate::taskbar::THICK;
+        let t = default_tweak(Context::Stacked);
+        // stacked: the taskbar down the right side (the absolute bottom); keys and ground stop short
+        let (s, _) = surfaces_clear(&stacked(), Some("DSI-2"), Mode::Split, &t, |_| (Nav::Right, THICK));
+        assert_eq!((s[0].nav, s[0].side_nav), (0.0, (0.0, THICK)));
+        assert_eq!(s[0].inset.1, t.right.round() + THICK);
+        assert_eq!(s[0].y + s[0].h, 538.0);
+        // side by side: the taskbar along the bottom, the keys above it, the apps' room above both
+        let t = default_tweak(Context::Book);
+        let (s, room) = surfaces_clear(&book(), Some("DSI-1"), Mode::Full, &t, |_| (Nav::Bottom, THICK));
+        assert_eq!(s[0].nav, THICK);
+        assert_eq!(s[0].y + s[0].h, 757.0);
+        assert_eq!(room, vec![("DSI-1".to_string(), s[0].h)]);
+        // without the taskbar, the plain swipe strip
+        let (s, _) = surfaces_with(&book(), Some("DSI-1"), Mode::Full, &t, |_| Nav::Bottom);
+        assert_eq!(s[0].nav, NAV_H);
     }
 
     #[test]

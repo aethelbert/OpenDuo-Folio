@@ -42,9 +42,10 @@ pub const STROKE: f64 = 1.6;
 /// The glyph as SVG, black strokes on nothing (tinted after).
 pub fn svg(g: Glyph) -> String {
     let body = match g {
+        // four dots, as the canvas's 3 draws its launcher
         Glyph::Launcher => concat!(
-            r#"<rect x="3.2" y="4.8" width="7.6" height="14.4" rx="1.8"/>"#,
-            r#"<rect x="13.2" y="4.8" width="7.6" height="14.4" rx="1.8"/>"#
+            r#"<g fill="black" stroke="none"><circle cx="7" cy="7" r="2.8"/><circle cx="17" cy="7" r="2.8"/>"#,
+            r#"<circle cx="7" cy="17" r="2.8"/><circle cx="17" cy="17" r="2.8"/></g>"#
         )
         .to_owned(),
         Glyph::Tasks => concat!(

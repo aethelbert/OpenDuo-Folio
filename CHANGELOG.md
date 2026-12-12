@@ -244,6 +244,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   shell already uses for duo-wc's event stream, and failed to start at
   the next start of the session (black panels, duo-shell's services
   alone). Tried on the phone: Folio starts again.
+- The taskbar is 64 px deep and drawn after Windows 10X's (the launcher
+  as four dots, bigger icons, a lit plate under the launcher or the
+  status while the drawer or the shade is open), and its apps move as
+  the Surface Duo's dock did: a window opening under them sends them to
+  the free panel, and a slide along the strip sends them to the other
+  panel; the swipe in from the absolute bottom still opens the drawer.
+  A panel left without apps or status shows bare glass with a grip.
+  Folio's keyboard now sits above the taskbar instead of hiding it,
+  held either way. Tried on the phone stacked, with synthetic touches:
+  the apps leaving for the upper panel when Foot moved under them, a
+  slide bringing them back, the keyboard beside the strip with all its
+  keys. Not tried: side by side, a real finger.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

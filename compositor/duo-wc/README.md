@@ -1210,26 +1210,34 @@ the files kept their `dock` names.
   icon size, labels, shape, hidden apps), written by the drawer and by Duo Settings > App drawer,
   read again when its time changes. `duoctl dock show|hide|drawer [output]` (administrator) opens
   and closes the drawer for testing.
-- **The taskbar** (`taskbar.rs`, 2026-12-12, in place of the thin handle before it): a 40 px
+- **The taskbar** (`taskbar.rs`, 2026-12-12, in place of the thin handle before it): a 64 px
   strip along the absolute bottom of each panel (`handle.rs` keeps the room: `handle_room`,
   `clear_of`; none where that edge faces the hinge), the windows kept clear of it as KDE's panel
-  keeps a maximized window clear of it. Where it starts (stacked the lower panel, side by side
-  the left one, a single panel both ends) it holds the launcher, multitasking, a divider and the
-  favourite and running apps, centred, with a line on the outer side for a running app (longer,
-  in the accent, for the focused one); at its far end (stacked the top of the upper panel, side
-  by side the right end of the right one) the clock, the battery, the network and a dot while
-  notifications wait. Its symbols are line icons drawn with resvg in the text colour
-  (`lineicons.rs`), the apps' icons the drawer's. A tap is the button's (the launcher toggles the
-  drawer, multitasking opens the overview, an app is started or brought forward, the status
-  toggles the shade) and is felt (`haptic` `tap`); a swipe from it is still the absolute
-  bottom's (the drawer, held: multitasking). On the home screen it is the interface's surface;
-  beside an app it takes the app's colour (`tint.rs` samples the window just inside the strip
-  once a second), its symbols dark or light on it. It hides on a panel with Folio's keyboard
-  docked, under a fullscreen window, locked, in multitasking and in laptop mode. The state's
-  `taskbar` names its room per panel (edge and depth) for Folio, whose home screens keep clear of
-  it. Tried on the phone stacked (2026-12-12, synthetic taps): the launcher opening and closing
-  the drawer, the clock opening the shade, the favourites on themed plates; the open shade
-  covers the bar, so it closes by its swipe. Not tried: side by side, beside an app.
+  keeps a maximized window clear of it; drawn after Windows 10X's taskbar (the canvas's board 3:
+  the launcher as four dots, 34 px icons on 52 px slots). Where it starts (stacked the lower
+  panel, side by side the left one, a single panel both ends) it holds the launcher,
+  multitasking, a divider and the favourite and running apps, centred, with a line on the outer
+  side for a running app (longer, in the accent, for the focused one); at its far end (stacked
+  the top of the upper panel, side by side the right end of the right one) the clock, the
+  battery, the network and a dot while notifications wait. The apps move as the Surface Duo's
+  dock did: a window opening under them while the other panel has none sends them to that panel
+  (`follow`), and a slide along the strip sends them the way it went (`classify`, `slide_to`:
+  56 px along and mostly along; inwards is still the absolute bottom's swipe, the drawer). The
+  status stays at the device's far end; a panel left with neither is bare glass with a grip.
+  Its symbols are line icons drawn with resvg in the text colour (`lineicons.rs`), the apps'
+  icons the drawer's. A tap is the button's (the launcher toggles the drawer, multitasking opens
+  the overview, an app is started or brought forward, the status toggles the shade) and is felt
+  (`haptic` `tap`); the launcher and the status sit on a lit plate while the drawer or the shade
+  is open. On the home screen it is the interface's surface; beside an app it takes the app's
+  colour (`tint.rs` samples the window just inside the strip once a second), its symbols dark or
+  light on it. Folio's keyboard sits above it, held either way (`fkplace::surfaces_clear`: its
+  strip is the taskbar's depth where the taskbar shows). It hides under a fullscreen window,
+  locked, in multitasking and in laptop mode. The state's `taskbar` names its room per panel
+  (edge and depth) for Folio, whose home screens keep clear of it. Tried on the phone stacked
+  (2026-12-12, synthetic taps and slides): the launcher opening and closing the drawer, the
+  clock opening the shade, the favourites on themed plates; Foot moved under the apps sent them
+  to the upper panel, a slide down the upper strip brought them back; Folio's keyboard beside
+  the strip with every key showing. Not tried: side by side, a real finger's slide.
 
 - **Played to the end.** A drawer or the shade let go always settles open or closed on its spring
   from where the finger left it, the finger still or gone early: a frame in which nothing visible

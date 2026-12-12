@@ -552,6 +552,7 @@ pub(crate) fn touch_down(
                     start: location,
                     start_time: time,
                     at: location,
+                    strip: on_taskbar,
                 },
             );
             arm_held_expiry(state, slot_id, time);
@@ -774,7 +775,29 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             return;
         };
         state.note_activity();
-        match held.held.moved(location.x, location.y) {
+        // On Folio's taskbar along it is a slide (the apps go to the other panel), inwards the
+        // drawer's swipe as from the edge.
+        let verdict = if held.strip {
+            match crate::taskbar::classify(
+                held.held.edge,
+                (held.start.x, held.start.y),
+                (location.x, location.y),
+            ) {
+                crate::taskbar::Move::Holding => Verdict::Holding,
+                crate::taskbar::Move::Swipe => Verdict::Swipe,
+                crate::taskbar::Move::Release => Verdict::Release,
+                crate::taskbar::Move::Slide => {
+                    // the slot stays undelivered: the rest of it is the compositor's
+                    state.held_touches.remove(&slot_id);
+                    let delta = (location.x - held.start.x, location.y - held.start.y);
+                    state.taskbar_slide(&held.output, delta);
+                    return;
+                }
+            }
+        } else {
+            held.held.moved(location.x, location.y)
+        };
+        match verdict {
             Verdict::Holding => {
                 if let Some(h) = state.held_touches.get_mut(&slot_id) {
                     h.at = location;
@@ -1130,7 +1153,10 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         if held.held.lifted() == Verdict::Release {
             if let Some(hit) = state.taskbar_at(&held.output, held.start) {
                 state.touch_slots.remove(&slot_id);
-                state.taskbar_tap(&held.output, hit);
+                // a finger that wandered along the strip without sliding far enough taps nothing
+                if crate::taskbar::is_tap((held.start.x, held.start.y), (held.at.x, held.at.y)) {
+                    state.taskbar_tap(&held.output, hit);
+                }
                 return;
             }
         }

@@ -319,6 +319,8 @@ pub struct HeldTouch {
     pub start_time: u32,
     /// Where it is now (global).
     pub at: Point<f64, Logical>,
+    /// It went down on Folio's taskbar (crate::taskbar): along it is a slide, a tap a button's.
+    pub strip: bool,
 }
 
 /// A touch that is a swipe from an edge, followed until it lifts or holds
