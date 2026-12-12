@@ -240,6 +240,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   Android stopped; the query runs with Android started, and found no
   events, since no calendar account is set up there). Not tried: real
   events, Folio showing one on the phone.
+  Fixed the same day: Folio kept the events under a name duo-shell's
+  shell already uses for duo-wc's event stream, and failed to start at
+  the next start of the session (black panels, duo-shell's services
+  alone). Tried on the phone: Folio starts again.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

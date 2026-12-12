@@ -219,7 +219,7 @@ def _build_class():
             self.pins = ClipStore(data / "pins.json")
             self.next_list = NextList(2)
             self._next_key = None
-            self.events = []
+            self.calendar_events = []
             self._events_busy = False
             self.finger_writes = finger_writes(self.settings)
             self.link = WcLink(lambda _state: None)  # requests only; the classic shell listens
@@ -459,12 +459,12 @@ def _build_class():
             # Bytes, decoded leniently: the helper cuts a title at 200 bytes, perhaps inside a
             # character, which would fail a UTF-8 read of the whole output.
             data = out.get_data() if out is not None else b""
-            self.events = parse_events(bytes(data).decode("utf-8", "replace"))
+            self.calendar_events = parse_events(bytes(data).decode("utf-8", "replace"))
             self.show_event()
 
         def show_event(self) -> None:
             now = datetime.datetime.now()
-            ev = next_event(self.events, int(now.timestamp() * 1000))
+            ev = next_event(self.calendar_events, int(now.timestamp() * 1000))
             self.today.set_event(event_line(ev, now, timefmt.hm()) if ev is not None else None)
 
         def notifications_changed(self):
