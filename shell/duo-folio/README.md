@@ -117,9 +117,12 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
 
 ### The journal home, with a hinge (the canvas's board "1 + 2")
 
-The two panels as one journal (the owner chose the board on 2026-12-12). Only host tests and
-GTK pictures in a container so far (`tests/gtk_today.py`, `tests/gtk_journal.py`): **not tried
-on the phone**.
+The two panels as one journal (the owner chose the board on 2026-12-12). Host tests and GTK
+pictures in a container (`tests/gtk_today.py`, `tests/gtk_journal.py`); tried on the phone
+stacked (2026-12-12, synthetic taps): Folio starts with the live clock, the Days tab, the
+Journal's heading, Next and To do cards and pens, and the Agenda tab and the hinge's (empty)
+tray open. Not tried on the phone: clipping and placing, real calendar events, side by side,
+the pen on the hinge and the tray.
 
 - **Today** (Today's panel: the second, the upper one stacked): a big serif clock (duo-shell's
   12 or 24 hours), the day and the next event, then three tabs:

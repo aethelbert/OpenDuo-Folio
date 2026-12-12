@@ -269,8 +269,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   list in the page file; pages written before load as they were). Today's
   Messages, Now playing, Battery and Pinned note tiles are gone: duo-wc's
   shade, its media card, the taskbar and Clippings show them. Tested
-  with host tests and GTK pictures in a container only; not tried on the
-  phone.
+  with host tests and GTK pictures in a container, then tried on the
+  phone stacked (synthetic taps): Folio starts with the live clock, the
+  Days tab and the Journal's heading, Next and To do cards and pens;
+  the Agenda tab and the hinge's tray (empty) open. Not tried on the
+  phone: clipping and placing, real calendar events, side by side, the
+  pen on the hinge.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
