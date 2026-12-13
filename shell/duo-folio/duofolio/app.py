@@ -481,15 +481,23 @@ def _build_class():
             if self._events_busy or not os.path.exists(ANDROID_TASK):
                 return True
             start, end = calendar_span(datetime.datetime.now())
-            argv = ["sudo", "-n", ANDROID_TASK, "events", str(start), str(end)]
-            flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE
+            words = ["events", str(start), str(end)]
+            # the helper reads the calendar for the shell only: duo-wc's grant says it is us
+            grant = self.link.request("grant", action=" ".join(words)) or {}
+            argv = ["sudo", "-n", ANDROID_TASK, *words]
+            flags = (
+                Gio.SubprocessFlags.STDIN_PIPE
+                | Gio.SubprocessFlags.STDOUT_PIPE
+                | Gio.SubprocessFlags.STDERR_SILENCE
+            )
             try:
                 proc = Gio.Subprocess.new(argv, flags)
             except GLib.Error as e:
                 log("calendar: %s" % e.message)
                 return True
             self._events_busy = True
-            proc.communicate_async(None, None, self._events_read)
+            token = "%s\n" % grant.get("token", "")
+            proc.communicate_async(GLib.Bytes.new(token.encode()), None, self._events_read)
             return True
 
         def _events_read(self, proc, result) -> None:

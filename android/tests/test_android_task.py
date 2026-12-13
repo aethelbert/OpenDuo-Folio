@@ -7,6 +7,7 @@ on its own here (python3 -m unittest discover -s tests, in android/)."""
 import os
 import re
 import subprocess
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -111,6 +112,49 @@ class Calendar(unittest.TestCase):
         for bad in ("", "-1", "12a", "1/2", "17655408000000000", "1765540800000;id"):
             self.assertFalse(ok(bad, 1765540800000), bad)
             self.assertFalse(ok(1765540800000, bad), bad)
+
+
+class CalendarGrant(unittest.TestCase):
+    """Root reads the calendar past Android's own permission, and every app may start this
+    helper with sudo: only who holds the shell's grant for exactly these words gets events."""
+
+    FROM, TO = "1765670400000", "1765843200000"
+
+    def events(self, token):
+        """The whole helper with stand-ins for what it calls: (exit status, what it printed)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = {
+                "id": "echo 0",
+                "lxc-info": "echo RUNNING",
+                "waydroid": 'case "$*" in *getprop*) echo 1 ;; *) echo "Row: 0 begin=1, end=2,'
+                ' allDay=0, title=Dentist" ;; esac',
+                # duoctl redeem ACTION, the token on standard input
+                "duoctl": 'read -r t; [ "$1 $2" = "redeem events %s %s" ] && [ "$t" = right ]'
+                % (self.FROM, self.TO),
+            }
+            for name, body in stubs.items():
+                path = os.path.join(tmp, name)
+                with open(path, "w") as f:
+                    f.write("#!/bin/sh\n%s\n" % body)
+                os.chmod(path, 0o755)
+            with open(HELPER) as f:
+                text = f.read()
+            text = text.replace("PATH=/usr/sbin:", "PATH=%s:/usr/sbin:" % tmp)
+            text = text.replace("/usr/local/bin/duoctl", os.path.join(tmp, "duoctl"))
+            done = subprocess.run(
+                ["sh", "-c", text, "sh", "events", self.FROM, self.TO],
+                input=token,
+                capture_output=True,
+                text=True,
+            )
+            return done.returncode, done.stdout
+
+    def test_the_shell_s_grant_reads_the_events(self):
+        self.assertEqual(self.events("right\n"), (0, "1\t2\t0\tDentist\n"))
+
+    def test_without_it_nothing_is_read(self):
+        for token in ("", "\n", "wrong\n"):
+            self.assertEqual(self.events(token), (6, ""), repr(token))
 
 
 class Keyboard(unittest.TestCase):

@@ -60,7 +60,11 @@ the phone from its own apps; the code that depends on them points here.
   does not raise it.
 - The lock survives a compositor restart: duo-wc keeps it in systemd's file
   descriptor store (memfd, `FileDescriptorStorePreserve=yes`), not in a file an
-  app could delete.
+  app could delete. A reboot empties that store, so with a PIN **every** start
+  of duo-wc comes up locked (`src/lock.rs`, `Lock::new`): switching a locked
+  phone off and on is no way in.
+- duo-wc does not log where a finger touches: its log is in a journal the GUI
+  user can read, and the places on the lock's keypad are the PIN.
 - The PIN belongs to root (`/var/lib/duo2-lock/pin`, 0600, PBKDF2). The only
   door is `duo-lock-helper` (`verify`, `set`, `clear`, `status`, `policy`):
   the lock screen hands it the typed PIN and never sees the hash; changing
@@ -75,7 +79,12 @@ Same-user processes could attach to each other, so the kernel has Yama
 (`CONFIG_SECURITY_YAMA=y`, `kernel.yama.ptrace_scope = 1` from
 `60-duo2-ptrace.conf`), and duo-wc, the shell and the lock screen make
 themselves non-dumpable at start (`PR_SET_DUMPABLE 0`); the shell and lock
-run with `python3 -sE` (an app could write `~/.local/lib/python3*`).
+run with `python3 -sE` (an app could write `~/.local/lib/python3*`), and
+`duoctl`, which starts them with the trust factory in hand, with `-I`. The
+stock on-screen keyboard is trusted too and is a GTK 3 program, which loads
+the modules its `settings.ini` names: its settings directory is root's
+(`/usr/local/lib/duo-wc/osk-config`, with links to the user's dconf and
+style sheet, which load no code).
 `dmesg` is restricted for the apps too (`61-duo2-dmesg.conf`).
 
 ## QRTR is for system services only
@@ -98,7 +107,32 @@ answers only in `init_net`).
 `scripts/install-no-qrtr.sh` installs this on a running phone and
 `scripts/duo2-qrtr-check` verifies it (read-only).
 
+## Files an app names
+
+- A notification may name any file as its picture, a sandboxed app's too. duo-wc
+  unpacks no picture over 2048 x 2048 pixels and draws a notification's SVG
+  only when the file is root's (`src/appicons.rs`): either could otherwise ask
+  for more memory than there is, which ends duo-wc.
+- Android's calendar is read by root past Android's own permission
+  (`duo2-android-task events`), so the helper answers only to the shell's
+  one-time grant (`duoctl redeem`, `src/grants.rs`).
+- Root opens a file below the home with no link followed on the way and works on
+  the open file (`duo-lock-helper`'s `migrate`, `duo-settings-helper`'s
+  `open_beneath`): the directories are the user's to swap meanwhile.
+
 ## What remains (the model)
+
+Known and open, on purpose or not yet done (audit of 2026-12-14):
+
+- Any app may read the titles of all windows (`get_state`, `subscribe`).
+- Any app may install packages from the configured repositories without a
+  question (removing asks), and may read the phone's serial number, IMEIs and
+  Google-issued Android ID through Duo Settings' helper.
+- Updates come from OpenDuo's package repository, signed with OpenDuo's key
+  (`packaging/keyring/`). Whoever publishes packages of this fork needs a key of
+  their own (`packaging/signing/new-key.sh`), or phones refuse them.
+- A release's `SHA256SUMS` is not signed: it catches a damaged download, not a
+  replaced one.
 
 Apps reach the modem only through ModemManager (the polkit rule lets the GUI
 user's apps place calls and send SMS) and the sensors only through

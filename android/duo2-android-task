@@ -23,7 +23,10 @@
 #                                                  Folio's Today: one
 #                                                  "BEGIN<tab>END<tab>ALLDAY<tab>
 #                                                  TITLE" line each; exit 3 as
-#                                                  night, 4 when the query fails
+#                                                  night, 4 when the query fails,
+#                                                  6 without the shell's grant for
+#                                                  these words (standard input:
+#                                                  duo-wc's src/grants.rs)
 #   duo2-android-task keyboard HEIGHT             Android's stock keyboard HEIGHT
 #                                                  Android px high (120-4000), as
 #                                                  Folio's, which duo-wc shows in
@@ -193,6 +196,10 @@ fi
 if [ "$action" = events ]; then
     [ $# -eq 3 ] || die "usage: events FROM TO"
     check_span "$2" "$3" || die "events: FROM and TO in epoch ms, FROM first, at most 8 days"
+    # Any app may start this with sudo, and root is not asked for Android's
+    # calendar permission: the events are for the shell alone.
+    timeout 10 /usr/local/bin/duoctl redeem "events $2 $3" ||
+        { echo "duo2-android-task: events: not the shell's request" >&2; exit 6; }
     android_up
     # Root inside Android may read every provider. No spaces in the
     # arguments: they stay one word each however `waydroid shell` passes them.
