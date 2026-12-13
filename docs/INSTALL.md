@@ -253,7 +253,8 @@ Debian's): [UPDATES.md](UPDATES.md). Android apps (optional, about 1.4 GB
 over WiFi) need the administrator once: with developer mode on and SSH set
 up (below), `sudo waydroid init -s GAPPS` (with Google Play) or
 `-s VANILLA` (without); then open any Android app from the app grid
-([android/](../android/)).
+([android/](../android/)). With Google Play: open the Play Store once, then
+Settings > Android apps > Google Play registers it with your Google account.
 
 ## 5. Developer mode
 

@@ -98,6 +98,11 @@
                                                 (Settings > Privacy; desktop ids):
                                                 /etc/geoclue/conf.d/91-duo2-apps.conf,
                                                 then geoclue starts anew if it runs
+    duo-settings-helper android-id              the number Google gave the Android in
+                                                Waydroid (JSON {"id": "..." or null}):
+                                                what its registration page asks for
+                                                (Settings > Android apps). Read from
+                                                Android's files, nothing is changed
     duo-settings-helper sim slots               the SIM slots (JSON: duo2-sim slots:
                                                 card, eSIM, active, in use)
     duo-settings-helper sim use 1|2             use the SIM in that slot (1 = the tray,
@@ -121,10 +126,14 @@ offers nothing that unlocks, looks at the screen or switches the lock off.
 
 import json
 import os
+import pwd
 import re
 import socket
+import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 WC_CONF = "/etc/duo-wc/duo-wc.conf"
@@ -801,6 +810,60 @@ def identity():
     return 0
 
 
+ANDROID_DATA = ".local/share/waydroid/data"
+ANDROID_ID_DB = "com.google.android.gsf/databases/gservices.db"
+ANDROID_ID_RE = re.compile(r"[0-9]{10,20}")
+ANDROID_DB_MAX = 32 << 20
+
+
+def copy_plain(src, dst):
+    """Copy a plain file (never a link, a pipe or something huge: the directory is the user's)."""
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > ANDROID_DB_MAX:
+            raise OSError("not a plain file: %s" % src)
+        with open(dst, "wb") as out:
+            out.write(f.read(ANDROID_DB_MAX))
+
+
+def read_android_id(data):
+    """The Google Services Framework's Android ID in Android's data directory `data`, or None
+    (Google Play has not been started yet, or an image without Google). A copy is read: SQLite
+    would leave files of root's beside a database in use."""
+    for base in ("data", "user/0"):
+        db = os.path.join(data, base, ANDROID_ID_DB)
+        with tempfile.TemporaryDirectory(prefix="duo-settings-") as tmp:
+            copy = os.path.join(tmp, "g.db")
+            try:
+                copy_plain(db, copy)
+                try:
+                    copy_plain(db + "-wal", copy + "-wal")  # what is not in the file yet
+                except OSError:
+                    pass
+                con = sqlite3.connect(copy)
+                try:
+                    row = con.execute("select value from main where name = 'android_id'").fetchone()
+                finally:
+                    con.close()
+            except (OSError, sqlite3.Error):
+                continue
+        value = str(row[0]).strip() if row else ""
+        if ANDROID_ID_RE.fullmatch(value):
+            return value
+    return None
+
+
+def android_id():
+    try:
+        home = pwd.getpwuid(int(os.environ.get("SUDO_UID", ""))).pw_dir
+    except (KeyError, ValueError):
+        print("android-id: run it with sudo, as the user whose Android it is", file=sys.stderr)
+        return 1
+    print(json.dumps({"id": read_android_id(os.path.join(home, ANDROID_DATA))}))
+    return 0
+
+
 GEOCLUE_APPS_CONF = "/etc/geoclue/conf.d/91-duo2-apps.conf"
 GEOCLUE_APP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
@@ -938,6 +1001,8 @@ def main(argv):
         return 0
     if argv == ["identity"]:
         return identity()
+    if argv == ["android-id"]:
+        return android_id()
     if argv[:1] == ["geoclue-deny"] and valid_app_ids(argv[1:]):
         return 0 if geoclue_deny(argv[1:]) else 1
     print(__doc__.strip(), file=sys.stderr)

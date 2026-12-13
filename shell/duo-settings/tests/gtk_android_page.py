@@ -78,6 +78,10 @@ def main():
         "Android now",
         "Not running",
         "After a restart",
+        "Google Play",
+        "1. Register with Google",
+        "2. Restart Android",
+        "go on refusing",
     ):
         if not any(want in (s or "") for s in t):
             failures.append("missing: " + want)
@@ -109,6 +113,34 @@ def main():
     if page.now.get_subtitle() != "Running":
         failures.append("running state: %r" % page.now.get_subtitle())
     render(win, os.path.join(OUT, "android-page-on.png"))
+    # Google Play: the number goes to the clipboard and Google's page opens; none yet, it says so
+    opened, asked, told = [], [], []
+    number = ["1234567890123456789"]
+    page.open_page = opened.append
+
+    def fake_run(argv, done=None):
+        asked.append(argv)
+        done(True, '{"id": %s}' % ('"%s"' % number[0] if number[0] else "null"))
+
+    androidpage.run_async = fake_run
+    androidpage.inform = lambda _w, heading, _body: told.append(heading)
+    page.register.emit("clicked")
+    if opened != ["https://www.google.com/android/uncertified"]:
+        failures.append("Google's page not opened: %r" % opened)
+    if asked[-1][-1] != "android-id":
+        failures.append("the helper not asked: %r" % asked)
+    got = []
+    page.get_clipboard().read_text_async(None, lambda c, r: got.append(c.read_text_finish(r)))
+    spin(300)
+    if got != [number[0]]:
+        failures.append("the clipboard: %r" % got)
+    number[0] = None
+    page.register.emit("clicked")
+    if told != ["No number yet"] or len(opened) != 1:
+        failures.append("without a number: %r %r" % (told, opened))
+    page.restart.emit("clicked")
+    if asked[-1] != android.STOP_SESSION:
+        failures.append("restart: %r" % asked[-1])
     # the page again: the saved state; off writes no
     page.hidden()
     page.shown()

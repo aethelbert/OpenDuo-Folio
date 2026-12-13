@@ -12,6 +12,7 @@ What the page shows of Android now comes from the container's cgroup
 (LXC's lxc.payload.waydroid): absent = not running, `frozen 1` in its
 cgroup.events = paused by Waydroid (no notifications)."""
 
+import json
 import os
 
 from . import conf
@@ -23,6 +24,19 @@ HEADER = (
     "# duo2-os: Android apps (Waydroid), the user's settings over /etc/duo2/waydroid.conf\n"
     "# (Duo Settings > Android apps; IDLE_MIN may be set here too)\n"
 )
+# Where Google takes the number of an Android without its certification (its owner's sign-in).
+REGISTER_URL = "https://www.google.com/android/uncertified"
+# Stopped, Android starts anew with its next app and Google's services ask again what they are.
+STOP_SESSION = ["systemctl", "--user", "stop", "duo2-waydroid-session.service"]
+
+
+def google_number(answer):
+    """The number in the root helper's answer (`android-id`), None without one."""
+    try:
+        number = json.loads(answer or "").get("id")
+    except (ValueError, AttributeError):
+        return None
+    return number if isinstance(number, str) and number.isascii() and number.isdigit() else None
 
 
 def user_conf_path():

@@ -23,7 +23,8 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
   duo-wc's `session.env` (Wayland socket, PipeWire socket) and uses
   `GRID_UNIT_PX=20`, i.e. 400 dpi, the stock Duo 2 density.
 - **Stopping.** `duo2-waydroid-idle` looks at duo-wc's window list every 30 s
-  and, after `IDLE_MIN` minutes (default 5; `/etc/duo2/waydroid.conf`, a
+  and, after `IDLE_MIN` minutes (default 60, 5 until 2026-12-13; 5 when
+  less than 1500 MB is left; `/etc/duo2/waydroid.conf`, a
   per-user override in `~/.config/duo2/waydroid.conf`) without an Android
   window, stops the session and with it the container, freeing all of
   Android's memory. `duo2-waydroid-reaper.timer` stops the root manager when
@@ -150,6 +151,27 @@ Sources (read on 2026-12-13): learn.microsoft.com/en-us/intune/app-management/pr
 support.google.com/work/android/answer/14772109; docs.waydro.id/faq/google-play-certification;
 github.com/waydroid/waydroid/issues/916 (Waydroid taken for rooted, 2023, open);
 Microsoft 365 message MC1179154 (Authenticator on rooted devices).
+
+## Why apps fail Google's check (2026-12-13)
+
+Two different things, and only the first can be put right:
+
+1. **"This device isn't Play Protect certified"** when signing in or in the Play Store. Google does
+   not know this Android. Its owner can register it: Settings > Android apps > Google Play copies
+   the number Google gave it (the Google Services Framework's `android_id`, read by
+   `duo-settings-helper android-id` from a copy of `gservices.db`; it goes to the clipboard and
+   nowhere else) and opens google.com/android/uncertified; the owner signs in and pastes it. A few
+   minutes later Android is restarted (the second button). These are the steps of
+   docs.waydro.id/faq/google-play-certification without the terminal.
+2. **Play Integrity**, which an app asks about the phone (Google Wallet, many banks, some games,
+   work apps). "Device integrity" needs, on Android 13 and later, hardware-backed proof that the
+   bootloader is locked and the system is a certified maker's image. Here the bootloader is
+   unlocked and Android is a test build in a container, so the honest answer is no, and the
+   registration does not change it (developer.android.com/google/play/integrity/verdicts). Passing
+   it would mean forging another phone's proof; OpenDuo does not do that.
+
+Tested: the page in GTK 4 in a container with a stand-in for the helper, the reading on made-up
+databases. Not tried on the phone, nor with a Google account.
 
 ## Measured
 

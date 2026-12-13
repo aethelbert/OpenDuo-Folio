@@ -48,8 +48,8 @@ come with their own translations.
   Waydroid project's own servers. OpenDuo itself never ships or hosts Google's
   apps: their license does not allow redistribution, and keeping them out of
   the image also keeps them optional for anyone who wants an Android without
-  Google. With Google Play, Settings then explains Google's device
-  registration (an uncertified device until it is registered).
+  Google. (Google's device registration is there since 2026-12-13: Settings >
+  Android apps > Google Play.)
 
 ## WiFi
 
