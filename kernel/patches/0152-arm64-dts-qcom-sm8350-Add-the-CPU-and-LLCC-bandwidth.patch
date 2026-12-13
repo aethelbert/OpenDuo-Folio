@@ -1,7 +1,7 @@
 From 8fedc4c0987f53010ab6786433d95f86856d4d98 Mon Sep 17 00:00:00 2001
 From: aethelbert <32116930+aethelbert@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 20:22:47 +1100
-Subject: [PATCH 2/2] arm64: dts: qcom: sm8350: Add the CPU and LLCC bandwidth
+Subject: [PATCH 152/152] arm64: dts: qcom: sm8350: Add the CPU and LLCC bandwidth
  monitors
 
 Nothing votes for the memory traffic of the CPUs on SM8350: they have no

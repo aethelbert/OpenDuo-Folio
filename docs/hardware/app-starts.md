@@ -1,19 +1,20 @@
 # App starts: what they wait for
 
-The owner (2026-12-13): "App load times from cold are always slow." Measured on the phone that
-evening, from the tap to the app's first picture, its files dropped from memory before each start
-(milliseconds; the mean of three runs, Firefox of two, Android of one):
+The owner (2026-12-13): "App load times from cold are always slow." Measured on the phone
+that evening and the next morning, from the tap to the app's first picture, its files dropped from
+memory before each start (milliseconds, the mean of two to six runs; one for Android):
 
-| | as it was | memory speed follows the CPUs | and the cores held at their maximum | and duo-wc's full speed while starting |
-|---|---|---|---|---|
-| Calculator | 1005 | 949 | 617 | 693 |
-| Files | 1512 | 1499 | 817 | 862 |
-| Settings | 1473 | 1587 | 1157 | 1241 |
-| Firefox | 3461 | 3084 | 2484 | 2787 (one run) |
-| An Android app, Android not running | 4255 | 3731 | 2331 | 2967 |
+| | as it was | faster memory only | full speed while starting only | both, as it is now | cores held at their maximum (both) |
+|---|---|---|---|---|---|
+| Calculator | 1005 | 949 | 661 | 685 | 617 |
+| Files | 1512 | 1499 | 1135 | 999 | 817 |
+| Settings | 1473 | 1587 | 1322 | 1261 | 1157 |
+| Firefox | 3461 | 3084 | 3006 | 2836 | 2484 |
+| An Android app, Android not running | 4255 | 3731 | not measured | 2967 | 2331 |
 
-The kernels: `7.3.4-duo2-g98ab3693e`, then `ga18b1aa0d` with `kernel/drafts/memory`. Runs differ by
-up to a third. duo-wc's full speed has not been measured without the memory patches.
+The kernels: `7.3.4-duo2-g98ab3693e` without the memory patches, `ga18b1aa0d` with their device tree
+and `g8fedc4c09` with them. Runs differ by up to a third (the first of each series is the slowest),
+so the last three columns hardly differ from each other: it is the full speed that counts.
 
 ## Measuring one
 
@@ -38,7 +39,7 @@ duo-wc alone (`OpenFile=` in duo-wc.service), and only duo-wc's own starts and t
 `expect_window` begin it, not an app's. A duo-wc that died meanwhile sets them back when it starts.
 (`CONFIG_UCLAMP_TASK`, off in our kernel, would be the finer tool: a faster CPU for one app only.)
 
-## The memory does not speed up for the CPUs (kernel draft, tried for one boot)
+## The memory did not speed up for the CPUs (fixed: kernel patches 0151, 0152)
 
 On this SoC the kernel has to ask for memory and cache (LLCC) speed. Linux's SM8350 device tree
 asks for the display, the storage and the modem, and **not for the CPUs**: no interconnect path, no
@@ -47,7 +48,7 @@ interconnect runs at its maximum until `sync_state`; OpenDuo boots with
 `fw_devlink.sync_state=timeout`, which ended that 16 s after the start, and from then on programs
 read memory at what the display asked for.
 
-`kernel/drafts/memory/` adds the two monitors (BWMON) as on SM8250: the same addresses and
+`kernel/patches/0151` and `0152` add the two monitors (BWMON) as on SM8250: the same addresses and
 interrupts, with the operating points of the vendor's tree (`llcc_bw_opp_table`,
 `ddr_bw_opp_table`). It is a device-tree change only; the driver (`CONFIG_QCOM_ICC_BWMON=m`) is in
 the kernel already. Copying 64 MB, in MB/s:
@@ -60,13 +61,8 @@ the kernel already. Copying 64 MB, in MB/s:
 It was taken for the main cause of the slow starts, and it is not: they hardly changed (above).
 What moves much memory gains; that was not measured. At rest the monitors ask for the same lowest
 speed as before (800000 kB/s peak in `interconnect_summary`); the battery's draw was not measured.
-No new warning in the kernel's log. The try, one boot that falls back by itself:
-
-    SRC=src/linux-pen O=out/linux-pen scripts/build-kernel.sh dtbs
-    DUO2_KSRC=src/linux-pen DUO2_KOUT=out/linux-pen scripts/duo2-try
-
-Not with `--same-kernel`: that boots duo2.conf's kernel, and its modules are gone from a phone on
-which the updates purged that kernel's package (`duo2-boot obsolete` does not look at duo2.conf).
+No new warning in the kernel's log. Tried for one boot with `scripts/duo2-try` on 2026-12-13, packaged
+and the phone's default kernel since 2026-12-14 (`7.3.4-duo2-g8fedc4c09`).
 
 Still open: the L3 cache's speed (SM8250 and SM8550 raise it with the CPU's, through `epss_l3` and
 per-CPU OPP tables). One frequency missing from such a table is one the CPU no longer uses; the

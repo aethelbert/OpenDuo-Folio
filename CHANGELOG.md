@@ -588,10 +588,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   are installed, not at every start; duo-wc runs the processor at full speed
   from the start of an app to its first picture (systemd gives it the files,
   no app can reach them) and logs how long each took. Measured on the phone,
-  from cold: Files 1.5 s -> 0.9, Calculator 1.0 -> 0.7, Firefox 3.5 -> 2.8
-  (together with the kernel draft `kernel/drafts/memory/`, which raises the
-  memory's speed for the CPUs up to five times and was tried for one boot;
-  docs/hardware/app-starts.md).
+  from cold: Files 1.5 s -> 1.0, Calculator 1.0 -> 0.7, Firefox 3.5 -> 2.8
+  (docs/hardware/app-starts.md).
+- Kernel: the memory's speed follows the CPUs (`0151`, `0152`: the bandwidth
+  monitors); copying memory is two to five times faster. The phone's kernel
+  since 2026-12-14, `7.3.4-duo2-g8fedc4c09`; the battery's draw was not
+  measured.
 - `duo2-try`: the kernel modules it installs are root's on the phone, not the
   session user's, who could have swapped one.
 - Settings > Android apps > Google Play: registers this Android with the

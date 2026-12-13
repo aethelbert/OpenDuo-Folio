@@ -6,7 +6,7 @@
 kernel-compatible SPDX identifier, that one applies. Patches by other
 authors (class 3 below) keep their authors' terms.
 
-OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 150 patches in this
+OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 152 patches in this
 directory, in order. They are exported from the `duo2` branch of the kernel
 tree:
 
@@ -32,6 +32,11 @@ the firmware stops answering WMI commands without crashing. `0150` (drafted
 transmitter on TLMM GPIO 39 as a fixed regulator with a regulator-output
 connector, off at boot, switched by `power/duo2-pen-charger` (it needs
 `CONFIG_REGULATOR_USERSPACE_CONSUMER`, in `kernel/config/duo2.config`).
+`0151`-`0152` (2026-12-13, tried that day, packaged and the phone's default
+kernel since 2026-12-14 as `7.3.4-duo2-g8fedc4c09`) are the CPU and LLCC
+bandwidth monitors: nothing asked for memory speed on the CPUs' behalf, and
+copying memory is two to five times faster with them
+(docs/hardware/app-starts.md).
 `duo2-clean` is the
 bring-up series of the kernel promoted on 2026-11-15 (`7.3.4-duo2-g3ba7db140`)
 with the same code: its commit messages rewritten in upstream style and
@@ -102,7 +107,7 @@ behind a role switch down while nothing is attached). The GPU recovery fixes `00
 
 Unapplied work in progress lives in `kernel/drafts/` (GPU, video codec). The
 video drafts `0006` and `0009` are applied now, as `0138` and `0139`; the pen
-charger draft as `0150`.
+charger draft as `0150`, the memory drafts as `0151` and `0152`.
 
 ## Before sending anything
 
@@ -315,3 +320,5 @@ What is left, and why:
 | 0148 | 1 | wifi: ath11k | recover when the firmware stops answering WMI commands | first | three WMI timeouts in a row queue the reset work a crash does; seen once after ~19 h up (frames -ENOMEM, WMI credits never back, no RDDM) |
 | 0149 | 1 | arm64: dts: qcom: sm8350-microsoft-surface-duo2 | Limit the WLAN link to Gen2 | series | board DT series; cnss2 keeps this link at Gen2; at Gen3: CmpltTO / RxErr, then firmware crashes, once a failed recovery and a wedged system |
 | 0150 | 1 | arm64: dts: qcom: sm8350-microsoft-surface-duo2 | Add the pen charger | series | board DT series; the Pen Cover's wireless power transmitter (TLMM GPIO 39, low = on) as a regulator-output connector, off at boot; userspace's rule as stock's (power/duo2-pen-charger) |
+| 0151 | 1 | dt-bindings: interconnect: qcom,msm8998-bwmon | Document SM8350 bwmons | first | with 0152 |
+| 0152 | 1 | arm64: dts: qcom: sm8350 | Add the CPU and LLCC bandwidth monitors | first | with 0151; on the Surface Duo 2: copying 64 MB on cpu7 2.9 -> 15 GB/s, at rest the lowest vote as before; not tried on another SM8350 board |
