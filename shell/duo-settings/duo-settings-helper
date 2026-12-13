@@ -129,11 +129,9 @@ import os
 import pwd
 import re
 import socket
-import sqlite3
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 
 WC_CONF = "/etc/duo-wc/duo-wc.conf"
@@ -816,51 +814,91 @@ ANDROID_ID_RE = re.compile(r"[0-9]{10,20}")
 ANDROID_DB_MAX = 32 << 20
 
 
-def copy_plain(src, dst):
-    """Copy a plain file (never a link, a pipe or something huge: the directory is the user's)."""
-    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+# Runs as the user (a database is a program for SQLite, and this one is the user's to write): the
+# file and its log come in on stdin, their sizes first; asked is the table, never a view.
+ANDROID_ID_QUERY = """
+import os, sqlite3, sys, tempfile
+sizes = [int(n) for n in sys.stdin.buffer.readline().split()]
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "g.db")
+    for name, size in zip((path, path + "-wal"), sizes):
+        if size:
+            with open(name, "wb") as f:
+                f.write(sys.stdin.buffer.read(size))
+    db = sqlite3.connect(path)
+    if db.execute("select type from sqlite_master where name = 'main'").fetchone() == ("table",):
+        row = db.execute("select value from main where name = 'android_id'").fetchone()
+        print(row[0] if row else "")
+    db.close()
+"""
+
+
+def open_beneath(home, path):
+    """Open the file `path` under `home` for reading, no link followed on the way: everything under
+    the home is the user's to replace, and root must not be led elsewhere."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    here = os.open(home, flags | os.O_DIRECTORY)
+    try:
+        *dirs, name = path.split("/")
+        for d in dirs:
+            below = os.open(d, flags | os.O_DIRECTORY, dir_fd=here)
+            os.close(here)
+            here = below
+        return os.open(name, flags | os.O_NONBLOCK, dir_fd=here)
+    finally:
+        os.close(here)
+
+
+def read_plain(home, path):
+    """What a plain file under `home` holds (never a link's, a pipe's or something huge)."""
+    fd = open_beneath(home, path)
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > ANDROID_DB_MAX:
-            raise OSError("not a plain file: %s" % src)
-        with open(dst, "wb") as out:
-            out.write(f.read(ANDROID_DB_MAX))
+            raise OSError("not a plain file: %s" % path)
+        return f.read(ANDROID_DB_MAX)
 
 
-def read_android_id(data):
-    """The Google Services Framework's Android ID in Android's data directory `data`, or None
-    (Google Play has not been started yet, or an image without Google). A copy is read: SQLite
-    would leave files of root's beside a database in use."""
+def read_android_id(home, owner=None):
+    """The Google Services Framework's Android ID in the Waydroid of `home`, or None (Google Play
+    has not been started yet, or an image without Google). `owner` (uid, gid): whose home it is;
+    given, root reads Android's two files and does nothing else: SQLite works on the user's own
+    copy, as the user. (A copy, or it would leave files beside a database in use.)"""
+    as_user = {"user": owner[0], "group": owner[1], "extra_groups": []} if owner else {}
     for base in ("data", "user/0"):
-        db = os.path.join(data, base, ANDROID_ID_DB)
-        with tempfile.TemporaryDirectory(prefix="duo-settings-") as tmp:
-            copy = os.path.join(tmp, "g.db")
+        db = "/".join((ANDROID_DATA, base, ANDROID_ID_DB))
+        try:
+            held = read_plain(home, db)
             try:
-                copy_plain(db, copy)
-                try:
-                    copy_plain(db + "-wal", copy + "-wal")  # what is not in the file yet
-                except OSError:
-                    pass
-                con = sqlite3.connect(copy)
-                try:
-                    row = con.execute("select value from main where name = 'android_id'").fetchone()
-                finally:
-                    con.close()
-            except (OSError, sqlite3.Error):
-                continue
-        value = str(row[0]).strip() if row else ""
-        if ANDROID_ID_RE.fullmatch(value):
+                log = read_plain(home, db + "-wal")  # what is not in the file yet
+            except OSError:
+                log = b""
+            r = subprocess.run(
+                ["/usr/bin/python3", "-I", "-c", ANDROID_ID_QUERY],
+                input=b"%d %d\n" % (len(held), len(log)) + held + log,
+                capture_output=True,
+                timeout=10,
+                cwd="/",
+                env={"PATH": "/usr/bin:/bin"},
+                **as_user,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        value = r.stdout.decode("ascii", "replace").strip()
+        if r.returncode == 0 and ANDROID_ID_RE.fullmatch(value):
             return value
     return None
 
 
 def android_id():
     try:
-        home = pwd.getpwuid(int(os.environ.get("SUDO_UID", ""))).pw_dir
+        user = pwd.getpwuid(int(os.environ.get("SUDO_UID", "")))
     except (KeyError, ValueError):
+        user = None
+    if user is None or user.pw_uid == 0:
         print("android-id: run it with sudo, as the user whose Android it is", file=sys.stderr)
         return 1
-    print(json.dumps({"id": read_android_id(os.path.join(home, ANDROID_DATA))}))
+    print(json.dumps({"id": read_android_id(user.pw_dir, (user.pw_uid, user.pw_gid))}))
     return 0
 
 
