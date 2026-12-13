@@ -17,7 +17,7 @@
 //! -> {"id":7,"request":"set_idle_timeout","seconds":120}
 //! -> {"id":8,"request":"expect_window","output":"DSI-2"}
 //! -> {"id":9,"request":"subscribe"}
-//! <- {"id":9,"ok":{"subscribed":true,"state":{...}}}
+//! <- {"id":9,"ok":{"subscribed":true,"state":{...},"pen_tool":{...}}}
 //! <- {"event":"state","changed":["power"],"state":{...}}       (see crate::events)
 //! <- {"event":"edge_swipe","edge":"bottom","output":"DSI-1","kind":"long","travel":240.0}
 //! <- {"event":"volume_key","key":"up","state":"pressed","output":"DSI-1"}   (output null: dark)
@@ -216,7 +216,7 @@ pub enum Request {
     /// The pen's settings, live (the config's `pen_button`, `pen_dot`,
     /// `pen_input`, `pen_apps`): any of them.
     SetPen {
-        /// `right_click` or `off`.
+        /// `menu`, `right_click` or `off`.
         #[serde(default)]
         button: Option<String>,
         /// `on` or `off`.
@@ -228,6 +228,30 @@ pub enum Request {
         /// The drawing apps, as `pen_apps` writes them (comma separated).
         #[serde(default)]
         apps: Option<String>,
+    },
+    /// Open the pen's menu (crate::penmenu) on a panel as the pen's side button does, round a
+    /// point of it (logical px; its middle when not given); there already, put it away.
+    PenMenu {
+        /// The panel.
+        output: String,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
+    },
+    /// Change the pen one writes with (crate::pentool): what is named.
+    SetPenTool {
+        /// The screenshots' pen, not the page's.
+        #[serde(default)]
+        shot: bool,
+        /// `draw`, `eraser` or `lasso`; `pen`, `pencil` or `marker`; an ink; a width (0..).
+        #[serde(flatten)]
+        change: crate::pentool::Change,
+    },
+    /// Take a panel's picture and draw on it (crate::annotate).
+    Annotate {
+        /// The panel.
+        output: String,
     },
     /// Whether idle inhibitors and the shell's idle hold count at all (the
     /// config's `idle_inhibit`), live.
@@ -684,6 +708,9 @@ pub fn class(request: &Request) -> Class {
         | Request::SetIdleHold { .. }
         | Request::SetIdleInhibit { .. }
         | Request::SetPen { .. }
+        | Request::PenMenu { .. }
+        | Request::SetPenTool { .. }
+        | Request::Annotate { .. }
         | Request::Grant { .. }
         | Request::Redeem { .. }
         | Request::SetAnimations { .. }
@@ -1023,7 +1050,11 @@ fn handle_line(state: &mut DuoWc, line: &[u8], stream: &UnixStream, role: Role) 
                 debug!(subscribers = state.subscribers.len(), "event stream subscribed");
                 encode(&Response {
                     id,
-                    ok: Some(serde_json::json!({ "subscribed": true, "state": snapshot })),
+                    ok: Some(serde_json::json!({
+                        "subscribed": true,
+                        "state": snapshot,
+                        "pen_tool": state.pens.page.json(),
+                    })),
                     error: None,
                 })
             }
@@ -1266,6 +1297,9 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 "keyboard": state.keyboard_summary(),
                 "displays": state.displays_summary(),
                 "pen": crate::tablet::summary(),
+                "pen_tool": state.pens.page.json(),
+                "pen_menu": state.penmenu.summary(),
+                "annotate": state.annotate.summary(),
                 // Back to front.
                 "windows": windows,
             }))
@@ -1354,7 +1388,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             let mut settings = crate::tablet::settings();
             if let Some(button) = button {
                 settings.button = crate::tablet::PenButton::parse(&button)
-                    .ok_or_else(|| anyhow::anyhow!("button is right_click or off, not {button}"))?;
+                    .ok_or_else(|| anyhow::anyhow!("button is menu, right_click or off, not {button}"))?;
             }
             if let Some(dot) = dot {
                 settings.dot = dot == Power::On;
@@ -1368,6 +1402,33 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             }
             crate::tablet::set_settings(state, settings);
             Ok(crate::tablet::summary())
+        }
+        Request::PenMenu { output, x, y } => {
+            if state.pen_menu_on(&output) {
+                state.pen_menu_close("asked to");
+                return Ok(serde_json::json!({ "menu": null }));
+            }
+            let o =
+                state.output_by_name(&output).ok_or_else(|| anyhow::anyhow!("no output named {output}"))?;
+            let g = state.space.output_geometry(&o).ok_or_else(|| anyhow::anyhow!("{output} is not used"))?;
+            let at = (x.unwrap_or(g.size.w as f64 / 2.0), y.unwrap_or(g.size.h as f64 / 2.0));
+            let at = (g.loc.x as f64 + at.0, g.loc.y as f64 + at.1);
+            if !state.pen_menu_open(&output, at.into(), false) {
+                anyhow::bail!("the pen's menu cannot come on {output} now");
+            }
+            Ok(serde_json::json!({ "menu": state.penmenu.summary() }))
+        }
+        Request::SetPenTool { shot, change } => {
+            let which = if shot { crate::pentool::For::Shot } else { crate::pentool::For::Page };
+            state.pen_change(which, &change).map_err(|err| anyhow::anyhow!(err))?;
+            Ok(state.pens.of(which).json())
+        }
+        Request::Annotate { output } => {
+            state.annotate_start(&output, false);
+            if !state.annotate_on(&output) {
+                anyhow::bail!("no screenshot of {output} now");
+            }
+            Ok(serde_json::json!({ "annotate": state.annotate.summary() }))
         }
         Request::SetIdleInhibit { idle_inhibit } => {
             state.set_idle_inhibit_enabled(idle_inhibit == Power::On);

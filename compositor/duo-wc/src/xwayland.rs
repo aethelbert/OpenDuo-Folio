@@ -1528,7 +1528,7 @@ impl XwmHandler for DuoWc {
             return;
         }
         debug!(?mime_types, "X11 copied: the seat's clipboard");
-        set_data_device_selection(&self.display_handle, &self.seat, mime_types, ());
+        set_data_device_selection(&self.display_handle, &self.seat, mime_types, crate::annotate::Copied::X11);
     }
 
     fn cleared_selection(&mut self, xwm: XwmId, selection: SelectionTarget) {
@@ -1536,7 +1536,8 @@ impl XwmHandler for DuoWc {
             return;
         }
         if selection == SelectionTarget::Clipboard
-            && current_data_device_selection_userdata(&self.seat).is_some()
+            && current_data_device_selection_userdata(&self.seat)
+                .is_some_and(|copied| *copied == crate::annotate::Copied::X11)
         {
             clear_data_device_selection(&self.display_handle, &self.seat);
         }

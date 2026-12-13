@@ -701,6 +701,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         || crate::drawer::animating_now()
         || state.dock_animating()
         || state.shade_animating()
+        || state.pen_menu_animating()
         || state.taskbar_animating();
     let carry = state
         .tty
@@ -916,6 +917,11 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         // Folio's notification shade in front of everything (crate::shadestate)
         if !state.lock.locked && state.ambient.is_none() {
             state.shade.put_in_front(&mut device.renderer, &output, &mut elements);
+            // ... and before that a screenshot being drawn on (crate::annotate), and the pen's
+            // menu (crate::penmenu)
+            let size = state.space.output_geometry(&output).map(|g| (g.size.w as f64, g.size.h as f64));
+            state.annotate.put_in_front(&mut device.renderer, &output, size, &mut elements);
+            state.penmenu.put_in_front(&mut device.renderer, &output, &mut elements);
         }
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {

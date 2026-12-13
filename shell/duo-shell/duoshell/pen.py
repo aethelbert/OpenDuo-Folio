@@ -6,6 +6,8 @@ penmodel.py).
   panel (a running one brought forward), a screenshot of that panel (duo-wc's
   `screenshot` on the session's trusted connection, written to
   ~/Pictures/Screenshots, a notification that opens it), or the quick menu.
+  `drawn_on(message)`: the same notification for a screenshot drawn on, which
+  duo-wc takes and writes by itself (its pen menu).
 - `PenBattery.update(pens)`: the paired pens' battery (penmodel.pens, from
   dbus.Bluetooth) -> "Pen battery low" once at or below penmodel.LOW per cent;
   what was said is kept in ~/.cache/duo-shell/pen-battery (hashed keys), so a
@@ -96,7 +98,15 @@ class PenButton:
 
         threading.Thread(target=take, name="pen-screenshot", daemon=True).start()
 
-    def screenshot_done(self, path, err):
+    def drawn_on(self, message):
+        """duo-wc's `screenshot_saved` / `screenshot_failed`: one drawn on (the pen menu's
+        Screenshot, crate::annotate) is written, and in the clipboard."""
+        if message.get("event") == "screenshot_failed":
+            self.screenshot_done(None, str(message.get("error") or "It could not be written."))
+        elif isinstance(message.get("path"), str):
+            self.screenshot_done(message["path"], None, bool(message.get("copied")))
+
+    def screenshot_done(self, path, err, copied=False):
         if err is not None:
             log("screenshot failed: %s" % err)
             self.shell.notifications.post(
@@ -114,7 +124,8 @@ class PenButton:
 
         self.shell.notifications.post(
             "Screenshot saved",
-            "Pictures/Screenshots/" + os.path.basename(path),
+            "Pictures/Screenshots/%s%s"
+            % (os.path.basename(path), "\nCopied: paste it anywhere." if copied else ""),
             actions=("default", "Open"),
             on_action=opened,
             icon="applets-screenshooter-symbolic",

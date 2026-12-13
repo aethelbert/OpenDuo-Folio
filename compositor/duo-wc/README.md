@@ -1597,7 +1597,8 @@ the udev rule; touch/README.md) and does the palm rejection itself.
   mapping), the barrel button (BTN_STYLUS: GTK makes it the secondary
   button), the eraser end as an eraser tool. The drawing apps are
   `pen_apps`: app ids or their last dot-separated part, any case, X11 ones
-  by their WM_CLASS (`drawing_app`, unit-tested); by default Rnote,
+  by their WM_CLASS (`drawing_app`, unit-tested; the barrel button only where
+  `pen_button` is not the menu, below); by default Rnote,
   Xournal++, Krita, GIMP, Inkscape, MyPaint, the Pen test and Nibfair.
   Every other app gets the pen as a finger (below), because GTK and Qt
   drag-scroll only with a touchscreen: a GTK list dragged with a tablet
@@ -1618,7 +1619,8 @@ the udev rule; touch/README.md) and does the palm rejection itself.
   wherever the pen is a finger, the edge swipes come with it.
 - **The others** (foot, Waydroid, every app not in `pen_apps`, ...): the tip is a touch point in its own
   seat slot (`PEN_TOUCH_SLOT`), through the finger's whole path (edge swipes,
-  the overview, the keyboard rules). The **barrel button** is a right click
+  the overview, the keyboard rules). The **barrel button** opens the pen's menu
+  (below) everywhere, or with `pen_button = right_click` is a right click
   where the seat has a pointer (laptop mode's desk, a display's touchpad, a
   mouse): the pointer jumps to the pen and its right button follows the
   barrel's; while it is held the tip does nothing (the tap that usually comes
@@ -1630,8 +1632,9 @@ the udev rule; touch/README.md) and does the palm rejection itself.
   px, in front of everything but the mouse cursor (`dot_elements`, drawn in
   the frame path only: not in screenshots). The tablet clients' tool cursors
   are not drawn.
-- **Settings**: `pen_button = right_click | off` (off: the barrel goes to
-  nobody, tablet clients neither), `pen_dot = on | off`, `pen_input = apps |
+- **Settings**: `pen_button = menu | right_click | off` (menu, the default:
+  "The pen's menu" below; off: the barrel goes to nobody, tablet clients
+  neither), `pen_dot = on | off`, `pen_input = apps |
   all`, `pen_apps = rnote, krita, ...` (comma or space separated; empty: no
   drawing apps); live with
   `{"request":"set_pen","button":"off","dot":"on","input":"apps","apps":"rnote, krita"}`
@@ -1662,6 +1665,48 @@ the udev rule; touch/README.md) and does the palm rejection itself.
 - As for a finger: nothing on a dark panel or the ambient screen (the pen does
   not wake), only the lock surface while locked, and laptop mode's keyboard
   panel and a touchpad panel take the pen as a finger.
+
+### The pen's menu, and a screenshot drawn on (2026-12-13)
+
+The pen's side button opens a ring round the pen's point, over whatever is
+there (`src/penmenu.rs`): Pen type (pen, pencil, marker), Colour (seven inks),
+Width (four), Eraser, Lasso, Undo and Screenshot; the pen as it is now in the
+middle. Held, the pen goes straight to an entry and lets go there, and the ring
+is gone; clicked, it stays and the tip, a finger or the button picks (a tapped
+Undo leaves it there, for the next one). The places never change.
+It leaves by itself after 8 s with the pen away.
+
+- **One pen** (`src/pentool.rs`) for everything that can follow it, kept in
+  `$XDG_CONFIG_HOME/duo-folio/pen.json`: one for paper and one for screenshots
+  (red where a page is blue-black). What cannot follow is faint in the ring:
+  | Where | follows |
+  |---|---|
+  | Folio's Journal and the notebook | all of it |
+  | a screenshot being drawn on | all of it |
+  | the other drawing apps (`pen_apps`) | the eraser (they are shown the pen's eraser end), undo (Ctrl+Z), Screenshot; no app lets another set its pen or ink |
+  | every other app | Screenshot, and the pen it will have |
+  The Pen test and Nibfair keep the button for themselves (`OWN_BUTTON`).
+- **Screenshot** (`src/annotate.rs`) takes the panel's picture and puts it in
+  the panel's place, ready for the pen, in one go; the other panel stays its
+  apps'. Pen kinds, pressure, the eraser, the lasso (round ink, then drag it)
+  and undo work on it; the strokes are `src/sketch.rs`. *Done* writes
+  `~/Pictures/Screenshots/Screenshot from <date>.png` and puts the picture in
+  the clipboard; *Discard* drops it. The screen going dark or locking keeps
+  what was drawn. A finger draws only where there is no pen for it.
+- **Events**: `pen_tool` (and in `subscribe`'s answer), `pen_undo`; to trusted
+  subscribers `screenshot_saved` (`path`, `copied`) and `screenshot_failed`.
+  **Requests** (privileged; `duoctl` has them): `pen_menu` (`output`, `x`, `y`),
+  `set_pen_tool` (`tool`, `kind`, `ink`, `width`, `shot`), `annotate`
+  (`output`). `get_state` has `pen_tool`, `pen_menu` and `annotate`.
+- **The clipboard reaches the focused app** (found with this): duo-wc had never
+  told a native Wayland client what is in it (`set_data_device_focus` on a
+  focus change), so one native app could not paste another's copy.
+- Tried (2026-12-13) on the phone with a scripted pen, side by side and
+  stacked: the ring clicked and in one move over the Journal and a terminal,
+  an ink, the marker, the eraser and undo on a page, two screenshots drawn on,
+  kept and pasted into a GTK app. The lasso and the themes in the simulator
+  only. Not tried: a real pen in a hand, another drawing app's eraser and
+  undo.
 
 ### X11 apps (Xwayland, 2026-11-16)
 

@@ -96,7 +96,7 @@ class PenPage(Page):
             None,
             _(
                 "A Surface Pen works on both screens with no pairing: write with the tip, rub with the "
-                "eraser end, and keep the side button for menus. Drawing apps get pressure and tilt; "
+                "eraser end, and press the side button for the pen menu. Drawing apps get pressure and tilt; "
                 "everywhere else the pen works like a finger: it scrolls, taps and long-presses. The top "
                 "button needs the pen paired over Bluetooth."
             ),
@@ -246,10 +246,10 @@ class PenPage(Page):
         g = self.group()
         self.button = combo_row(
             _("Side button"),
-            [_("Right click"), _("Nothing")],
+            [_("Pen menu"), _("Right click"), _("Nothing")],
             subtitle=_(
-                "In laptop mode, with a mouse or a display's touchpad. Drawing apps use "
-                "the button themselves"
+                "Pen menu: pen type, colour, width, eraser, lasso, undo, and a screenshot to draw "
+                "on, over any app. Right click: in laptop mode, with a mouse or a display's touchpad"
             ),
             on_select=lambda i: self.wc_conf("pen_button", BUTTON[i]),
         )

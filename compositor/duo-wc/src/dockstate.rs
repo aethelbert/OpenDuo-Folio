@@ -846,6 +846,8 @@ impl DuoWc {
         self.dock.painter.forget_images();
         self.dock.pending.clear();
         self.shade_restyle();
+        self.pen_menu_restyle();
+        self.annotate_restyle();
         self.queue_redraw_all();
     }
 

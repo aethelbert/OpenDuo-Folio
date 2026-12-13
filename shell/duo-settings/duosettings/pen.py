@@ -17,7 +17,7 @@ _ = gettext.gettext
 PEN_CONF = "/etc/duo2/pen.conf"
 PEN_TEST = "/usr/local/lib/duo2-touch-tools/pen-test.py"
 PALM = ("both", "panel", "off")
-BUTTON = ("right_click", "off")
+BUTTON = ("menu", "right_click", "off")
 # duo-wc's pen_input and pen_apps (compositor/duo-wc/src/tablet.rs): which apps
 # get the pen as a pen; DEFAULT_PEN_APPS is its DEFAULT_APPS.
 PEN_INPUT = ("apps", "all")

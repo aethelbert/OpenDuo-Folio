@@ -542,6 +542,12 @@ pub struct DuoWc {
     pub dock: crate::dockstate::Dock,
     /// Folio's notification shade, drawn and driven by duo-wc (crate::shadestate).
     pub shade: crate::shadestate::Shade,
+    /// The pen's menu (crate::penmenu).
+    pub penmenu: crate::penmenu::PenMenu,
+    /// The pens one writes with (crate::pentool).
+    pub pens: crate::pentool::Pens,
+    /// The screenshot being drawn on (crate::annotate).
+    pub annotate: crate::annotate::Annotate,
     /// Folio's taskbar at the device's absolute bottom (crate::taskbar).
     pub taskbar: crate::taskbar::Bar,
     /// The strips kept clear for the taskbar at the panels' absolute bottoms (crate::handle), per
@@ -1907,6 +1913,9 @@ impl DuoWc {
         // Folio's notification shade in front of everything (crate::shadestate)
         if !self.lock.locked && self.ambient.is_none() {
             self.shade.put_in_front(&mut device.renderer, output, &mut elements);
+            let size = self.space.output_geometry(output).map(|g| (g.size.w as f64, g.size.h as f64));
+            self.annotate.put_in_front(&mut device.renderer, output, size, &mut elements);
+            self.penmenu.put_in_front(&mut device.renderer, output, &mut elements);
         }
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);
@@ -2913,6 +2922,10 @@ impl DuoWc {
     /// Render one output's scene to a PNG: what its next frame shows (a
     /// rotation's turn too: this is how it is checked, slowed down).
     pub fn screenshot(&mut self, name: &str) -> anyhow::Result<(i32, i32, Vec<u8>)> {
+        #[cfg(feature = "windowed")]
+        if self.sim.is_some() {
+            return crate::sim::draw::capture(self, name);
+        }
         let output = self.output_by_name(name).ok_or_else(|| anyhow::anyhow!("no output named {name}"))?;
         let elements = self.shown_elements(&output)?;
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;

@@ -119,22 +119,26 @@ type AxisEv = <LibinputInputBackend as InputBackend>::TabletToolAxisEvent;
 type TipEv = <LibinputInputBackend as InputBackend>::TabletToolTipEvent;
 type ButtonEv = <LibinputInputBackend as InputBackend>::TabletToolButtonEvent;
 
-/// What the barrel button does for a client that takes no tablets.
+/// What the side (barrel) button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PenButton {
-    /// A right click where the seat has a pointer (tablet clients get
-    /// BTN_STYLUS, as always).
+    /// The pen's menu, round the pen, over any app ([`crate::penmenu`]); the apps that have the
+    /// button for themselves keep it ([`crate::penmenu::OWN_BUTTON`]).
     #[default]
+    Menu,
+    /// A right click where the seat has a pointer (tablet clients get
+    /// BTN_STYLUS).
     RightClick,
     /// Nothing, for anyone (a hand that presses it by holding the pen).
     Off,
 }
 
 impl PenButton {
-    /// `right_click` or `off`.
+    /// `menu`, `right_click` or `off`.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
+            "menu" => Some(PenButton::Menu),
             "right_click" => Some(PenButton::RightClick),
             "off" => Some(PenButton::Off),
             _ => None,
@@ -231,7 +235,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            button: PenButton::RightClick,
+            button: PenButton::Menu,
             dot: true,
             input: PenInput::Apps,
             apps: DEFAULT_APPS.iter().map(|a| (*a).to_owned()).collect(),
@@ -251,6 +255,18 @@ pub fn tip_is_tablet(input: PenInput, tablet_client: bool, drawing: bool, compos
         }
 }
 
+/// What the hover dot says of the pen: what it would do where it points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Hand {
+    /// Points (a white dot).
+    #[default]
+    Points,
+    /// Writes, in this ink.
+    Writes([u8; 3]),
+    /// Rubs out (a ring).
+    Rubs,
+}
+
 /// What the pen is doing now.
 #[derive(Default)]
 struct Pen {
@@ -263,6 +279,12 @@ struct Pen {
     at: Option<Point<f64, Logical>>,
     /// The eraser end is the one near the screen.
     rubber: bool,
+    /// The tip is shown to the apps as an eraser (picked in the pen's menu, [`shown_as`]).
+    as_eraser: bool,
+    /// The tip is down on a screenshot being drawn on ([`crate::annotate`]).
+    sketching: bool,
+    /// What the dot is: the ink it would write with where it is, or the eraser's ring.
+    hand: Hand,
     /// The tip is down (whoever has it).
     tip: bool,
     /// The tip is down, as a touch point ([`PEN_TOUCH_SLOT`]).
@@ -288,8 +310,8 @@ struct Pen {
 thread_local! {
     // The compositor runs on one thread: the state lives beside DuoWc.
     static PEN: RefCell<Pen> = RefCell::new(Pen::default());
-    // The dot's pictures, by size in physical px and kind (true: the eraser's ring).
-    static DOTS: RefCell<HashMap<(i32, bool), MemoryRenderBuffer>> = RefCell::new(HashMap::new());
+    // The dot's pictures, by size in physical px and what it says.
+    static DOTS: RefCell<HashMap<(i32, Hand), MemoryRenderBuffer>> = RefCell::new(HashMap::new());
 }
 
 /// Create the `zwp_tablet_manager_v2` global, with the config's settings.
@@ -452,6 +474,79 @@ fn app_of(state: &DuoWc, surface: &WlSurface, at: Point<f64, Logical>) -> Option
     crate::state::app_id_and_title(&window).0
 }
 
+/// The app at `at` on `output`, and whether it is a drawing app that takes the pen (for the pen's
+/// menu: what it can follow).
+pub fn app_at(state: &DuoWc, output: &str, at: Point<f64, Logical>) -> (Option<String>, bool) {
+    let Some((surface, _)) = state.surface_under(at) else {
+        return (None, false);
+    };
+    let drawing = tablet_focus(state, output, at).is_some();
+    (app_of(state, &surface, at), drawing)
+}
+
+/// The tool an event is from, as the apps are shown it: the tip is an eraser while that is picked.
+fn shown_tool<E: TabletToolEvent<LibinputInputBackend>>(event: &E) -> TabletToolDescriptor {
+    let mut tool = TabletToolEvent::tool(event);
+    if PEN.with(|p| p.borrow().as_eraser) {
+        tool.tool_type = TabletToolType::Eraser;
+    }
+    tool
+}
+
+/// Show the tip to the apps as an eraser, or as the pen it is (the pen's menu).
+pub fn shown_as(state: &mut DuoWc, eraser: bool) {
+    let was = PEN.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.as_eraser == eraser {
+            return None;
+        }
+        p.as_eraser = eraser;
+        let was = p.tool.clone().filter(|_| p.output.is_some() && !p.rubber);
+        if let Some(tool) = p.tool.as_mut().filter(|_| was.is_some()) {
+            tool.tool_type = if eraser { TabletToolType::Eraser } else { TabletToolType::Pen };
+        }
+        was.zip(p.tool.clone()).map(|(was, now)| (was, now, p.time))
+    });
+    let Some((was, now, time)) = was else {
+        return;
+    };
+    // in range: the one leaves, the other is there; it comes to the surface under it with its
+    // next move
+    let seat = state.seat.tablet_seat();
+    if let Some(tool) = seat.get_tool(&was) {
+        tool.proximity_out(time);
+    }
+    let handle = state.display_handle.clone();
+    seat.add_tool::<DuoWc>(state, &handle, &now);
+}
+
+/// What the pen would do at `at` on `output`.
+fn hand_at(state: &DuoWc, output: &str, at: Point<f64, Logical>, rubber: bool) -> Hand {
+    use crate::pentool::{For, Tool};
+    if state.pen_menu_on(output) {
+        return Hand::Points;
+    }
+    let pen = if state.annotate_on(output) {
+        state.pens.of(For::Shot)
+    } else {
+        match app_at(state, output, at) {
+            (Some(app), true) if crate::penmenu::JOURNAL.contains(&app.as_str()) => state.pens.of(For::Page),
+            (_, true) if rubber || state.pens.page.tool == Tool::Eraser => return Hand::Rubs,
+            _ => return if rubber { Hand::Rubs } else { Hand::Points },
+        }
+    };
+    match pen.tool {
+        _ if rubber => Hand::Rubs,
+        Tool::Eraser => Hand::Rubs,
+        Tool::Lasso => Hand::Points,
+        Tool::Draw => {
+            let which = if state.annotate_on(output) { For::Shot } else { For::Page };
+            let ink = crate::penmenu::ink_shown(pen.colour().rgb(), which, &crate::look::palette());
+            Hand::Writes(ink.map(|c| (c * 255.0).round() as u8))
+        }
+    }
+}
+
 /// The surface under the pen on `output`, if it gets the pen as a tablet
 /// tool: its client takes tablet tools and, with `pen_input = apps`, it is
 /// a drawing app's. None on a panel whose touches are the compositor's
@@ -466,6 +561,10 @@ fn tablet_focus(
     at: Point<f64, Logical>,
 ) -> Option<(WlSurface, Point<f64, Logical>)> {
     if state.laptop_takes(output) || state.trackpad_takes(output) {
+        return None;
+    }
+    // the pen's menu and a screenshot being drawn on are in front of every app
+    if state.pen_menu_on(output) || state.annotate_on(output) {
         return None;
     }
     if state.output_by_name(output).is_some_and(|o| state.overview_on(&o)) {
@@ -493,7 +592,9 @@ pub fn compositor_takes(state: &DuoWc, output: &str, at: Point<f64, Logical>) ->
     }
     // Folio's keyboard, dock, app drawer and shade (duo-wc's own): the pen's tip is a finger on
     // them (over the Journal a tap on an icon must not become ink).
-    state.osk_takes(output, at)
+    state.pen_menu_on(output)
+        || state.annotate_on(output)
+        || state.osk_takes(output, at)
         || state.shade_takes(output, at)
         || state.dock_takes(output, at)
         || state.output_by_name(output).is_some_and(|o| state.divider_takes(&o, at))
@@ -508,9 +609,14 @@ fn reachable(state: &DuoWc, output: &str) -> bool {
 
 /// The pen points somewhere new on `output` (None: nowhere): the dot moves.
 fn moved_to(state: &mut DuoWc, output: &str, at: Option<Point<f64, Logical>>) {
+    state.pen_menu_hover(output, at);
+    let (rubber, busy) = PEN.with(|p| (p.borrow().rubber, p.borrow().tip));
+    // (a stroke does not change what the pen is)
+    let hand = at.filter(|_| !busy).map(|at| hand_at(state, output, at, rubber));
     let dot = PEN.with(|p| {
         let mut p = p.borrow_mut();
         p.at = at;
+        p.hand = hand.unwrap_or(p.hand);
         p.settings.dot
     });
     if dot {
@@ -522,7 +628,7 @@ fn moved_to(state: &mut DuoWc, output: &str, at: Option<Point<f64, Logical>>) {
 
 pub fn proximity(state: &mut DuoWc, event: ProximityEv) {
     let time = Event::time_msec(&event);
-    let tool_desc = TabletToolEvent::tool(&event);
+    let tool_desc = shown_tool(&event);
     match TabletToolProximityEvent::state(&event) {
         ProximityState::In => {
             let device = Event::device(&event);
@@ -545,7 +651,7 @@ pub fn proximity(state: &mut DuoWc, event: ProximityEv) {
             PEN.with(|p| {
                 let mut p = p.borrow_mut();
                 p.output = Some(output.clone());
-                p.rubber = tool_desc.tool_type == TabletToolType::Eraser;
+                p.rubber = TabletToolEvent::tool(&event).tool_type == TabletToolType::Eraser;
                 p.tool = Some(tool_desc.clone());
                 p.time = time;
             });
@@ -569,8 +675,9 @@ pub fn proximity(state: &mut DuoWc, event: ProximityEv) {
 /// The pen is gone (out of range, its panel went dark, its device): a tip
 /// still down lifts, a right click lets go, the dot goes.
 fn end(state: &mut DuoWc, time: u32, why: &str) {
-    let (as_touch, right_click, was) = PEN.with(|p| {
+    let (as_touch, right_click, was, sketching) = PEN.with(|p| {
         let mut p = p.borrow_mut();
+        let sketching = std::mem::take(&mut p.sketching);
         let as_touch = std::mem::take(&mut p.as_touch);
         let right_click = std::mem::take(&mut p.right_click);
         p.grab = None;
@@ -581,8 +688,11 @@ fn end(state: &mut DuoWc, time: u32, why: &str) {
         if let Some(output) = &was {
             p.left = Some((output.clone(), Instant::now()));
         }
-        (as_touch, right_click, was)
+        (as_touch, right_click, was, sketching)
     });
+    if sketching {
+        state.annotate_pen_up();
+    }
     if as_touch {
         crate::input::touch_up(state, PEN_TOUCH_SLOT, time);
         crate::input::touch_frame(state);
@@ -604,7 +714,7 @@ pub fn axis(state: &mut DuoWc, event: AxisEv) {
     if !reachable(state, &output) {
         // The panel went dark under the pen.
         end(state, time, "panel dark");
-        if let Some(tool) = state.seat.tablet_seat().get_tool(&TabletToolEvent::tool(&event)) {
+        if let Some(tool) = state.seat.tablet_seat().get_tool(&shown_tool(&event)) {
             tool.proximity_out(time);
         }
         return;
@@ -616,10 +726,14 @@ pub fn axis(state: &mut DuoWc, event: AxisEv) {
     PEN.with(|p| p.borrow_mut().time = time);
     state.note_activity();
     moved_to(state, &output, Some(at));
-    let (as_touch, grab, right_click) = PEN.with(|p| {
+    let (as_touch, grab, right_click, sketching) = PEN.with(|p| {
         let p = p.borrow();
-        (p.as_touch, p.grab.clone(), p.right_click)
+        (p.as_touch, p.grab.clone(), p.right_click, p.sketching)
     });
+    if sketching {
+        state.annotate_pen_motion(at, TabletToolEvent::pressure(&event));
+        return;
+    }
     if as_touch {
         crate::input::touch_motion(state, PEN_TOUCH_SLOT, time, frac.0, frac.1);
         crate::input::touch_frame(state);
@@ -633,7 +747,7 @@ pub fn axis(state: &mut DuoWc, event: AxisEv) {
     let tablet_seat = state.seat.tablet_seat();
     let (Some(tablet), Some(tool)) = (
         tablet_seat.get_tablet(&TabletDescriptor::from(&Event::device(&event))),
-        tablet_seat.get_tool(&TabletToolEvent::tool(&event)),
+        tablet_seat.get_tool(&shown_tool(&event)),
     ) else {
         return;
     };
@@ -659,7 +773,7 @@ pub fn tip(state: &mut DuoWc, event: TipEv) {
     let Some(output) = PEN.with(|p| p.borrow().output.clone()) else {
         return;
     };
-    let tool = state.seat.tablet_seat().get_tool(&TabletToolEvent::tool(&event));
+    let tool = state.seat.tablet_seat().get_tool(&shown_tool(&event));
     PEN.with(|p| p.borrow_mut().time = time);
     match TabletToolTipEvent::tip_state(&event) {
         TabletToolTipState::Down => {
@@ -676,7 +790,16 @@ pub fn tip(state: &mut DuoWc, event: TipEv) {
             let Some(at) = location(state, &output, frac) else {
                 return;
             };
-            PEN.with(|p| p.borrow_mut().tip = true);
+            let rubber = PEN.with(|p| {
+                let mut p = p.borrow_mut();
+                p.tip = true;
+                p.rubber
+            });
+            // a screenshot being drawn on: the pen itself, with its pressure
+            if state.annotate_pen_down(&output, at, TabletToolEvent::pressure(&event), rubber) {
+                PEN.with(|p| p.borrow_mut().sketching = true);
+                return;
+            }
             let focus =
                 if compositor_takes(state, &output, at) { None } else { tablet_focus(state, &output, at) };
             match focus {
@@ -717,12 +840,17 @@ pub fn tip(state: &mut DuoWc, event: TipEv) {
             }
         }
         TabletToolTipState::Up => {
-            let (as_touch, had_grab) = PEN.with(|p| {
+            let (as_touch, had_grab, sketching) = PEN.with(|p| {
                 let mut p = p.borrow_mut();
                 p.tip = false;
                 p.tip_serial = None;
-                (std::mem::take(&mut p.as_touch), p.grab.take().is_some())
+                let sketching = std::mem::take(&mut p.sketching);
+                (std::mem::take(&mut p.as_touch), p.grab.take().is_some(), sketching)
             });
+            if sketching {
+                state.annotate_pen_up();
+                return;
+            }
             if as_touch {
                 crate::input::touch_up(state, PEN_TOUCH_SLOT, time);
                 crate::input::touch_frame(state);
@@ -803,28 +931,45 @@ fn focus_on_tip(state: &mut DuoWc, output: &str, surface: &WlSurface, at: Point<
 pub enum BarrelTo {
     /// The tablet client under the pen (or the one the tip is down on).
     Tablet,
+    /// The pen's menu, round the pen.
+    Menu,
     /// A right click at the pen, by the pointer.
     Pointer,
     /// Dropped.
     Nobody,
 }
 
+/// A tablet client under the pen, for [`barrel_to`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Takes {
+    pub own: bool,
+    pub writing: bool,
+}
+
 /// Where a barrel press goes: `button` the setting, `as_touch` the tip is
 /// down as a finger, `tablet` a tablet client is under the pen (or has its
-/// tip), `pointer` the seat has a pointer, `panel_apps` the panel's
-/// touches go to the apps (not laptop mode's keyboard panel, not a
-/// touchpad panel).
+/// tip), `own` that client has the button for itself whatever the setting,
+/// `writing` its tip is down, `pointer` the seat has a pointer, `panel_apps`
+/// the panel's touches go to the apps (not laptop mode's keyboard panel, not
+/// a touchpad panel).
 pub fn barrel_to(
     button: PenButton,
     as_touch: bool,
-    tablet: bool,
+    tablet: Option<Takes>,
     pointer: bool,
     panel_apps: bool,
 ) -> BarrelTo {
     match button {
         PenButton::Off => BarrelTo::Nobody,
         _ if as_touch => BarrelTo::Nobody,
-        _ if tablet => BarrelTo::Tablet,
+        PenButton::Menu => match tablet {
+            Some(Takes { own: true, .. }) => BarrelTo::Tablet,
+            // pressed by the hand in the middle of a stroke
+            Some(Takes { writing: true, .. }) => BarrelTo::Nobody,
+            _ if panel_apps => BarrelTo::Menu,
+            _ => BarrelTo::Nobody,
+        },
+        _ if tablet.is_some() => BarrelTo::Tablet,
         PenButton::RightClick if pointer && panel_apps => BarrelTo::Pointer,
         PenButton::RightClick => BarrelTo::Nobody,
     }
@@ -834,8 +979,9 @@ pub fn button(state: &mut DuoWc, event: ButtonEv) {
     let time = Event::time_msec(&event);
     let code = TabletToolButtonEvent::button(&event);
     let pressed = TabletToolButtonEvent::button_state(&event) == ButtonState::Pressed;
-    let tool = state.seat.tablet_seat().get_tool(&TabletToolEvent::tool(&event));
+    let tool = state.seat.tablet_seat().get_tool(&shown_tool(&event));
     if !pressed {
+        state.pen_menu_release();
         let (forwarded, right_click) = PEN.with(|p| {
             let mut p = p.borrow_mut();
             (p.forwarded.remove(&code), std::mem::take(&mut p.right_click))
@@ -853,12 +999,17 @@ pub fn button(state: &mut DuoWc, event: ButtonEv) {
     }
     let (output, at, as_touch, grab, pen_button) = PEN.with(|p| {
         let p = p.borrow();
-        (p.output.clone(), p.at, p.as_touch, p.grab.clone(), p.settings.button)
+        (p.output.clone(), p.at, p.as_touch || p.sketching, p.grab.clone(), p.settings.button)
     });
     let (Some(output), Some(at)) = (output, at) else {
         return;
     };
-    let tablet = grab.is_some() || tablet_focus(state, &output, at).is_some();
+    let writing = grab.is_some();
+    let tablet = (writing || tablet_focus(state, &output, at).is_some()).then(|| {
+        let app = app_at(state, &output, at).0;
+        let own = app.is_some_and(|a| crate::penmenu::OWN_BUTTON.contains(&a.as_str()));
+        Takes { own, writing }
+    });
     let pointer = state.seat.get_pointer().is_some();
     let panel_apps = !state.laptop_takes(&output) && !state.trackpad_takes(&output);
     match barrel_to(pen_button, as_touch, tablet, pointer, panel_apps) {
@@ -868,6 +1019,7 @@ pub fn button(state: &mut DuoWc, event: ButtonEv) {
                 tool.button(code, ButtonState::Pressed, SERIAL_COUNTER.next_serial(), time);
             }
         }
+        BarrelTo::Menu => state.pen_menu_press(&output, at),
         BarrelTo::Pointer => {
             debug!(output, x = at.x, y = at.y, "pen barrel: a right click");
             PEN.with(|p| p.borrow_mut().right_click = true);
@@ -880,9 +1032,10 @@ pub fn button(state: &mut DuoWc, event: ButtonEv) {
 
 /// The dot's picture, `px` x `px`, ARGB8888 premultiplied (B, G, R, A): a
 /// white disc with a dark rim (seen on light and dark pages alike), or for
-/// the eraser end a white ring with dark edges; antialiased by 4 x 4
-/// supersampling.
-pub fn dot_pixels(px: usize, ring: bool) -> Vec<u8> {
+/// the eraser end a white ring with dark edges; over something it writes on
+/// a disc of its ink with a white rim; antialiased by 4 x 4 supersampling.
+pub fn dot_pixels(px: usize, hand: Hand) -> Vec<u8> {
+    let ring = hand == Hand::Rubs;
     let r = px as f64 / 2.0;
     // The dark edges and (the ring's) white band, in px.
     let rim = (r * if ring { 0.18 } else { 0.22 }).max(1.2);
@@ -911,12 +1064,15 @@ pub fn dot_pixels(px: usize, ring: bool) -> Vec<u8> {
             let (w, k) = (white as f64 / n, dark as f64 / n);
             // 90 % opaque; the edges a near black.
             let a = (w + k) * 0.9;
-            let v = (w + k * 0.15) * 0.9;
             let i = (y * px + x) * 4;
-            let v = (v * 255.0).round().min(255.0) as u8;
-            out[i] = v;
-            out[i + 1] = v;
-            out[i + 2] = v;
+            for c in 0..3 {
+                let v = match hand {
+                    // (B, G, R): the ink inside, white round it
+                    Hand::Writes(ink) => w * ink[2 - c] as f64 / 255.0 + k,
+                    _ => w + k * 0.15,
+                };
+                out[i + c] = (v * 0.9 * 255.0).round().min(255.0) as u8;
+            }
             out[i + 3] = (a * 255.0).round().min(255.0) as u8;
         }
     }
@@ -932,10 +1088,10 @@ pub fn dot_elements(
     renderer: &mut GlesRenderer,
     output: &Output,
 ) -> Vec<Element> {
-    let (at, rubber) = PEN.with(|p| {
+    let (at, hand) = PEN.with(|p| {
         let p = p.borrow();
         let here = p.settings.dot && p.output.as_deref() == Some(output.name().as_str());
-        (if here { p.at } else { None }, p.rubber)
+        (if here { p.at } else { None }, p.hand)
     });
     let Some(at) = at else {
         return Vec::new();
@@ -950,8 +1106,8 @@ pub fn dot_elements(
     let logical = DOT_SIZE.round() as i32;
     DOTS.with(|dots| {
         let mut dots = dots.borrow_mut();
-        let buffer = dots.entry((px, rubber)).or_insert_with(|| {
-            let pixels = dot_pixels(px as usize, rubber);
+        let buffer = dots.entry((px, hand)).or_insert_with(|| {
+            let pixels = dot_pixels(px as usize, hand);
             MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (px, px), 1, Transform::Normal, None)
         });
         MemoryRenderBufferRenderElement::from_buffer(
@@ -977,21 +1133,35 @@ mod tests {
     #[test]
     fn the_barrel_goes_to_the_tablet_client_or_a_pointer() {
         use BarrelTo::*;
-        use PenButton::*;
+        use PenButton::{Off, RightClick};
+        const APP: Option<Takes> = Some(Takes { own: false, writing: false });
         // A tablet client under the pen takes it, with or without a pointer.
-        assert_eq!(barrel_to(RightClick, false, true, false, true), Tablet);
-        assert_eq!(barrel_to(RightClick, false, true, true, true), Tablet);
+        assert_eq!(barrel_to(RightClick, false, APP, false, true), Tablet);
+        assert_eq!(barrel_to(RightClick, false, APP, true, true), Tablet);
         // Anyone else: a right click where the seat has a pointer...
-        assert_eq!(barrel_to(RightClick, false, false, true, true), Pointer);
+        assert_eq!(barrel_to(RightClick, false, None, true, true), Pointer);
         // ... and nothing on the phone without one.
-        assert_eq!(barrel_to(RightClick, false, false, false, true), Nobody);
+        assert_eq!(barrel_to(RightClick, false, None, false, true), Nobody);
         // The keyboard panel or a touchpad panel: the pen is a finger there.
-        assert_eq!(barrel_to(RightClick, false, false, true, false), Nobody);
+        assert_eq!(barrel_to(RightClick, false, None, true, false), Nobody);
         // The tip already down as a finger: a finger has no buttons.
-        assert_eq!(barrel_to(RightClick, true, false, true, true), Nobody);
+        assert_eq!(barrel_to(RightClick, true, None, true, true), Nobody);
         // Off: nobody, a tablet client neither.
-        assert_eq!(barrel_to(Off, false, true, true, true), Nobody);
-        assert_eq!(barrel_to(Off, false, false, true, true), Nobody);
+        assert_eq!(barrel_to(Off, false, APP, true, true), Nobody);
+        assert_eq!(barrel_to(Off, false, None, true, true), Nobody);
+    }
+
+    #[test]
+    fn the_barrel_brings_the_menu_but_for_an_app_that_has_it_for_itself() {
+        let to = |as_touch, tablet, apps| barrel_to(PenButton::Menu, as_touch, tablet, true, apps);
+        let takes = |own, writing| Some(Takes { own, writing });
+        assert_eq!(to(false, None, true), BarrelTo::Menu, "any app");
+        assert_eq!(to(false, takes(false, false), true), BarrelTo::Menu, "a drawing app");
+        assert_eq!(to(false, takes(true, false), true), BarrelTo::Tablet, "a pen game");
+        assert_eq!(to(false, takes(true, true), true), BarrelTo::Tablet, "... while it draws too");
+        assert_eq!(to(false, takes(false, true), true), BarrelTo::Nobody, "mid-stroke");
+        assert_eq!(to(true, None, true), BarrelTo::Nobody, "the tip is down");
+        assert_eq!(to(false, None, false), BarrelTo::Nobody, "the keys' panel");
     }
 
     #[test]
@@ -1063,7 +1233,8 @@ mod tests {
         assert_eq!(PenButton::parse("right_click"), Some(PenButton::RightClick));
         assert_eq!(PenButton::parse("off"), Some(PenButton::Off));
         assert_eq!(PenButton::parse("left_click"), None);
-        assert_eq!(PenButton::default(), PenButton::RightClick);
+        assert_eq!(PenButton::parse("menu"), Some(PenButton::Menu));
+        assert_eq!(PenButton::default(), PenButton::Menu);
         assert_eq!(serde_json::to_value(PenButton::RightClick).unwrap(), "right_click");
         assert!(Settings::default().dot);
     }
@@ -1073,7 +1244,7 @@ mod tests {
         let px = 22;
         let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * px + x) * 4 + 3];
         let white = |pixels: &[u8], x: usize, y: usize| pixels[(y * px + x) * 4];
-        let dot = dot_pixels(px, false);
+        let dot = dot_pixels(px, Hand::Points);
         // Opaque white in the middle, a dark rim, nothing in the corners.
         assert!(alpha(&dot, 11, 11) > 200 && white(&dot, 11, 11) > 200);
         assert!(alpha(&dot, 1, 11) > 100 && white(&dot, 1, 11) < 100);
@@ -1081,9 +1252,15 @@ mod tests {
         assert_eq!(alpha(&dot, px - 1, px - 1), 0);
         // Premultiplied: no colour above its alpha.
         assert!(dot.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
-        let ring = dot_pixels(px, true);
+        let ring = dot_pixels(px, Hand::Rubs);
         assert_eq!(alpha(&ring, 11, 11), 0, "the eraser's ring is open in the middle");
         assert!(alpha(&ring, 3, 11) > 100);
         assert!(ring.chunks(4).all(|p| p[0] <= p[3]));
+        // over a page: the ink it writes with, in a white rim
+        let ink = dot_pixels(px, Hand::Writes([200, 30, 10]));
+        let at = (11 * px + 11) * 4;
+        assert!(ink[at + 2] > 170 && ink[at + 1] < 40 && ink[at] < 20, "B, G, R: red");
+        assert!(white(&ink, 1, 11) > 100, "its rim is white");
+        assert!(ink.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
     }
 }

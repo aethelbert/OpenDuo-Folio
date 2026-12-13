@@ -206,6 +206,8 @@ layouts Hungarian + English, completion on).
   connection, in a thread: duo-wc answers when the PNG is written) into
   `~/Pictures/Screenshots/Screenshot from <date>.png` with a notification
   that opens it, `quick_menu` brings duo-wc's shade there, `off` nothing.
+  The same notification comes for a screenshot drawn on with the pen's menu
+  (duo-wc writes it and sends `screenshot_saved` or `screenshot_failed`).
   Defaults: notes / screenshot / shade. Nothing while the screen is
   dark or locked. **Battery**: the paired Surface pens and their
   `org.bluez.Battery1` (`dbus.Bluetooth`, also on Battery1's

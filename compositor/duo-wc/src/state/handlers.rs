@@ -153,9 +153,13 @@ impl SeatHandler for DuoWc {
         }
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         // The X input focus follows onto an X11 window (crate::xwayland).
         self.xwl_focus_changed(focused);
+        // The clipboard is the focused app's to read: it is told what is in it, now and while it
+        // has the focus. (Without this no native app ever saw another's copy.)
+        let client = focused.and_then(|surface| surface.client());
+        smithay::wayland::selection::data_device::set_data_device_focus(&self.display_handle, seat, client);
         // The on-screen keyboard follows the focus to its panel; after this
         // dispatch, not inside the seat's focus change.
         self.loop_handle.insert_idle(|state| state.place_osk());
@@ -163,7 +167,7 @@ impl SeatHandler for DuoWc {
 }
 
 impl SelectionHandler for DuoWc {
-    type SelectionUserData = ();
+    type SelectionUserData = crate::annotate::Copied;
 
     // The clipboard between Wayland and X11 (crate::xwayland): a Wayland
     // copy is offered to X11 ...
@@ -191,8 +195,15 @@ impl SelectionHandler for DuoWc {
         mime_type: String,
         fd: std::os::fd::OwnedFd,
         _seat: Seat<Self>,
-        _user_data: &(),
+        copied: &crate::annotate::Copied,
     ) {
+        if *copied == crate::annotate::Copied::Picture {
+            // the screenshot drawn on last (crate::annotate)
+            if mime_type == crate::annotate::PNG {
+                self.annotate_paste(fd);
+            }
+            return;
+        }
         if let Some(xwm) = self.xwl.xwm.as_mut() {
             if let Err(err) = xwm.send_selection(ty, mime_type, fd) {
                 debug!(?err, "the X11 clipboard for Wayland");

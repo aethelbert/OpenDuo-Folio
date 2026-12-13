@@ -34,6 +34,7 @@ pub fn frame(state: &mut DuoWc) {
         || crate::drawer::animating_now()
         || state.dock_animating()
         || state.shade_animating()
+        || state.pen_menu_animating()
         || state.taskbar_animating();
     let x11_popups = state.x11_overlays();
     let outputs: Vec<Option<Output>> = PANEL_NAMES.iter().map(|n| state.output_by_name(n)).collect();
@@ -104,6 +105,12 @@ pub fn frame(state: &mut DuoWc) {
         );
         if !state.lock.locked && ambient == Ambient::Off {
             state.shade.put_in_front(renderer, output, &mut elements);
+            let size = size.map(|s| (s.w as f64, s.h as f64));
+            state.annotate.put_in_front(renderer, output, size, &mut elements);
+            state.penmenu.put_in_front(renderer, output, &mut elements);
+        }
+        if sim.wanted.as_deref() == Some(name.as_str()) {
+            sim.taken = Some(crate::screenshot::capture(renderer, output, &elements));
         }
         tracing::debug!(output = name, elements = elements.len(), geometry = ?state.space.output_geometry(output), "simulator: panel picture");
         let clear = if ambient == Ambient::Off { crate::backend::BACKGROUND } else { [0.0, 0.0, 0.0, 1.0] };
@@ -127,6 +134,17 @@ pub fn frame(state: &mut DuoWc) {
             sim.request_redraw();
         }
     }
+}
+
+/// What a panel shows, upright (RGBA): a screenshot in the simulator.
+pub fn capture(state: &mut DuoWc, output: &str) -> Result<(i32, i32, Vec<u8>)> {
+    if let Some(sim) = state.sim.as_mut() {
+        sim.wanted = Some(output.to_owned());
+    }
+    frame(state);
+    let sim = state.sim.as_mut().ok_or_else(|| anyhow!("no simulator"))?;
+    sim.wanted = None;
+    sim.taken.take().unwrap_or_else(|| Err(anyhow!("{output} is dark")))
 }
 
 /// One panel's picture, into `texture` (made when there is none yet).

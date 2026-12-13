@@ -1061,6 +1061,8 @@ class Shell:
             # The pen's top button (Bluetooth): never an app's key. What it
             # does is Duo Settings > Pen's (pen.conf, penmodel.py).
             self.pen_button.pressed(message)
+        elif event in ("screenshot_saved", "screenshot_failed"):
+            self.pen_button.drawn_on(message)
         elif event == "keyboard_layout_added":
             self.keyboard_layout_added(message)
         elif event == "ring_silence":

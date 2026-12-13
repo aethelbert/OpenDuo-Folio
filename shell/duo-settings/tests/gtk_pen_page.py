@@ -313,7 +313,7 @@ def main():
     # Read back: the file's palm mode, duo-wc's button and dot; no helper run for it.
     if page.palm.get_selected() != 1:
         failures.append("palm row: %d, the file says panel" % page.palm.get_selected())
-    if page.button.get_selected() != 1:
+    if page.button.get_selected() != 2:
         failures.append("button row: %d, duo-wc says off" % page.button.get_selected())
     if page.dot.get_active():
         failures.append("the dot switch is on, duo-wc says off")
@@ -372,7 +372,7 @@ def main():
     spin(100)
     want = [
         ["sudo", "-n", system.HELPER, "pen", "palm", "off"],
-        ["sudo", "-n", system.HELPER, "wc-conf", "pen_button", "right_click"],
+        ["sudo", "-n", system.HELPER, "wc-conf", "pen_button", "menu"],
         ["sudo", "-n", system.HELPER, "wc-conf", "pen_dot", "on"],
         ["sudo", "-n", system.HELPER, "pen", "charge", "on"],
         ["sudo", "-n", system.HELPER, "pen", "feel", "ink"],

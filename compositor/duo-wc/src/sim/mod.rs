@@ -20,6 +20,10 @@ pub struct Sim {
     pub lit: Lit,
     /// Each panel's last picture, kept between frames.
     pub pictures: [Option<smithay::backend::renderer::gles::GlesTexture>; 2],
+    /// The panel whose picture is wanted with the next frame ([`draw::capture`]).
+    pub wanted: Option<String>,
+    /// That picture: its size and RGBA.
+    pub taken: Option<anyhow::Result<(i32, i32, Vec<u8>)>>,
     /// The mouse's left button as a finger.
     pub touch: touchmap::TouchMap,
     /// Where the mouse is in the window (physical pixels), once it moved.
@@ -36,6 +40,8 @@ impl Sim {
             layout,
             lit: Lit::default(),
             pictures: [None, None],
+            wanted: None,
+            taken: None,
             touch: touchmap::TouchMap::default(),
             cursor: None,
             last_time: 0,

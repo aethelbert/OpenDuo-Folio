@@ -50,7 +50,7 @@
 //! external_on_connect = ask # a display plugged: ask, desk or mirror (crate::mirror)
 //! external_mirror = active  # a mirror shows: active (the panel in use), both, DSI-1 or DSI-2
 //! touchpad_drag_lock = off  # on: a tap-and-drag survives its finger lifted for 0.3 s (crate::trackpad)
-//! pen_button = right_click  # right_click | off: the pen's barrel button for apps without tablets (crate::tablet)
+//! pen_button = menu         # menu | right_click | off: the pen's side button (crate::penmenu, crate::tablet)
 //! pen_dot = on              # on: a dot shows where a hovering pen points
 //! pen_input = apps          # apps: only the drawing apps get the pen as a pen (the rest a finger); all
 //! pen_apps = rnote, krita   # those apps: app ids or their last part (default: crate::tablet::DEFAULT_APPS)
@@ -395,7 +395,7 @@ impl Config {
                 }
                 "pen_button" => {
                     config.pen.button = crate::tablet::PenButton::parse(value).ok_or_else(|| {
-                        format!("line {}: pen_button is right_click or off, not {value}", number + 1)
+                        format!("line {}: pen_button is menu, right_click or off, not {value}", number + 1)
                     })?;
                 }
                 "pen_dot" => {
@@ -670,6 +670,8 @@ mod tests {
     #[test]
     fn the_pen_settings() {
         let c = Config::default();
+        assert_eq!(c.pen.button, crate::tablet::PenButton::Menu);
+        let c = Config::parse("pen_button = right_click\n").unwrap();
         assert_eq!(c.pen.button, crate::tablet::PenButton::RightClick);
         assert!(c.pen.dot);
         let c = Config::parse("pen_button = off\npen_dot = off\n").unwrap();

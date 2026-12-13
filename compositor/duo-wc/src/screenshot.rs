@@ -114,7 +114,18 @@ pub fn capture_strips(
 /// looking at, not for keeping). Runs in any thread.
 pub fn write_png(path: &Path, width: i32, height: i32, pixels: &[u8]) -> Result<()> {
     let file = std::fs::File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width as u32, height as u32);
+    encode_png(std::io::BufWriter::new(file), width, height, pixels)
+}
+
+/// RGBA pixels as a PNG's bytes.
+pub fn png_bytes(width: i32, height: i32, pixels: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    encode_png(&mut out, width, height, pixels)?;
+    Ok(out)
+}
+
+fn encode_png(to: impl std::io::Write, width: i32, height: i32, pixels: &[u8]) -> Result<()> {
+    let mut encoder = png::Encoder::new(to, width as u32, height as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);

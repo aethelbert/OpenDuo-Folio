@@ -428,7 +428,7 @@ class Firmware(unittest.TestCase):
 class PenHelper(unittest.TestCase):
     def test_the_duo_wc_keys(self):
         for key, good, bad in (
-            ("pen_button", ("right_click", "off"), ("on", "middle", "")),
+            ("pen_button", ("menu", "right_click", "off"), ("on", "middle", "")),
             ("pen_dot", ("on", "off"), ("yes", "")),
         ):
             for v in good:

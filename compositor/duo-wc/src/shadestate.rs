@@ -196,7 +196,7 @@ fn held_back(items: &mut [Item], shows: f32) {
 }
 
 /// Now, as `format` (strftime's words) says it.
-fn now_as(format: &str) -> String {
+pub fn now_as(format: &str) -> String {
     // SAFETY: localtime_r and strftime write into the buffers given, sized here
     unsafe {
         let now = libc::time(std::ptr::null_mut());
@@ -222,6 +222,11 @@ fn date() -> String {
 }
 
 impl Shade {
+    /// Whether fingers write in the Journal (Folio's setting, the shade's switch).
+    pub fn finger_writes(&self) -> bool {
+        self.readings.finger_writes
+    }
+
     fn value(&self, now: Instant) -> f64 {
         self.pulled.unwrap_or_else(|| self.open.value(now)).clamp(0.0, 1.0)
     }

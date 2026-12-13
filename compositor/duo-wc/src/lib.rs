@@ -54,6 +54,7 @@ pub mod stitch;
 pub mod tint;
 pub mod trust;
 
+mod annotate;
 mod backend;
 mod blur;
 mod capture;
@@ -79,6 +80,8 @@ mod lock;
 mod mirrorlive;
 mod paint;
 mod penbutton;
+mod penmenu;
+mod pentool;
 mod pointer;
 mod render;
 mod rotanim;
@@ -87,6 +90,7 @@ mod screenshot;
 mod session;
 mod shadestate;
 mod shadeview;
+mod sketch;
 mod state;
 mod tablet;
 mod taskbar;
@@ -341,6 +345,9 @@ pub fn run(options: cli::Options) -> Result<()> {
         osk: Default::default(),
         dock: Default::default(),
         shade: Default::default(),
+        penmenu: Default::default(),
+        pens: Default::default(),
+        annotate: Default::default(),
         taskbar: Default::default(),
         handle_rooms: Vec::new(),
         handle_tints: Vec::new(),
@@ -439,6 +446,7 @@ pub fn run(options: cli::Options) -> Result<()> {
     let _single_pixel = SinglePixelBufferState::new::<DuoWc>(&display_handle);
     // The pen (zwp_tablet_manager_v2), for every client.
     tablet::init(&display_handle, config.pen.clone());
+    state.pens_load();
 
     state.tty.bind_wl_display(&display_handle);
     if let Some(node) = state.tty.render_node() {
@@ -637,6 +645,9 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.dock_update();
             // Folio's notification shade (crate::shadestate).
             state.shade_update();
+            // The pen's menu (crate::penmenu) and the screenshot drawn on (crate::annotate).
+            state.pen_menu_update();
+            state.annotate_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })

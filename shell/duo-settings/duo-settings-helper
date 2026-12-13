@@ -11,7 +11,7 @@
                                                 on|off, scale 2|2.25|2.5|2.75|3,
                                                 idle_timeout SECONDS, session_lock on
                                                 (never off: no app may switch the lock
-                                                off), pen_button right_click|off,
+                                                off), pen_button menu|right_click|off,
                                                 pen_dot on|off, pen_input apps|all,
                                                 pen_apps "rnote, krita" (app ids,
                                                 comma separated); all but scale are
@@ -168,7 +168,7 @@ WC_KEYS = {
     "scale": lambda v: v in ("2", "2.25", "2.5", "2.75", "3"),
     "idle_timeout": lambda v: is_ascii_number(v) and int(v) <= 86400,
     "session_lock": lambda v: v == "on",
-    "pen_button": lambda v: v in ("right_click", "off"),
+    "pen_button": lambda v: v in ("menu", "right_click", "off"),
     "pen_dot": lambda v: v in ("on", "off"),
     "pen_input": lambda v: v in ("apps", "all"),
     "pen_apps": lambda v: pen_apps_ok(v),

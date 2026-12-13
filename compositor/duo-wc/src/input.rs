@@ -369,6 +369,8 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.osk_touch_cancel();
             state.dock_touch_cancel();
             state.shade_touch_cancel();
+            state.pen_menu_touch_cancel();
+            state.annotate_touch_cancel();
             state.taskbar_drag_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
@@ -492,6 +494,14 @@ pub(crate) fn touch_down(
         state.touch_slots.insert(slot_id, TouchSlot::held(&output, location, time));
         return;
     }
+    // The pen's menu and a screenshot being drawn on (crate::penmenu, crate::annotate): every
+    // touch on their panel is theirs, at its edges too.
+    if !state.lock.locked
+        && (state.pen_menu_touch_down(slot_id, &output, location)
+            || state.annotate_touch_down(slot_id, &output, location))
+    {
+        return;
+    }
     // Folio's notification shade (duo-wc's own): while it is there every touch on its panel is its
     // own but the taskbar's, and a back swipe from a side stays the edge's. The other panel's are
     // its apps' (one writes on there beside it).
@@ -604,6 +614,15 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         // a finger moving the taskbar's apps across (crate::taskbar)
         if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
             state.taskbar_drag_motion(slot_id, at);
+        }
+        return;
+    }
+    if state.pen_menu_touching(slot_id) || state.annotate_touching(slot_id) {
+        if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
+            if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+                state.pen_menu_touch_motion(slot_id, at);
+                state.annotate_touch_motion(slot_id, at);
+            }
         }
         return;
     }
@@ -1026,7 +1045,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         state.touch_slots.remove(&slot_id);
         return;
     }
-    if state.shade_touch_up(slot_id) {
+    if state.pen_menu_touch_up(slot_id) || state.annotate_touch_up(slot_id) || state.shade_touch_up(slot_id) {
         return;
     }
     state.osk_keys.remove(&slot_id);
@@ -1965,6 +1984,34 @@ pub(crate) fn sim_power_key(state: &mut DuoWc, long: bool) {
     let key = smithay::input::keyboard::Keycode::new(KEY_POWER + XKB_OFFSET);
     key_input(state, key, KeyState::Pressed, down);
     key_input(state, key, KeyState::Released, down.wrapping_add(held));
+}
+
+/// Ctrl and the key that types `sym` in the layout in force, pressed and let go in the app with
+/// the keyboard (the pen menu's undo: Ctrl+Z is not where a US keyboard has it on every one).
+pub(crate) fn chord(state: &mut DuoWc, sym: Keysym) {
+    use crate::laptop::code::{LEFTCTRL, Z};
+    use smithay::input::keyboard::Keycode;
+    let Some(keyboard) = state.seat.get_keyboard() else {
+        return;
+    };
+    let found = keyboard.with_xkb_state(state, |ctx| {
+        let xkb = ctx.xkb().lock().ok()?;
+        let layout = xkb.active_layout();
+        (XKB_OFFSET + 1..256)
+            .map(Keycode::new)
+            .find(|&code| xkb.raw_syms_for_key_in_layout(code, layout).first() == Some(&sym))
+    });
+    let key = found.unwrap_or(Keycode::new(Z + XKB_OFFSET));
+    let ctrl = Keycode::new(LEFTCTRL + XKB_OFFSET);
+    let time = crate::turnlog::monotonic_now().as_millis() as u32;
+    for (code, pressed) in [
+        (ctrl, KeyState::Pressed),
+        (key, KeyState::Pressed),
+        (key, KeyState::Released),
+        (ctrl, KeyState::Released),
+    ] {
+        key_input(state, code, pressed, time);
+    }
 }
 
 pub(crate) fn key_input(
