@@ -365,7 +365,8 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   with both of Debian's browsers in a container.
   Tried on the phone in both: one panel, spanned side by side and stacked,
   typing while spanned; the button in Firefox. Not tried: two windows of
-  one browser.
+  one browser. Firefox is told to look for it at every start, or a
+  profile from before would have used it from the second start only.
 - The keyboard's keys are whole however the phone is held (the owner,
   2026-12-13: keys cut off in portrait). The Linux row was wider than the
   keyboard, 10.75 keys on 10, and lost both ends; a floating keyboard could

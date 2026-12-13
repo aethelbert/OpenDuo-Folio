@@ -5,6 +5,7 @@
 #
 #   /usr/share/chromium/extensions/duo-web/              (Debian's /etc/chromium.d/extensions)
 #   /usr/share/mozilla/extensions/{Firefox}/@duo2-web.xpi
+#   /etc/firefox-esr/duo2-web.js                         (so that a profile from before takes it)
 #   /usr/local/lib/duo-apps/web-host and each browser's native messaging manifest for it
 #
 #   install-files.sh [--remove]
@@ -18,12 +19,13 @@ hosts="/etc/chromium/native-messaging-hosts/org.duo2os.web.json
 if [ "${1:-}" = --remove ]; then
     rm -rf "$chromium"
     # shellcheck disable=SC2086 # a list
-    rm -f "$firefox" $hosts /usr/local/lib/duo-apps/web-host
+    rm -f "$firefox" $hosts /etc/firefox-esr/duo2-web.js /usr/local/lib/duo-apps/web-host
     exit 0
 fi
 install -D -m 0755 host/web-host /usr/local/lib/duo-apps/web-host
 install -D -m 0644 host/chromium.json /etc/chromium/native-messaging-hosts/org.duo2os.web.json
 install -D -m 0644 host/firefox.json /usr/lib/mozilla/native-messaging-hosts/org.duo2os.web.json
+install -D -m 0644 host/firefox-prefs.js /etc/firefox-esr/duo2-web.js
 
 install -d -m 0755 "$chromium"
 for f in layout.js page.js background.js; do

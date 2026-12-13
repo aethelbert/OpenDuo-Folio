@@ -41,6 +41,14 @@ class BrowsersTest(unittest.TestCase):
         self.assertEqual(firefox["name"], chromium["name"])
         self.assertIn('connectNative("%s")' % firefox["name"], load("extension", "background.js"))
 
+    def test_a_firefox_profile_made_before_takes_it_at_its_next_start(self):
+        # As Debian sets it, Firefox looks in no folder at its start: a profile from before the
+        # extension only noticed it then and used it from the start after (2026-12-13).
+        self.assertIn('pref("extensions.startupScanScopes", 8);', load("host", "firefox-prefs.js"))
+        files = load("install-files.sh")
+        self.assertIn("host/firefox-prefs.js /etc/firefox-esr/duo2-web.js", files)
+        self.assertIn("/etc/firefox-esr/duo2-web.js", files.split("exit 0")[0], "--remove")
+
 
 if __name__ == "__main__":
     unittest.main()

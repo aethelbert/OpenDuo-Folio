@@ -112,7 +112,7 @@ panel the app grid or the dock launched them from (duo-wc's
 | `91_duo2-os-apps.gschema.override` | `/usr/share/glib-2.0/schemas/` | GNOME Software and weather defaults |
 | `software/50-duo2-packagekit.rules` | `/etc/polkit-1/rules.d/` | PackageKit for the desktop user |
 | `software/deployment-featured.ini`, `works-on-duo.txt` -> `works-on-duo.xml` | `/etc/xdg/gnome-software/`, `/usr/share/swcatalog/xml/` | "Works well on the Duo" |
-| `browsers/` (its own `install-files.sh`) | `/usr/share/chromium/extensions/duo-web/`, `/usr/share/mozilla/extensions/{…}/@duo2-web.xpi`, `/usr/local/lib/duo-apps/web-host` and the browsers' native messaging manifests | phone pages on one screen, desktop pages across both ("Browsers") |
+| `browsers/` (its own `install-files.sh`) | `/usr/share/chromium/extensions/duo-web/`, `/usr/share/mozilla/extensions/{…}/@duo2-web.xpi`, `/etc/firefox-esr/duo2-web.js`, `/usr/local/lib/duo-apps/web-host` and the browsers' native messaging manifests | phone pages on one screen, desktop pages across both ("Browsers") |
 | `touch-apps.py` | (tool) | lists the apps an AppStream catalogue marks touch + small screen |
 
 `install.sh` installs the packages and runs `install-files.sh` on the phone
