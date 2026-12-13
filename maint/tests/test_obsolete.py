@@ -15,15 +15,24 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 
 
 def load(esp):
-    loader = importlib.machinery.SourceFileLoader("duo2_boot", os.path.join(HERE, "..", "duo2-boot"))
+    loader = importlib.machinery.SourceFileLoader(
+        "duo2_boot", os.path.join(HERE, "..", "duo2-boot")
+    )
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(os.environ, {"DUO2_ESP": esp, "DUO2_BOOT_STATE": os.path.join(esp, "state")}):
+    with mock.patch.dict(
+        os.environ, {"DUO2_ESP": esp, "DUO2_BOOT_STATE": os.path.join(esp, "state")}
+    ):
         loader.exec_module(module)
     return module
 
 
-OLD, MID, NEW, NEWEST = "7.3.4-duo2-gaaaaaaaaa", "7.3.4-duo2-gbbbbbbbbb", "7.3.4-duo2-gccccccccc", "7.3.4-duo2-gddddddddd"
+OLD, MID, NEW, NEWEST = (
+    "7.3.4-duo2-gaaaaaaaaa",
+    "7.3.4-duo2-gbbbbbbbbb",
+    "7.3.4-duo2-gccccccccc",
+    "7.3.4-duo2-gddddddddd",
+)
 
 
 class Obsolete(unittest.TestCase):
@@ -55,7 +64,9 @@ class Obsolete(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch.object(
-                self.boot, "installed_kernel_packages", lambda: [pkg + r for r in (OLD, MID, NEW, NEWEST)]
+                self.boot,
+                "installed_kernel_packages",
+                lambda: [pkg + r for r in (OLD, MID, NEW, NEWEST)],
             ),
             mock.patch.object(self.boot, "wanted_kernel", lambda: None),
             mock.patch.object(self.boot, "running_id", lambda: "openduo-" + NEWEST),
