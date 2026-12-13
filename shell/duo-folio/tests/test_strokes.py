@@ -39,6 +39,10 @@ def good():
 
 class Strokes(unittest.TestCase):
     def test_stroke_round_trip(self):
+        marker = Stroke("m", tokens.INK_AMBER, 0.02, [Point(0.1, 0.2)], "marker")
+        self.assertEqual(stroke_from_dict(stroke_to_dict(marker)), marker)
+        self.assertEqual(stroke_from_dict({**stroke_to_dict(marker), "kind": "quill"}).kind, "pen")
+        self.assertEqual(stroke_from_dict({**stroke_to_dict(marker), "kind": []}).kind, "pen")
         s = Stroke("s1", tokens.PEN_INK, 0.004, [Point(0.1, 0.2, 0.5), Point(0.3, 0.4, 0.9)])
         self.assertEqual(stroke_from_dict(stroke_to_dict(s)), s)
 

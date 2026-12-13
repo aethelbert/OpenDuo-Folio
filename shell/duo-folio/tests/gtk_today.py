@@ -173,7 +173,10 @@ view.set_in_hinge({"event:3:Design review"})
 check(view.clips["event:3:Design review"].has_css_class("clipped"), "a clipped event shows it")
 check(not view.clips["task:one"].has_css_class("clipped"), "an unclipped task does not")
 agenda_picture = os.path.join(OUT, "today-agenda.png")
-picture_of(view, agenda_picture)
+for _ in range(6):  # broadway's frames come when they come: the new class may take another one
+    picture_of(view, agenda_picture)
+    if colour_in(agenda_picture, view.clips["event:3:Design review"], view, tokens.TIDE):
+        break
 check(has_colour(agenda_picture, tokens.TIDE_LIGHT), "the agenda's times in the accent")
 check(
     colour_in(agenda_picture, view.clips["event:3:Design review"], view, tokens.TIDE),

@@ -64,8 +64,9 @@ class Link(unittest.TestCase):
         link._message({"id": 2, "ok": {"something": "else"}})
         self.assertEqual(len(states), 2)
         self.assertEqual(link.state["windows"], [{"id": 1}])
-        self.assertEqual(events[0]["kind"], "long")
-        self.assertEqual(len(events), 1)
+        self.assertIn("state", events[0]["ok"], "the reply too: it brings the pen")
+        self.assertEqual(events[1]["kind"], "long")
+        self.assertEqual(len(events), 2)
 
 
 class DrawerRequest(unittest.TestCase):

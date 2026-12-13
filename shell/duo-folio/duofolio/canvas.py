@@ -29,18 +29,19 @@ from . import (  # noqa: E402
 )
 from .hinge import CARD_H, CARD_W, card_at  # noqa: E402
 from .history import History  # noqa: E402
+from .pentool import PenTool  # noqa: E402
 from .selection import erase_hits, lasso_select  # noqa: E402
 from .strokes import (  # noqa: E402
     MAX_STROKES,
     Card,
     Page,
     Point,
+    Stroke,
     new_stroke,
     smooth,
     stroke_chunks,
 )
 
-PEN_WIDTH = 0.005  # page units
 ERASER_PX = 14  # the eraser's reach, in widget px
 DOT_SPACING = tokens.px(18)
 
@@ -59,6 +60,10 @@ class InkCanvas(Gtk.Widget):
         self.set_vexpand(True)
         self.set_overflow(Gtk.Overflow.HIDDEN)
         self.tool = "pen"  # "pen" | "eraser" | "lasso"
+        self.kind = "pen"  # strokes.KINDS
+        self.width = PenTool.width
+        # Told when something begins on the page (the pen came down to write, erase or lasso).
+        self.on_begin: Callable[[], None] = lambda: None
         self._eraser_end = False  # the Surface Pen's eraser end is the one down
         self.color = tokens.PEN_INK
         self.finger_writes = False  # only the pen writes unless the setting says so
@@ -68,6 +73,7 @@ class InkCanvas(Gtk.Widget):
         self.on_changed = on_changed
         self.on_selection = on_selection
         self._live: list[Point] | None = None
+        self._with = (self.color, self.width, self.kind)  # what the live stroke is drawn with
         self._lasso: list[tuple[float, float]] | None = None
         self._cache: cairo.ImageSurface | None = None  # the page drawn: dots and strokes
         self._cache_key = None
@@ -86,6 +92,16 @@ class InkCanvas(Gtk.Widget):
         stylus.connect("motion", lambda g, x, y: self._pen_move(g, x, y))
         stylus.connect("up", lambda g, x, y: self._pen_up(x, y))
         self.add_controller(stylus)
+
+    def set_pen(self, pen: PenTool) -> None:
+        """The pen one writes with from here on (a stroke being written stays as it began)."""
+        if pen.tool != "lasso" and self.tool == "lasso":
+            self.clear_selection()
+        self.tool, self.kind, self.color, self.width = pen.tool, pen.kind, pen.color, pen.width
+
+    def busy(self) -> bool:
+        """Something is being written or lassoed."""
+        return self._live is not None or self._lasso is not None
 
     # -- page ---------------------------------------------------------------------
 
@@ -117,7 +133,7 @@ class InkCanvas(Gtk.Widget):
     # -- units --------------------------------------------------------------------
 
     def _width(self) -> float:
-        return float(self.get_width() or self.get_content_width() or tokens.px(400))
+        return float(self.get_width() or tokens.px(400))
 
     def _unit(self, x_px: float, y_px: float) -> tuple[float, float]:
         w = self._width()
@@ -128,6 +144,7 @@ class InkCanvas(Gtk.Widget):
     def stroke_begin(self, x_px: float, y_px: float, pressure: float = 0.5) -> None:
         x, y = self._unit(x_px, y_px)
         self._live = [Point(x, y, pressure)]
+        self._with = (self.color, self.width, self.kind)
         self.queue_draw()
 
     def stroke_move(self, x_px: float, y_px: float, pressure: float = 0.5) -> None:
@@ -147,12 +164,16 @@ class InkCanvas(Gtk.Widget):
         for chunk in stroke_chunks(points):
             if len(self.page.strokes) >= MAX_STROKES:
                 break
-            stroke = new_stroke(self.color, PEN_WIDTH, chunk)
+            stroke = self._stroke(chunk)
             self.history.add(stroke)
             added.append(stroke)
         self._add_to_page(added)
         if self.on_changed:
             self.on_changed()
+
+    def _stroke(self, points: list[Point]) -> Stroke:
+        color, width, kind = self._with
+        return new_stroke(color, width, points, kind)
 
     # -- erasing ------------------------------------------------------------------
 
@@ -214,6 +235,8 @@ class InkCanvas(Gtk.Widget):
 
     def _dispatch(self, phase: str, x: float, y: float, pressure: float = 0.5) -> None:
         tool = "eraser" if self._eraser_end else self.tool
+        if phase == "begin":
+            self.on_begin()
         if tool == "pen":
             if phase == "begin":
                 self.stroke_begin(x, y, pressure)
@@ -341,13 +364,13 @@ class InkCanvas(Gtk.Widget):
         snapshot.append_texture(self._page_texture(w, h), Graphene.Rect().init(0, 0, w, h))
         if self._live:
             # only where the stroke being written is: a small picture each frame
-            reach = PEN_WIDTH * w * 1.4 + 2
+            reach = self._with[1] * w * 1.7 + 2
             xs, ys = [p.x * w for p in self._live], [p.y * w for p in self._live]
             x0, y0 = max(0, min(xs) - reach), max(0, min(ys) - reach)
             x1, y1 = min(w, max(xs) + reach), min(h, max(ys) + reach)
             if x1 > x0 and y1 > y0:
                 cr = snapshot.append_cairo(Graphene.Rect().init(x0, y0, x1 - x0, y1 - y0))
-                inkdraw.draw_strokes(cr, [new_stroke(self.color, PEN_WIDTH, self._live)], w)
+                inkdraw.draw_strokes(cr, [self._stroke(self._live)], w)
         if self.selection or (self._lasso and len(self._lasso) > 1):
             self._overlays(snapshot.append_cairo(Graphene.Rect().init(0, 0, w, h)), w)
 
@@ -385,7 +408,7 @@ class InkCanvas(Gtk.Widget):
         draw_cards(cr, self.page.cards, w)
         inkdraw.draw_strokes(cr, self.page.strokes, w)
         if self._live:
-            inkdraw.draw_strokes(cr, [new_stroke(self.color, PEN_WIDTH, self._live)], w)
+            inkdraw.draw_strokes(cr, [self._stroke(self._live)], w)
         self._overlays(cr, w)
         return surface
 

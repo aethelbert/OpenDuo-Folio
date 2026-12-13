@@ -20,6 +20,18 @@ SVGS = {
         '<path d="M7.4 13.8 C5.6 15.4 6.2 17.4 8.3 17.6 C10 17.8 10.6 19.6 9.2 21"/>'
         '<circle cx="7.4" cy="13.8" r="1.3" fill="currentColor"/></svg>'
     ),
+    "more": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">'
+        '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/>'
+        '<circle cx="19" cy="12" r="1.5"/></svg>'
+    ),
+    # A paperclip: what is clipped, until it is placed.
+    "clip": (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M19.2 11.4 L11.6 19 a4.6 4.6 0 0 1 -6.5 -6.5 L13 4.6 a3.1 3.1 0 0 1 4.4 4.4 '
+        'L9.7 16.7 a1.55 1.55 0 0 1 -2.2 -2.2 L14.4 7.6"/></svg>'
+    ),
     "pen": (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
         'stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">'

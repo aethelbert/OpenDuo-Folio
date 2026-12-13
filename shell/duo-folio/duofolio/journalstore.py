@@ -95,9 +95,15 @@ class JournalStore:
                 found.append(int(m.group(1)))
         return sorted(found)
 
-    def start_number(self) -> int:
+    def today_number(self) -> int:
+        """Today's page (the owner, 2026-12-13: the Journal is always on the current date): the
+        last page when it was begun today, or when nothing was ever written on it (load dates it
+        today); else the one after it. It is a file only once something is on it."""
         numbers = self.numbers()
-        return numbers[-1] if numbers else 1
+        if not numbers:
+            return 1
+        last = self.load(numbers[-1])
+        return last.number if last.created >= self.today() else last.number + 1
 
     def load(self, number: int) -> Page:
         def build(data) -> Page:
@@ -107,7 +113,12 @@ class JournalStore:
             return page
 
         page = read_or_aside(self._path(number), build)
-        return page if page is not None else Page(number, self.today(), [])
+        if page is None:
+            return Page(number, self.today(), [])
+        if not _holds(page) and not self._cleared_path(number).exists():
+            if number == self.numbers()[-1]:
+                page.created = self.today()  # begun when it is first written on
+        return page
 
     def pages_newest(self, limit: int) -> list[Page]:
         """The last `limit` pages, newest first (Today's "Days")."""

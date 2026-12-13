@@ -18,7 +18,7 @@ import traceback
 from gi.repository import Gdk, Gio, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
-from . import haptics, style, theme, tokens
+from . import haptics, pentool, style, theme, tokens
 from .appinfo import desktop_app_info
 from .barmodel import (
     Roles,
@@ -69,6 +69,9 @@ EVERY = (
     LayerShell.Edge.RIGHT,
 )
 TOP_EDGES = (LayerShell.Edge.TOP, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT)
+
+
+HOME_APP = "duo-folio-home"  # the home's panels, as duo-wc knows them
 
 
 def log(*args):
@@ -154,7 +157,7 @@ class FolioHome:
         self.name = monitor.get_connector()
         self.wall = _NoWall()
         self.window = LayerWindow(
-            shell.app, monitor, LayerShell.Layer.BACKGROUND, "duo-folio-home", EVERY, -1
+            shell.app, monitor, LayerShell.Layer.BACKGROUND, HOME_APP, EVERY, -1
         )
         self.window.set_child(child)
         # The taskbar, the app drawer and the notification shade are duo-wc's own
@@ -243,7 +246,8 @@ def _build_class():
                 self.tasks,
                 self.pins,
                 self.clips_changed,
-                extra=(("view-dual-symbolic", "Open as notebook", self.open_notebook),),
+                more=(("view-dual-symbolic", "Open as notebook", self.open_notebook),),
+                on_pen_menu=self.pen_menu,
                 hinge=self.hinge,
                 glance=True,
             )
@@ -555,6 +559,8 @@ def _build_class():
             if isinstance(message.get("ok"), dict):
                 # a (new) subscription: duo-wc may have started again with an empty shade
                 self.send_shade_notes()
+            if pentool.follow(message, HOME_APP, self.journal.set_pen, self.journal.undo):
+                return
             if message.get("event") == "shade_action":
                 self.shade_action(message)
                 return
@@ -578,6 +584,11 @@ def _build_class():
                         tuple(rgb) if isinstance(rgb, list) and len(rgb) == 3 else None
                     )
                 return
+
+        def pen_menu(self) -> None:
+            """The pen's menu by hand (the Journal's "..."), on the Journal's panel."""
+            if self.left is not None:
+                self.link.request("pen_menu", output=self.left)
 
         # -- the Journal as a notebook (org.duo2os.Journal, spread over both panels) ----
 
@@ -725,6 +736,8 @@ def _build_class():
                 self._date = datetime.date.today()
                 self.refresh_today()
                 self.refresh_days()  # "Today" and "Yesterday" move on
+            if self.journal.follow_today():
+                self.refresh_days()
             self.refresh_next()
             return True
 

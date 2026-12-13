@@ -12,7 +12,7 @@ top. Page units, as the strokes use (x 0..1 across the page, y in the same unit 
 
 import copy
 import pathlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .journalstore import atomic_write_json, read_or_aside
 from .strokes import (
@@ -179,7 +179,9 @@ def place_ink(strokes: list[Stroke], page: Page, visible: float) -> list[Stroke]
         return Point(x, y, p.p)
 
     return [
-        Stroke(new_id(), s.color, max(MIN_WIDTH, s.width * k), [moved(p) for p in s.points])
+        replace(
+            s, id=new_id(), width=max(MIN_WIDTH, s.width * k), points=[moved(p) for p in s.points]
+        )
         for s in strokes
     ]
 

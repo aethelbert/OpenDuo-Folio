@@ -21,14 +21,8 @@ JOURNAL = """
 .folio-canvas { border-radius: %(corner)dpx; %(canvas)s }
 .folio-tool { min-width: 44px; min-height: 44px; padding: 0; border-radius: %(corner)dpx; border: none;
   background: transparent; box-shadow: none; color: %(INK)s; }
-.folio-tool:checked { %(pressed)s }
 .folio-tool:disabled { opacity: 0.35; }
-.folio-dot { min-width: %(p26)dpx; min-height: %(p26)dpx; padding: 0; border-radius: %(corner)dpx;
-  border: 3px solid %(PAPER)s; box-shadow: none; margin: 0 2px; }
-.folio-dot:checked { box-shadow: 0 0 0 2px %(INK)s; }
-.folio-dot-ink { background: %(INK_SHOWN)s; }
-.folio-dot-amber { background: %(AMBER_SHOWN)s; }
-.folio-dot-tide { background: %(TIDE_SHOWN)s; }
+.folio-tools { padding: 4px %(p8)dpx; border-radius: %(corner)dpx; margin: 8px; %(sheet)s }
 .folio-chip { min-height: 44px; padding: 0 16px; border-radius: %(corner)dpx;
   font-weight: 600; %(on)s }
 .folio-chip-quiet { %(button)s }
@@ -52,7 +46,6 @@ JOURNAL = """
   border-top-right-radius: 0; }
 .folio-hinge.edge-bottom, .folio-tray.edge-bottom { border-bottom-left-radius: 0;
   border-bottom-right-radius: 0; }
-.folio-hinge-grip { background: alpha(%(INK)s, 0.32); border-radius: 2px; }
 .folio-hinge-dot { background: %(TIDE)s; border-radius: %(corner)dpx; min-width: %(p8)dpx;
   min-height: %(p8)dpx; }
 .folio-tray { padding: %(p10)dpx %(p12)dpx; %(sheet)s }
@@ -60,7 +53,6 @@ JOURNAL = """
   color: %(PAPER_DIM)s; }
 .folio-tray-when { font-size: %(p11)dpx; font-weight: 600; color: %(PAPER_TIDE)s; }
 .folio-tray-text { font-size: %(p13)dpx; color: %(INK)s; }
-.folio-tray-empty { font-size: %(p13)dpx; color: %(PAPER_DIM)s; }
 .folio-tray .folio-tool { min-width: 36px; min-height: 36px; }
 .folio-place { min-height: 36px; padding: 0 12px; border-radius: %(corner)dpx; font-weight: 600;
   %(on)s }
@@ -191,9 +183,6 @@ def _values() -> dict:
         else ""
     )
     # the pens' swatches, as their ink shows; the hinge's strip on the page
-    values["INK_SHOWN"] = tokens.ink_shown(tokens.PEN_INK)
-    values["AMBER_SHOWN"] = tokens.ink_shown(tokens.INK_AMBER)
-    values["TIDE_SHOWN"] = tokens.ink_shown(tokens.INK_TIDE)
     values["HINGE"] = tokens.mix(tokens.PAPER, tokens.INK, 0.1)
     for size in (6, 8, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 32, 34, 48, 64):
         values["p%d" % size] = px(size)

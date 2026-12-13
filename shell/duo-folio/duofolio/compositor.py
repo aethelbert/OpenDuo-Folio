@@ -71,6 +71,8 @@ class WcLink:
         if isinstance(ok, dict) and isinstance(ok.get("state"), dict):
             self.state = ok["state"]
             self.on_state(self.state)
+            if self.on_event is not None:
+                self.on_event(message)
             return
         event = message.get("event")
         if event == "state" and isinstance(message.get("state"), dict):

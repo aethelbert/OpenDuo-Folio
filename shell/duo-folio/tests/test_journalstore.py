@@ -135,11 +135,33 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.numbers(), [1, 2])
         self.assertEqual(self.store.load(2).cards, carded.cards)
 
-    def test_start_number_is_the_last_page(self):
-        self.assertEqual(self.store.start_number(), 1)
+    def test_todays_page(self):
+        self.assertEqual(self.store.today_number(), 1)
         self.store.save(inked(1))
         self.store.save(inked(2))
-        self.assertEqual(self.store.start_number(), 2)
+        self.assertEqual(self.store.today_number(), 2, "the last page, begun today")
+        tomorrow = JournalStore(self.root, today=lambda: "2999-01-01")
+        self.assertEqual(tomorrow.today_number(), 3, "a new day: the page after it")
+        self.assertEqual(tomorrow.load(3).created, "2999-01-01")
+        self.assertEqual(tomorrow.numbers(), [1, 2], "no file before something is on it")
+        self.assertEqual(tomorrow.load(2).created, TODAY, "a page keeps its day")
+
+    def test_a_page_nobody_wrote_on_is_todays(self):
+        self.store.save(Page(1, "2026-01-02", []))
+        self.assertEqual(self.store.today_number(), 1)
+        self.assertEqual(self.store.load(1).created, TODAY)
+        # not one whose cleared ink may come back, nor one in the middle
+        self.store.keep_cleared(inked(1))
+        self.assertEqual(self.store.load(1).created, "2026-01-02")
+        self.assertEqual(self.store.today_number(), 2)
+        self.store.save(Page(2, "2026-01-03", []))
+        self.store.save(inked(3))
+        self.assertEqual(self.store.load(2).created, "2026-01-03")
+
+    def test_a_clock_set_back_begins_no_page(self):
+        self.store.save(inked(1))
+        yesterday = JournalStore(self.root, today=lambda: "2000-01-01")
+        self.assertEqual(yesterday.today_number(), 1)
 
 
 class ClearedTests(unittest.TestCase):

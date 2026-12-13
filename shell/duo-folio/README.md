@@ -104,8 +104,8 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   panel only; on the right panel a pill with the name of the front window
   (its popover lists the window's actions) and a glyph per waiting
   notification (messages in amber).
-- **Journal** (left): dotted pages of ink with a pen in three colours, an
-  eraser, a lasso, undo and redo, earlier and later page. A page saves itself
+- **Journal** (left): dotted pages of ink (the pens, eraser and lasso are in the
+  pen's menu since 2026-12-13, below), undo and redo, earlier and later page. A page saves itself
   (atomically; a damaged page file is kept aside as `.bad`). Lasso ink to make
   a task (it appears in Today's Agenda) or pin it (Today's Clippings).
   **Clear page** asks first (a bar under the header: Keep or Clear) and
@@ -148,12 +148,21 @@ the pen on the hinge and the tray.
 - **Journal** (the Journal's panel: the first, the lower one stacked): the page's heading in
   the theme's large type ("Today", "Yesterday" or the weekday) with its date and number; **Next** (the next
   event, else the newest task's ink) and **To do** (the task after it), a tap on a task's
-  card opens its page; the page; the pens, eraser and lasso, then Clear and the earlier and
-  later pages. Undo and redo moved to the heading. Stacked, Next and To do sit beside the
+  card opens its page; then the page, to the panel's end. Stacked, Next and To do sit beside the
   heading so the page keeps the short panel's height.
+- **Always today** (the owner, 2026-12-13; it used to open on its last page): the Journal opens
+  on a page of today, a new one on a new day (an empty last page becomes today's instead of
+  leaving a blank one behind). Past midnight it turns once nothing was written for a minute. An
+  older page opened from Days or with the arrows stays for ten minutes without writing, or
+  until its quiet **Today** button; then today's is back.
+- **No pens on the page** (the owner, 2026-12-13): kind, ink, width, eraser, lasso and undo are in
+  the menu of the pen's side button ([duo-wc](../../compositor/duo-wc/README.md), "The pen's
+  menu"); `pentool.py` follows its pen. "⋯" in the heading brings a row with that menu (for a pen
+  without a button), undo, redo, Clear, Bring back, the notebook, and the earlier and later
+  pages; it goes as soon as one writes.
 - **The hinge**: a tab on the Journal's edge that faces Today (side by side its right edge;
-  stacked its top edge; `hinge.facing_edge`), with a dot per thing clipped. A tap opens its
-  tray: each thing with **Place** (and a cross to take it out unplaced). Placing ink pastes it
+  stacked its top edge; `hinge.facing_edge`), there only while something is clipped, with a
+  paperclip and a dot per thing. A tap opens its tray ("Clipped on Today"): each thing with **Place** (and a cross to take it out unplaced). Placing ink pastes it
   as new strokes at the left margin under what the page holds (at the top when there is no
   room in view); placing an agenda item lays a small paper card on the page, a little askew.
   Placing is one step undo takes back; the eraser rubs a card out. A thing leaves the hinge
@@ -165,6 +174,7 @@ the pen on the hinge and the tray.
   written only when the page has one: pages written before load as they were, and a page with
   no card is written exactly as before (`v` stays 1). A bad card is left out, never the page.
   A page holding only a card counts as written on (it is not pruned, and has a next page).
+  A pencil's or a marker's stroke has an optional `"kind"`; a pen's is written as before.
 - **Notifications** reuse duo-shell's daemon and banners.
 - The app drawer (duo-wc's own since 2026-11-21, above).
 

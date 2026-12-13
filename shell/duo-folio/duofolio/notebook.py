@@ -1,8 +1,9 @@
 """The Journal as a notebook: two facing pages (n and n + 1, the same pages as the home's
 Journal), opened from the home's Journal and spread over both panels by Folio (duo-wc's
-move_window span). Spread over side-by-side panels the pages meet exactly at the hinge, the gap
+move_window span), or by its own icon on today's page. Spread over side-by-side panels the pages meet exactly at the hinge, the gap
 between them (duoshell/hinge.py); on one panel, or stacked, it is one page. An app of its own
-(org.duo2os.Journal), so the pen draws in it as in the home's Journal (duo-wc's pen_apps).
+(org.duo2os.Journal), so the pen draws in it as in the home's Journal (duo-wc's pen_apps) and
+the pen's menu works in it (duo-wc's pen_tool and pen_undo events, pentool.follow).
 """
 
 import os
@@ -12,8 +13,9 @@ from collections.abc import Callable
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
-from . import style, tokens
+from . import pentool, style, tokens
 from .clips import ClipStore
+from .compositor import WcLink
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .settings import SettingsStore
@@ -36,7 +38,7 @@ class NotebookWindow(Gtk.ApplicationWindow):
         app,
         data: pathlib.Path,
         config: pathlib.Path,
-        start: int,
+        start: int | None,
         panels: Callable[[], list] = _panels_from_wc,
     ):
         super().__init__(application=app, title="Journal")
@@ -72,9 +74,26 @@ class NotebookWindow(Gtk.ApplicationWindow):
         self.set_child(row)
         self.left.on_page_shown = self._left_turned
         self.right.on_page_shown = self._right_turned
-        self.left.show_page(max(1, start))
+        self._wrote = self.left  # the page written on last: the pen menu's undo is its
+        for view in (self.left, self.right):
+            view.on_written = self._written
+        if start is not None:
+            self.left.show_page(max(1, start))
+        self.right.show_page(self.left.page.number + 1)
         self.connect("close-request", self._closing)
         self.connect("realize", self._watch_size)
+
+    # -- the pen (duo-wc's pen menu) -------------------------------------------------
+
+    def _written(self, view: JournalView) -> None:
+        self._wrote = view
+
+    def on_event(self, message: dict) -> None:
+        pentool.follow(message, APP_ID, self._set_pen, lambda: self._wrote.undo())
+
+    def _set_pen(self, pen: pentool.PenTool) -> None:
+        self.left.set_pen(pen)
+        self.right.set_pen(pen)
 
     # -- the spread turns together ------------------------------------------------
 
@@ -133,7 +152,7 @@ class NotebookWindow(Gtk.ApplicationWindow):
 
 def main(argv=None) -> int:
     app = Gtk.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
-    start = 1
+    start = None  # today's page
     args = list(argv if argv is not None else sys.argv[1:])
     if args[:1] == ["--page"] and len(args) > 1 and args[1].isdigit():
         start = int(args[1])
@@ -148,6 +167,8 @@ def main(argv=None) -> int:
         data = pathlib.Path(GLib.get_user_data_dir()) / "duo-folio"
         config = pathlib.Path(GLib.get_user_config_dir()) / "duo-folio"
         window = NotebookWindow(application, data, config, start)
+        window.link = WcLink(lambda _state: None, window.on_event)
+        window.link.start()
 
         def changed(*_args):
             if tokens.apply_colours():

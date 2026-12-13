@@ -51,7 +51,27 @@ check(
 win.fit(538, 709)
 check(not win.right.get_visible() and not win.gap.get_visible(), "on one panel: one page")
 check(win.close_button is not None, "the notebook can be closed")
+
+# The pen menu: both pages take the pen; its undo is the page's that was written on last.
+PEN = {"event": "pen_tool", "tool": "draw", "kind": "pencil", "colour": "#0F6CBD", "line": 0.004}
+win.on_event(PEN)
+check((win.left.canvas.kind, win.right.canvas.kind) == ("pencil", "pencil"), "a pencil on both")
+for part in (win.right, win.left):
+    part.canvas._dispatch("begin", 30, 30)
+    part.canvas.stroke_end()
+win.right.canvas._dispatch("begin", 60, 60)
+win.right.canvas.stroke_end()
+win.on_event({"event": "pen_undo", "app": "duo-folio-home"})
+check(len(win.right.page.strokes) == 2, "the home's undo is not the notebook's")
+win.on_event({"event": "pen_undo", "app": "org.duo2os.Journal"})
+check((len(win.left.page.strokes), len(win.right.page.strokes)) == (1, 1), "the right page's undo")
 win.close()
+
+# By its own icon: today's page.
+today = NotebookWindow(app, root / "data", root / "config", start=None, panels=lambda: SIDE)
+check(today.left.title.get_text() == "Today", "opens on today's page")
+check(today.right.page.number == today.left.page.number + 1, "and the one after it")
+today.close()
 
 # Without calling fit(): a notebook one panel wide fits itself to one page as it is laid out.
 one = NotebookWindow(app, root / "data", root / "config", start=1, panels=lambda: SIDE)

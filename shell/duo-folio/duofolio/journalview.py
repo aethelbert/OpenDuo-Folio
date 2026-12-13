@@ -1,4 +1,14 @@
-"""The Journal: a dotted page to write on, with its header and tools.
+"""The Journal: a dotted page to write on, with its header and nothing else in the way.
+
+It opens on today's page and goes back to it (the owner, 2026-12-13: "always the current date"):
+when the day turns, once the pen has been still a minute; and from an older page after ten
+minutes without it, or at once with the "Today" chip. A page of a day is a file once something
+is on it (JournalStore.today_number).
+
+The pen's type, colour, width, eraser and lasso are in duo-wc's pen menu (the pen's side button,
+crate::penmenu), which this follows (`set_pen`, `undo`): no pens are shown here. What else a page
+has (undo, redo, clearing, the earlier and later pages, the notebook) is behind the "..." button,
+in a row that comes over the page's foot and goes when one writes.
 
 A plain widget (no layer-shell code), so a container can render it. It owns
 the page in view and its undo history, saves about a second after the last
@@ -6,10 +16,10 @@ change and when asked to (`flush`), turns lassoed ink into tasks or pins
 (copies, kept by the clip stores) and moves between pages.
 
 On the home (the canvas's 1 + 2) it also has "Next" and "To do" cards under the page's
-heading (`glance`), and the hinge (`hinge`): a button on the edge that faces Today, with a
-dot per thing clipped there, opening a tray where each is placed on the page: ink as new
-strokes, an agenda item as a small card (Page.cards). Placing is one step undo takes back;
-the eraser rubs a card out.
+heading (`glance`), and the hinge (`hinge`): what was clipped on Today waits under a paperclip
+on the edge that faces Today, with a dot per thing, opening a tray where each is placed on the
+page: ink as new strokes, an agenda item as a small card (Page.cards). With nothing clipped it
+is not there. Placing is one step undo takes back; the eraser rubs a card out.
 
 Clearing a page asks first (a bar under the header), and the cleared ink is kept on disk
 (JournalStore.keep_cleared) until the page is cleared again: "Bring back" puts it back, after a
@@ -19,6 +29,7 @@ lost a page for good).
 
 import datetime
 import sys
+import time
 from collections.abc import Callable
 
 from gi.repository import GLib, Gtk
@@ -32,12 +43,15 @@ from .hinge import HingeStore, card_spot, place_ink
 from .history import History
 from .icons import svg_image
 from .journalstore import JournalStore, missing_strokes
+from .pentool import PenTool
 from .settings import FINGER_WRITES, SettingsStore, finger_writes
-from .strokes import MAX_CARDS, MAX_STROKES, PEN_COLORS, Card, Page, new_id
+from .strokes import MAX_CARDS, MAX_STROKES, Card, Page, new_id
 from .todaymodel import page_heading
 from .todayview import clear, ink_of
 
 SAVE_RETRY_MS = 3000  # after a failed save
+NEW_DAY_S = 60  # without the pen, when the day turned: then today's page
+BACK_S = 600  # ... and on an older page
 HINGE_DOTS = 8  # dots on the hinge at most (its tray lists everything)
 
 MOCK = tokens.px
@@ -45,6 +59,11 @@ MOCK = tokens.px
 
 def _today() -> str:
     return datetime.date.today().isoformat()
+
+
+def _now() -> float:
+    """Seconds that also pass while the phone sleeps."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 def _value(text: str, *classes: str) -> Gtk.Label:
@@ -57,9 +76,13 @@ def _value(text: str, *classes: str) -> Gtk.Label:
 
 
 def _icon_button(icon_name: str, label: str, callback: Callable[[], None]) -> Gtk.Button:
+    return _tool(Gtk.Image.new_from_icon_name(icon_name), label, callback)
+
+
+def _tool(image: Gtk.Image, label: str, callback: Callable[[], None]) -> Gtk.Button:
     button = Gtk.Button()
     button.add_css_class("folio-tool")
-    button.set_child(Gtk.Image.new_from_icon_name(icon_name))
+    button.set_child(image)
     button.update_property([Gtk.AccessibleProperty.LABEL], [label])
     button.set_focus_on_click(False)
     button.connect("clicked", lambda _b: callback())
@@ -78,6 +101,8 @@ class JournalView(Gtk.Box):
         today: Callable[[], str] = _today,
         top_inset: int = 0,
         extra: tuple = (),
+        more: tuple = (),
+        on_pen_menu: Callable[[], None] | None = None,
         hinge: HingeStore | None = None,
         glance: bool = False,
     ):
@@ -88,6 +113,8 @@ class JournalView(Gtk.Box):
         # Told every page saved (Today's Days show its ink) and every change to the hinge.
         self.on_saved: Callable[[Page], None] = lambda _page: None
         self.on_hinge_changed: Callable[[], None] = lambda: None
+        # Told this view when one writes on its page (the notebook: whose undo it is).
+        self.on_written: Callable[[JournalView], None] = lambda _view: None
         self.hinge = hinge
         self._glance = glance
         self._next_page: int | None = None
@@ -110,10 +137,14 @@ class JournalView(Gtk.Box):
         )
         self.canvas.finger_writes = finger_writes(settings)
 
-        self._extra = extra
+        self._extra, self._more, self._on_pen_menu = extra, more, on_pen_menu
+        self._used = _now()  # when the page was last turned or written on
+        self._day = ""  # the day whose page it showed last
+        self._on_today = True
         self._build()
+        self.canvas.on_begin = self._begun
         store.prune_trailing_empty()
-        self.show_page(store.start_number())
+        self.show_today()
 
     # -- layout -------------------------------------------------------------------
 
@@ -139,14 +170,18 @@ class JournalView(Gtk.Box):
         titles.append(self.title)
         titles.append(self.date)
         head.append(titles)
-        self.undo_button = _icon_button("edit-undo-symbolic", "Undo", self.canvas.undo)
-        self.redo_button = _icon_button("edit-redo-symbolic", "Redo", self.canvas.redo)
-        # Extra buttons the caller adds ((icon, name, callback): the home's "open as notebook",
-        # the notebook's "close").
+        self.today_button = Gtk.Button(label="Today", valign=Gtk.Align.CENTER)
+        self.today_button.add_css_class("folio-chip")
+        self.today_button.add_css_class("folio-chip-quiet")
+        self.today_button.set_focus_on_click(False)
+        self.today_button.connect("clicked", lambda _b: self.show_today())
+        self.more_button = _tool(self._svg("more"), "Page tools", self.toggle_tools)
+        # Extra buttons the caller adds ((icon, name, callback): the notebook's "close").
         self.extra_buttons = [
             _icon_button(icon, name, callback) for icon, name, callback in self._extra
         ]
-        for b in (self.undo_button, self.redo_button, *self.extra_buttons):
+        head.append(self.today_button)
+        for b in (self.more_button, *self.extra_buttons):
             b.set_valign(Gtk.Align.CENTER)
             head.append(b)
         body.append(head)
@@ -191,6 +226,7 @@ class JournalView(Gtk.Box):
         self.canvas.set_margin_start(MOCK(16))
         self.canvas.set_margin_end(MOCK(16))
         self.canvas.set_margin_top(MOCK(10))
+        self.canvas.set_margin_bottom(MOCK(12))
         body.append(self.canvas)
 
         chips = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
@@ -210,32 +246,25 @@ class JournalView(Gtk.Box):
         self.chips = Gtk.Revealer(child=chips, transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
         body.append(self.chips)
 
-        # The pens and tools, then clearing and the earlier and later pages.
-        tools = self.tools = Gtk.Box(spacing=4)
-        tools.set_margin_start(MOCK(16))
-        tools.set_margin_end(MOCK(12))
-        tools.set_size_request(-1, MOCK(58))
-        self.tool_buttons: dict[str, Gtk.ToggleButton] = {}
-        for key in PEN_COLORS:
-            dot = Gtk.ToggleButton()
-            dot.add_css_class("folio-dot")
-            dot.add_css_class("folio-dot-%s" % key)
-            dot.set_valign(Gtk.Align.CENTER)
-            dot.set_focus_on_click(False)
-            dot.update_property([Gtk.AccessibleProperty.LABEL], ["%s pen" % key.capitalize()])
-            dot.connect("clicked", lambda _b, k=key: self._set_tool("pen", k))
-            self.tool_buttons["pen-" + key] = dot
-            tools.append(dot)
-        for name, label in (("eraser", "Eraser"), ("lasso", "Lasso")):
-            button = Gtk.ToggleButton()
-            button.add_css_class("folio-tool")
-            button.set_child(svg_image(name, MOCK(18), tokens.INK))
-            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-            button.set_focus_on_click(False)
-            button.connect("clicked", lambda _b, n=name: self._set_tool(n, None))
-            self.tool_buttons[name] = button
-            tools.append(button)
-        tools.append(Gtk.Box(hexpand=True))
+        self._build_tools()
+        if self.hinge is not None:
+            self._build_hinge()
+
+    @staticmethod
+    def _svg(name: str) -> Gtk.Image:
+        return svg_image(name, MOCK(18), tokens.INK)
+
+    def _build_tools(self) -> None:
+        """What a page has beside the pen, behind "...": a row over the page's foot (the page
+        keeps its size, so its ink stays where it is)."""
+        row = self.tools = Gtk.Box(spacing=4)
+        row.add_css_class("folio-tools")
+        # The pen's menu by hand, for who has no pen at hand (the home's: duo-wc opens it for
+        # the shell only).
+        self.pen_button = _tool(self._svg("pen"), "Pen", self._pen_menu)
+        self.pen_button.set_visible(self._on_pen_menu is not None)
+        self.undo_button = _icon_button("edit-undo-symbolic", "Undo", self.canvas.undo)
+        self.redo_button = _icon_button("edit-redo-symbolic", "Redo", self.canvas.redo)
         # Clear the page (asks first; undo or "Bring back" puts the ink back).
         self.clear_button = _icon_button("edit-clear-all-symbolic", "Clear page", self.ask_clear)
         self.restore_button = _icon_button(
@@ -243,13 +272,62 @@ class JournalView(Gtk.Box):
         )
         self.prev_button = _icon_button("go-previous-symbolic", "Earlier page", self._previous)
         self.next_button = _icon_button("go-next-symbolic", "Later page", self._next)
-        for b in (self.clear_button, self.restore_button, self.prev_button, self.next_button):
-            b.set_valign(Gtk.Align.CENTER)
-            tools.append(b)
-        body.append(tools)
-        self._set_tool("pen", "ink")
-        if self.hinge is not None:
-            self._build_hinge()
+        self.more_buttons = [
+            _icon_button(icon, name, callback) for icon, name, callback in self._more
+        ]
+        for b in (
+            self.pen_button,
+            self.undo_button,
+            self.redo_button,
+            self.clear_button,
+            self.restore_button,
+            *self.more_buttons,
+            self.prev_button,
+            self.next_button,
+        ):
+            row.append(b)
+        self.tools_row = Gtk.Revealer(
+            child=row, transition_type=Gtk.RevealerTransitionType.CROSSFADE
+        )
+        self.tools_row.set_transition_duration(120)
+        self.tools_row.set_halign(Gtk.Align.CENTER)
+        self.tools_row.set_valign(Gtk.Align.END)
+        self.tools_row.set_margin_bottom(MOCK(20))
+        self.frame.add_overlay(self.tools_row)
+        self.hide_tools()
+
+    def toggle_tools(self) -> None:
+        if self.tools_shown():
+            self.hide_tools()
+        else:
+            self.tools_row.set_can_target(True)
+            self.tools_row.set_reveal_child(True)
+
+    def hide_tools(self) -> None:
+        self.tools_row.set_reveal_child(False)
+        self.tools_row.set_can_target(False)  # the page under it is written on while it fades
+
+    def tools_shown(self) -> bool:
+        return self.tools_row.get_reveal_child()
+
+    def _pen_menu(self) -> None:
+        self.hide_tools()
+        if self._on_pen_menu is not None:
+            self._on_pen_menu()
+
+    def set_pen(self, pen: PenTool) -> None:
+        """The pen picked in duo-wc's pen menu."""
+        self.canvas.set_pen(pen)
+
+    def undo(self) -> None:
+        """The pen menu's undo."""
+        self.canvas.undo()
+
+    def _begun(self) -> None:
+        """Something begins on the page: nothing stays in its way."""
+        self._used = _now()
+        self.hide_tools()
+        self.on_written(self)
 
     def _glance_card(self, title: str, kind: str, callback: Callable[[], None]):
         card = Gtk.Button()
@@ -276,9 +354,8 @@ class JournalView(Gtk.Box):
         self.hinge_button.connect("clicked", lambda _b: self.toggle_tray())
         self.hinge_inner = Gtk.Box(spacing=MOCK(4), halign=Gtk.Align.CENTER)
         self.hinge_inner.set_valign(Gtk.Align.CENTER)
-        self.hinge_grip = Gtk.Box()
-        self.hinge_grip.add_css_class("folio-hinge-grip")
-        self.hinge_inner.append(self.hinge_grip)
+        self.hinge_clip = svg_image("clip", MOCK(13), tokens.INK)
+        self.hinge_inner.append(self.hinge_clip)
         self.hinge_dots = Gtk.Box(spacing=MOCK(4))
         self.hinge_inner.append(self.hinge_dots)
         self.hinge_button.set_child(self.hinge_inner)
@@ -288,10 +365,10 @@ class JournalView(Gtk.Box):
         tray.add_css_class("folio-tray")
         tray.set_size_request(MOCK(230), -1)
         head = Gtk.Box()
-        label = Gtk.Label(label="In the hinge", xalign=0, hexpand=True)
+        label = Gtk.Label(label="Clipped on Today", xalign=0, hexpand=True)
         label.add_css_class("folio-tray-label")
         head.append(label)
-        close = _icon_button("window-close-symbolic", "Close the hinge", self.close_tray)
+        close = _icon_button("window-close-symbolic", "Close", self.close_tray)
         close.add_css_class("folio-tray-close")
         head.append(close)
         tray.append(head)
@@ -320,7 +397,6 @@ class JournalView(Gtk.Box):
         orient = Gtk.Orientation.HORIZONTAL if across else Gtk.Orientation.VERTICAL
         self.hinge_inner.set_orientation(orient)
         self.hinge_dots.set_orientation(orient)
-        self.hinge_grip.set_size_request(MOCK(14) if across else 3, 3 if across else MOCK(14))
         start, end, center = Gtk.Align.START, Gtk.Align.END, Gtk.Align.CENTER
         slide = Gtk.RevealerTransitionType
         if across:
@@ -341,33 +417,37 @@ class JournalView(Gtk.Box):
         t.set_margin_bottom(thick if edge == "bottom" else 0)
         t.set_margin_start(thick if edge == "left" else 0)
         t.set_margin_end(thick if edge == "right" else 0)
-        # what lies along that edge keeps clear of the hinge
+        self._keep_clear_of_hinge()
+
+    def _keep_clear_of_hinge(self) -> None:
+        """What lies along the hinge's edge keeps clear of it while it is there."""
+        thick = MOCK(18) if self.hinge_button.get_visible() else 0
+        edge = self.hinge_edge
         self.head.set_margin_top(MOCK(12) + (thick if edge == "top" else 0))
         side = max(MOCK(16), thick + 4)
         self.canvas.set_margin_start(side if edge == "left" else MOCK(16))
         self.canvas.set_margin_end(side if edge == "right" else MOCK(16))
-        self.tools.set_margin_bottom(thick if edge == "bottom" else 0)
+        self.canvas.set_margin_bottom(MOCK(12) + (thick if edge == "bottom" else 0))
 
     def refresh_hinge(self) -> None:
-        """The hinge's dots (one per thing in it) and its tray's rows, from the store."""
+        """The hinge's dots (one per thing in it) and its tray's rows, from the store; with
+        nothing in it, it is not there (the owner: "what's that little notch for?")."""
         if self.hinge is None:
             return
         items = self.hinge.items()
+        if not items:
+            self.close_tray()
+        self.hinge_button.set_visible(bool(items))
+        self._keep_clear_of_hinge()
         clear(self.hinge_dots)
         for _ in items[:HINGE_DOTS]:
-            dot = Gtk.Box()
+            dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
             dot.add_css_class("folio-hinge-dot")
             self.hinge_dots.append(dot)
         self.hinge_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], ["The hinge: %d clipped" % len(items)]
+            [Gtk.AccessibleProperty.LABEL], ["%d clipped on Today" % len(items)]
         )
         clear(self.tray_list)
-        if not items:
-            empty = Gtk.Label(
-                label="Nothing clipped yet: tap a clip on Today.", xalign=0, wrap=True
-            )
-            empty.add_css_class("folio-tray-empty")
-            self.tray_list.append(empty)
         for item in items:
             row = Gtk.Box(spacing=MOCK(8))
             row.add_css_class("folio-tray-row")
@@ -392,7 +472,7 @@ class JournalView(Gtk.Box):
             row.append(place)
             drop = _icon_button(
                 "window-close-symbolic",
-                "Take it out of the hinge",
+                "Put it back",
                 lambda i=item.id: self.drop_item(i),
             )
             drop.add_css_class("folio-tray-drop")
@@ -504,22 +584,16 @@ class JournalView(Gtk.Box):
             self.glance.set_margin_end(MOCK(16))
             self.glance.set_margin_top(MOCK(8))
 
-    def _set_tool(self, tool: str, colour_key: str | None) -> None:
-        self.canvas.tool = tool
-        if colour_key:
-            self.canvas.color = PEN_COLORS[colour_key]
-        selected = "pen-" + (colour_key or self._colour_key()) if tool == "pen" else tool
-        for name, button in self.tool_buttons.items():
-            button.set_active(name == selected)
-
-    def _colour_key(self) -> str:
-        return next((k for k, v in PEN_COLORS.items() if v == self.canvas.color), "ink")
-
     def look_changed(self) -> None:
         """Another theme, or dark or light: what is not the stylesheet's is drawn again."""
-        for name in ("eraser", "lasso"):
-            self.tool_buttons[name].set_child(svg_image(name, MOCK(18), tokens.INK))
+        self.more_button.set_child(self._svg("more"))
+        self.pen_button.set_child(self._svg("pen"))
         self.canvas.invalidate()
+        if self.hinge is not None:
+            clip = svg_image("clip", MOCK(13), tokens.INK)
+            self.hinge_inner.insert_child_after(clip, self.hinge_clip)
+            self.hinge_inner.remove(self.hinge_clip)
+            self.hinge_clip = clip
         self.refresh_hinge()
         if self._glance_shows is not None:
             self.set_glance(*self._glance_shows)
@@ -538,8 +612,30 @@ class JournalView(Gtk.Box):
         title, line = page_heading(self.page.number, self.page.created, self.today())
         self.title.set_text(title)
         self.date.set_text(line)
+        self._used = _now()
+        self._on_today = self.page.number == self.store.today_number()
+        if self._on_today:
+            self._day = self.today()
+        self.today_button.set_visible(not self._on_today)
         self._refresh_buttons()
         self.on_page_shown(self.page.number)
+
+    def show_today(self) -> None:
+        """Today's page."""
+        self.flush()
+        self.show_page(self.store.today_number())
+
+    def follow_today(self, now: float | None = None) -> bool:
+        """Called now and then: back to today's page when the day turned, or when an older one
+        was left open. True when it went there."""
+        new_day = self._on_today and self.today() != self._day
+        if not new_day and self._on_today:
+            return False
+        still = (_now() if now is None else now) - self._used
+        if self.canvas.busy() or still < (NEW_DAY_S if new_day else BACK_S):
+            return False
+        self.show_today()
+        return self._on_today
 
     def _previous(self) -> None:
         n = self.store.previous_number(self.page.number)
@@ -603,6 +699,7 @@ class JournalView(Gtk.Box):
 
     def _changed(self) -> None:
         self._dirty = True
+        self._used = _now()
         if self._timer:
             GLib.source_remove(self._timer)
         self._timer = GLib.timeout_add(self.autosave_ms, self._autosave)

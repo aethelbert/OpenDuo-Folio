@@ -154,14 +154,10 @@ class Colours(unittest.TestCase):
         tokens.apply_colours(self.path)
         self.assertEqual(tokens.RAISED, "#FFFFFF")
 
-    def test_the_pens_are_ink_whatever_the_accent(self):
+    def test_ink_is_ink_whatever_the_accent(self):
         self.apply("affluent", "light", accent="#9C6ADE")
-        self.assertIn(".folio-dot-tide { background: #2E7D74; }", style.css())
-        self.assertIn(".folio-dot-amber { background: #E0A33A; }", style.css())
-        self.apply("affluent", "dark")
-        self.assertIn(
-            ".folio-dot-ink { background: %s; }" % tokens.ink_shown("#1E2B4F"), style.css()
-        )
+        self.assertEqual(tokens.ink_shown(tokens.INK_TIDE), "#2E7D74")
+        self.assertEqual(tokens.ink_shown(tokens.INK_AMBER), "#E0A33A")
 
     def test_corners_are_the_themes(self):
         for name, corner in (("affluent", "8px"), ("classic", "0px"), ("neumorphic", "15px")):

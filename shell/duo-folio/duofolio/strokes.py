@@ -17,12 +17,20 @@ MAX_POINTS = 20000  # per stroke
 MAX_STROKES = 5000  # per page
 Y_MAX = 4.0
 MIN_WIDTH = 0.0005
-MAX_WIDTH = 0.05
+MAX_WIDTH = 0.06  # the broadest marker is a little under it
 VERSION = 1
 
 PEN_COLORS = {"ink": tokens.PEN_INK, "amber": tokens.INK_AMBER, "tide": tokens.INK_TIDE}
 
-_HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+# What draws a stroke: how much of what is under it it covers; its line at no pressure and what
+# full pressure adds; a tap's radius (shares of its width). The same as duo-wc's (pentool.rs).
+KINDS = {
+    "pen": (1.0, 0.6, 0.8, 0.8),
+    "pencil": (0.78, 0.35, 1.3, 0.7),
+    "marker": (0.38, 1.0, 0.0, 0.5),
+}
+
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,7 @@ class Stroke:
     color: str
     width: float  # page units (a fraction of the page's width)
     points: list[Point] = field(default_factory=list)
+    kind: str = "pen"  # KINDS
 
     def bbox(self) -> tuple[float, float, float, float]:
         xs = [p.x for p in self.points]
@@ -55,8 +64,8 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-def new_stroke(color: str, width: float, points: list[Point]) -> Stroke:
-    return Stroke(new_id(), color, width, list(points))
+def new_stroke(color: str, width: float, points: list[Point], kind: str = "pen") -> Stroke:
+    return Stroke(new_id(), color, width, list(points), kind)
 
 
 def _number(value, what: str) -> float:
@@ -76,12 +85,15 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 def stroke_to_dict(s: Stroke) -> dict:
-    return {
+    d = {
         "id": s.id,
         "color": s.color,
         "width": s.width,
         "points": [[p.x, p.y, p.p] for p in s.points],
     }
+    if s.kind != "pen":  # an optional key: a page written with the pen is as before
+        d["kind"] = s.kind
+    return d
 
 
 def stroke_from_dict(d) -> Stroke:
@@ -91,7 +103,7 @@ def stroke_from_dict(d) -> Stroke:
     if not isinstance(sid, str) or not sid:
         raise ValueError("a stroke needs an id")
     color = d.get("color")
-    if not isinstance(color, str) or not _HEX.match(color):
+    if not isinstance(color, str) or not HEX.match(color):
         raise ValueError("a stroke's colour is #RRGGBB, not %r" % (color,))
     width = _clamp(_number(d.get("width"), "width"), MIN_WIDTH, MAX_WIDTH)
     raw = d.get("points")
@@ -105,7 +117,10 @@ def stroke_from_dict(d) -> Stroke:
         y = _clamp(_number(item[1], "y"), 0.0, Y_MAX)
         p = _clamp(_number(item[2], "pressure"), 0.0, 1.0) if len(item) == 3 else 0.5
         points.append(Point(x, y, p))
-    return Stroke(sid, color, width, points)
+    kind = d.get("kind")
+    # (one of a later Folio's is drawn as the pen: no page is lost for it)
+    known = isinstance(kind, str) and kind in KINDS
+    return Stroke(sid, color, width, points, kind if known else "pen")
 
 
 def smooth(points: list[Point], tolerance: float = 0.0015) -> list[Point]:

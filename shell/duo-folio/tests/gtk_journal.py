@@ -20,7 +20,8 @@ from gtkutil import colours, has_colour, render, spin  # noqa: E402
 from duofolio import style, tokens  # noqa: E402
 from duofolio.clips import ClipStore  # noqa: E402
 from duofolio.journalstore import JournalStore  # noqa: E402
-from duofolio.journalview import JournalView  # noqa: E402
+from duofolio.journalview import BACK_S, NEW_DAY_S, JournalView  # noqa: E402
+from duofolio.pentool import PenTool  # noqa: E402
 from duofolio.settings import SettingsStore  # noqa: E402
 
 OUT = os.environ.get("OUT", "/tmp")
@@ -75,6 +76,35 @@ check(view.title.get_text() == "Today", "a page begun today: %r" % view.title.ge
 check(view.date.get_text() == "Thu 19 Nov · page 1", "the date line: %r" % view.date.get_text())
 check(not view.glance.get_visible(), "no Next and To do without the home's glance")
 check(not view.next_button.get_sensitive(), "no next page from an empty last page")
+check(not view.today_button.get_visible(), "on today's page there is no way back to it")
+
+# No pens and no tools to be seen: the pens are in duo-wc's pen menu, the page's own behind "...".
+check(not view.tools_shown(), "the page's tools are hidden")
+check(not view.pen_button.get_visible(), "no pen button where duo-wc would not answer it")
+size = canvas.get_height()
+view.more_button.emit("clicked")
+spin(200)
+check(view.tools_shown() and view.undo_button.get_mapped(), '"..." shows them')
+check(canvas.get_height() == size, "over the page: it keeps its size")
+canvas._dispatch("begin", 10, 10)
+check(not view.tools_shown(), "writing puts them away")
+canvas.stroke_end()
+canvas.undo()
+
+# The pen picked in duo-wc's menu.
+view.set_pen(PenTool("pen", "marker", "#D13438", 0.02))
+canvas.stroke_begin(40, 40)
+canvas.stroke_move(140, 40)
+view.set_pen(PenTool())  # changed meanwhile: the stroke stays as it began
+canvas.stroke_end()
+band = view.page.strokes[-1]
+check((band.kind, band.color, band.width) == ("marker", "#D13438", 0.02), "a marker: %r" % band)
+marked = canvas.render_to_surface(canvas.get_width(), canvas.get_height())
+at = 40 * marked.get_stride() + 90 * 4
+blue, green, red = marked.get_data()[at : at + 3]
+check(red > 225 and 130 < green < 200, "see-through: %r" % ((red, green, blue),))
+view.undo()
+check(view.page.strokes == [], "the menu's undo")
 
 # A stroke and a tap.
 canvas.stroke_begin(100, 100)
@@ -380,8 +410,13 @@ def build_home(w, h):
 
 
 home, home_window = build_home(tokens.px(432), tokens.px(608))
+# Yesterday's page was written on: it opens on today's, a new one.
+check((home.page.number, home.title.get_text()) == (2, "Today"), "opens on today's page")
+check(JournalStore(home_root / "journal").numbers() == [1], "which is no file yet")
+home.show_page(1)
 check(len(home.page.strokes) == 1 and home.page.cards == [], "an old page loads as it was")
 check(home.title.get_text() == "Yesterday", "an old page's heading: %r" % home.title.get_text())
+check(home.today_button.get_visible(), "from an older page there is a way to today's")
 check(home.glance.get_visible(), "the home shows Next and To do")
 home.set_glance("Design review at 14:00", None, task)
 check(
@@ -398,6 +433,7 @@ while child is not None:
     dots, child = dots + 1, child.get_next_sibling()
 check(dots == 2, "a dot per thing in the hinge: %d" % dots)
 check(not home.tray_open(), "the tray starts closed")
+check(home.hinge_button.get_visible(), "something is clipped: its paperclip is there")
 home.hinge_button.emit("clicked")
 check(home.tray_open(), "a tap on the hinge opens its tray")
 tray_picture = os.path.join(OUT, "journal-home.png")
@@ -423,7 +459,10 @@ check(min(p.y for s in placed for p in s.points) > card.y + CARD_H, "the ink goe
 check(home.hinge.items() == [] and HingeStore(home_root / "hinge.json").items() == [], "empty")
 check(home.store.load(1).strokes[-1].id == placed[-1].id, "the placed ink is saved")
 check(not home.place_item("gone"), "placing what is not in the hinge does nothing")
-home.close_tray()
+check(
+    not home.hinge_button.get_visible() and not home.tray_open(),
+    "nothing clipped: no notch at the page's edge",
+)
 placed_picture = os.path.join(OUT, "journal-home-placed.png")
 picture_of(home, placed_picture)
 check(has_colour(placed_picture, tokens.INK_TIDE), "the placed ink keeps its colour")
@@ -439,6 +478,26 @@ home.refresh_hinge()
 home.drop_item(again.id)
 check(home.hinge.items() == [], "taken out of the hinge")
 home.flush()
+
+# Back to today's page: not while one reads the older one, but once it was left.
+used = home._used
+check(not home.follow_today(used + BACK_S - 1) and home.page.number == 1, "an older page stays")
+check(home.follow_today(used + BACK_S) and home.page.number == 2, "left alone: today's page")
+check(not home.follow_today(home._used + BACK_S), "there already")
+# The day turns: today's page, once the pen was still a minute.
+home.canvas.stroke_begin(50, 50)
+home.canvas.stroke_move(90, 60)
+home.today = home.store.today = lambda: "2026-11-20"
+check(not home.follow_today(home._used + 9999), "not in the middle of a stroke")
+home.canvas.stroke_end()
+check(not home.follow_today(home._used + NEW_DAY_S - 1), "nor just after it")
+check(home.follow_today(home._used + NEW_DAY_S), "then it turns")
+check((home.page.number, home.date.get_text()) == (3, "Fri 20 Nov · page 3"), "to a new page")
+check(home.store.load(2).created == TODAY, "yesterday's is kept with its day")
+home.store.today = home.today = lambda: "2026-11-21"
+check(home.follow_today(home._used + NEW_DAY_S) and home.page.number == 3, "unwritten: the same")
+check(home.date.get_text() == "Sat 21 Nov · page 3", "with the new day")
+(home_root / "journal" / "page-0002.json").unlink()
 home_window.close()
 
 # Stacked (the Journal under Today, 757 x 538): the hinge on the top edge, Next and To do
