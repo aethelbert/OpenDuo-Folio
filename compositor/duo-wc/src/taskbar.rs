@@ -3,16 +3,18 @@
 //! the handle was ([`crate::handle::absolute_bottom`]: the right edge of both panels stacked as
 //! the owner holds them, the bottom of both side by side).
 //!
-//! - **The start panel** (the lower one stacked, the left one side by side, as held: the left)
-//!   holds the app drawer's button and multitasking's at its outer end, then a divider.
-//! - **The apps** (the favourites, the drawer's `dock.json` `pinned`, then whatever else runs,
-//!   each with a line on its outer side while it runs, longer and in the accent while it has the
-//!   keyboard) are one row along both strips, split as the canvas's 3 splits them (the owner,
-//!   2026-12-12: "by default the dock should split the apps like we see in mockup 3 (but only 1
-//!   app launcher icon). the states should be 6-0, 3-3 (or half) and 0-6"): half on each strip
-//!   by default ([`Split`]); a finger along the strips moves them across with it, one at a time
-//!   over the hinge, and they settle at the nearest of the three ([`along`], [`settle`]); a window
-//!   opening on one panel while the other is free sends them all there ([`follow_split`]).
+//! - **The row**: the app drawer's button, multitasking's, a divider and the apps (the
+//!   favourites, the drawer's `dock.json` `pinned`, then whatever else runs, each with a line on
+//!   its outer side while it runs, longer and in the accent while it has the keyboard), in order
+//!   from the start panel (the lower one stacked, the left one side by side) to the end one. It
+//!   is split along both strips as the canvas's 3 splits it (the owner, 2026-12-12: "by default
+//!   the dock should split the apps like we see in mockup 3 (but only 1 app launcher icon). the
+//!   states should be 6-0, 3-3 (or half) and 0-6"): the buttons with half the apps on the start
+//!   strip by default ([`Split`]), or everything on one, the buttons too (2026-12-13: "swiping
+//!   to the side should bring the app launcher button and multitasking button"). A finger along
+//!   the strips moves it across the hinge with it, and it settles at the nearest of the three
+//!   ([`along`], [`settle`]); a window opening on one panel while the other is free sends all of
+//!   it there ([`follow_split`]). A strip it left is bare but for a grip.
 //! - **The end panel** holds the status at its far end (stacked the top, side by side the right):
 //!   the network, the battery, the time and a dot while notifications wait. A tap brings the
 //!   shade down.
@@ -42,8 +44,10 @@ use crate::render::Element;
 /// How deep the strip is (logical px), kept clear of the windows: the canvas's 3 (the owner,
 /// 2026-12-12: "increase the taskbar size. Make the taskbar like 3"), about a tenth of a panel.
 pub const THICK: f64 = 64.0;
-/// A button's or an app's length along the strip.
+/// A button's or an app's length along the strip, where there is room ([`Track::slot`]).
 pub const SLOT: f64 = 52.0;
+/// The least it is given to hold more apps: the buttons and six apps beside the status.
+pub const SLOT_MIN: f64 = 43.0;
 /// An app's icon.
 pub const ICON: f64 = 34.0;
 /// A glyph (the buttons', the status').
@@ -66,7 +70,7 @@ pub const SLIDE_MIN: f64 = 24.0;
 /// How fast a finger leaves the strip (logical px a second along it) for the apps to go on to
 /// the next rest the way it went, as Android's pages do, rather than back to the nearest.
 pub const FLING_MIN: f64 = 350.0;
-/// How the apps move to their rest. A unit is one app across, which moves a group of them a few
+/// How the row moves to its rest. A unit is one thing over, which moves a group of them a few
 /// hundred pixels (the whole way over the hinge for one): they rest within a quarter pixel.
 const MOVE: crate::spring::Params = crate::spring::Params { px: 500.0, ..crate::spring::Params::SNAPPY };
 /// How far a finger may wander and still tap a button.
@@ -96,8 +100,9 @@ pub enum Part {
     Both,
 }
 
-/// Where the apps rest along the two strips: all on the start panel's (6-0), half on each
-/// (3-3, the default: the canvas's 3), all on the end panel's (0-6).
+/// Where the row rests along the two strips: all on the start panel's (6-0), half the apps on
+/// each with the buttons at the start (3-3, the default: the canvas's 3), all on the end
+/// panel's, the buttons too (0-6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Split {
     /// All on the start panel's strip.
@@ -110,12 +115,13 @@ pub enum Split {
 }
 
 impl Split {
-    /// How many of `n` apps it puts on the end panel's strip.
-    pub fn on_end(self, n: usize) -> usize {
+    /// How much of a row with `n` apps it puts over on the end panel's strip: the apps, counted
+    /// from the row's end, then the two buttons as one more.
+    pub fn over(self, n: usize) -> usize {
         match self {
             Split::Start => 0,
             Split::Half => n / 2,
-            Split::End => n,
+            Split::End => n + 1,
         }
     }
 }
@@ -135,84 +141,105 @@ pub struct Track {
 }
 
 impl Track {
-    /// How many apps it holds: as many as fit on either strip alone (at either rest at the
-    /// ends all of them are on one).
+    /// The room the row has where it is all on one strip: the smaller of the two, the status
+    /// and the margins taken off.
+    fn room(&self) -> f64 {
+        (self.start - 2.0 * MARGIN).min(self.end - 3.0 * MARGIN - self.status)
+    }
+
+    /// How many apps the row holds: as many as fit with the buttons on either strip alone (at
+    /// either end of the swipe it is all on one).
     pub fn holds(&self) -> usize {
-        let on_start = (self.start - 2.0 * MARGIN - cluster_len(0) - DIVIDER) / SLOT;
-        let on_end = (self.end - 3.0 * MARGIN - self.status) / SLOT;
-        on_start.min(on_end).floor().max(0.0) as usize
+        (((self.room() - DIVIDER) / SLOT_MIN).floor() - 2.0).max(0.0) as usize
+    }
+
+    /// The slots' length with `n` apps, the same at every rest (so the row moves as one):
+    /// [`SLOT`], narrower when it would not fit on one strip.
+    pub fn slot(&self, n: usize) -> f64 {
+        let line = if n > 0 { DIVIDER } else { 0.0 };
+        ((self.room() - line) / (n + 2) as f64).clamp(SLOT_MIN, SLOT)
     }
 }
 
 /// Where things are along a [`Track`] (from the start panel's outer end).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Along {
-    /// The app drawer's button's slot (multitasking's follows it).
+    /// The app drawer's button's slot (multitasking's follows it, then the divider).
     pub buttons: f64,
-    /// The divider's gap, and how much of it shows.
-    pub divider: (f64, f32),
     /// Each app's slot.
     pub apps: Vec<f64>,
 }
 
-/// The rest with `k` of `n` apps on the end strip: on each strip its apps centred where they fit
-/// (the buttons with the start's apps, the end's apps clear of the status), in order along the
-/// device.
+/// The rest with `k` of the row over on the end strip ([`Split::over`]): what is on each strip
+/// centred on it where it fits (the end's clear of the status), in order along the device.
 fn rest(track: &Track, n: usize, k: usize) -> Along {
-    let k = k.min(n);
-    let m = n - k;
-    let total = cluster_len(m);
-    let d0 = ((track.start - total) / 2.0).clamp(MARGIN, (track.start - MARGIN - total).max(MARGIN));
-    let mut apps: Vec<f64> = (0..m).map(|i| d0 + 2.0 * SLOT + DIVIDER + i as f64 * SLOT).collect();
-    // the end strip from its hinge end, up to the status at its far end
-    let hi = track.end - 2.0 * MARGIN - track.status;
-    let total_end = k as f64 * SLOT;
-    let e0 = ((track.end - total_end) / 2.0).clamp(MARGIN, (hi - total_end).max(MARGIN));
+    let slot = track.slot(n);
+    // a strip's things from its first slot's start: the buttons (or not), then `m` apps
+    let len = |buttons: bool, m: usize| {
+        let head = if buttons { 2.0 * slot + if m > 0 { DIVIDER } else { 0.0 } } else { 0.0 };
+        head + m as f64 * slot
+    };
+    let on_start =
+        |total: f64| ((track.start - total) / 2.0).clamp(MARGIN, (track.start - MARGIN - total).max(MARGIN));
     let base = track.start + track.gap;
-    apps.extend((0..k).map(|j| base + e0 + j as f64 * SLOT));
-    Along { buttons: d0, divider: (d0 + 2.0 * SLOT, if m > 0 { 1.0 } else { 0.0 }), apps }
+    let on_end = |total: f64| {
+        let hi = track.end - 2.0 * MARGIN - track.status;
+        base + ((track.end - total) / 2.0).clamp(MARGIN, (hi - total).max(MARGIN))
+    };
+    let run = |from: f64, m: usize| (0..m).map(move |i| from + i as f64 * slot);
+    if k > n {
+        let at = on_end(len(true, n));
+        return Along { buttons: at, apps: run(at + 2.0 * slot + DIVIDER, n).collect() };
+    }
+    let at = on_start(len(true, n - k));
+    let mut apps: Vec<f64> = run(at + 2.0 * slot + DIVIDER, n - k).collect();
+    apps.extend(run(on_end(len(false, k)), k));
+    Along { buttons: at, apps }
 }
 
-/// The rests' counts of apps on the end strip, in order along the device (each count once: with
-/// one app, all on the start and half are the same).
+/// The rests' shares of the row on the end strip, in order along the device (each once: with one
+/// app, all on the start and half are the same).
 fn anchors(n: usize) -> Vec<usize> {
-    let mut all = [Split::Start, Split::Half, Split::End].map(|s| s.on_end(n)).to_vec();
+    let mut all = [Split::Start, Split::Half, Split::End].map(|s| s.over(n)).to_vec();
     all.dedup();
     all
 }
 
-/// How far the apps going over between the rests with `a` and `b` (a < b) on the end strip travel
-/// along the device (they move as one).
+/// How far what goes over between the rests with `a` and `b` (a < b) of the row on the end strip
+/// travels along the device (it moves as one).
 fn span(track: &Track, n: usize, a: usize, b: usize) -> f64 {
-    let first = n - b;
-    rest(track, n, b).apps[first] - rest(track, n, a).apps[first]
+    let (from, to) = (rest(track, n, a), rest(track, n, b));
+    if b > n {
+        to.buttons - from.buttons
+    } else {
+        to.apps[n - b] - from.apps[n - b]
+    }
 }
 
-/// Where things are with `p` of `n` apps on the end strip: at a rest's count, that rest; between
-/// two, each thing on its way from the one to the other (the apps going over cross the hinge
-/// together, the others make room).
+/// Where things are with `p` of the row over on the end strip: at a rest's share, that rest;
+/// between two, each thing on its way from the one to the other (what goes over crosses the
+/// hinge together, the rest makes room).
 pub fn along(track: &Track, n: usize, p: f64) -> Along {
-    let p = p.clamp(0.0, n as f64);
+    let p = p.clamp(0.0, Split::End.over(n) as f64);
     let anchors = anchors(n);
     let Some(w) = anchors.windows(2).find(|w| p <= w[1] as f64) else {
-        return rest(track, n, anchors.last().copied().unwrap_or(0));
+        return rest(track, n, 0);
     };
     let (a, b) = (rest(track, n, w[0]), rest(track, n, w[1]));
     let t = (p - w[0] as f64) / (w[1] - w[0]) as f64;
     let lerp = |x: f64, y: f64| x + (y - x) * t;
     Along {
         buttons: lerp(a.buttons, b.buttons),
-        divider: (lerp(a.divider.0, b.divider.0), a.divider.1 + (b.divider.1 - a.divider.1) * t as f32),
         apps: a.apps.iter().zip(&b.apps).map(|(x, y)| lerp(*x, *y)).collect(),
     }
 }
 
-/// Where `p` (of `n` apps on the end strip) goes when a finger moves `travel` px along the device
-/// (towards the end: positive): the apps going over move with it, one for one, on through a rest
-/// into the next stretch, and stop at the ends.
+/// Where `p` (how much of the row is over on the end strip) goes when a finger moves `travel` px
+/// along the device (towards the end: positive): what goes over moves with it, one for one, on
+/// through a rest into the next stretch, and stops at the ends.
 pub fn advance(track: &Track, n: usize, p: f64, travel: f64) -> f64 {
     let anchors = anchors(n);
-    let mut p = p.clamp(0.0, n as f64);
+    let mut p = p.clamp(0.0, Split::End.over(n) as f64);
     let mut left = travel;
     while left.abs() > 1e-9 {
         let stretch = if left > 0.0 {
@@ -224,7 +251,7 @@ pub fn advance(track: &Track, n: usize, p: f64, travel: f64) -> f64 {
             break;
         };
         let (a, b) = (w[0] as f64, w[1] as f64);
-        // apps a pixel
+        // how much of the row a pixel
         let rate = (b - a) / span(track, n, w[0], w[1]).max(1.0);
         let to = p + left * rate;
         if to > b {
@@ -245,16 +272,20 @@ pub fn advance(track: &Track, n: usize, p: f64, travel: f64) -> f64 {
 /// side, across from the left; see [`strip`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layout {
+    /// A slot's length.
+    pub slot: f64,
     /// The app drawer's button.
     pub launcher: Option<f64>,
     /// Multitasking's.
     pub tasks: Option<f64>,
-    /// The divider's gap, and how much of it shows.
-    pub divider: Option<(f64, f32)>,
+    /// The divider's gap.
+    pub divider: Option<f64>,
     /// The apps: their index in the list, their slot.
     pub apps: Vec<(usize, f64)>,
     /// The status.
     pub status: Option<f64>,
+    /// How much the grip of a strip left bare shows.
+    pub grip: f32,
 }
 
 /// Whether the strip along `edge` of a panel at `here` runs away from the other panel at
@@ -266,37 +297,38 @@ pub fn runs_outward(edge: Edge, here: Rect, other: Rect) -> bool {
     towards < 0.0
 }
 
-/// The two strips with `p` of `n` apps on the end one: (start, end). `outward`: whether each
-/// strip's run goes away from the hinge ([`runs_outward`]). An app crossing the hinge is on both.
+/// The two strips with `p` of a row with `n` apps over on the end one: (start, end). `outward`:
+/// whether each strip's run goes away from the hinge ([`runs_outward`]). What is crossing the
+/// hinge is on both.
 pub fn split_layouts(track: &Track, n: usize, p: f64, outward: (bool, bool)) -> (Layout, Layout) {
     let at = along(track, n, p);
-    let on_start = |d: f64, len: f64| if outward.0 { track.start - d - len } else { d };
+    let slot = track.slot(n);
+    let base = track.start + track.gap;
+    let on_start =
+        |d: f64, len: f64| (d < track.start).then_some(if outward.0 { track.start - d - len } else { d });
     let on_end = |d: f64, len: f64| {
-        let e = d - track.start - track.gap;
-        if outward.1 {
-            e
-        } else {
-            track.end - e - len
-        }
+        (d + len > base).then_some(if outward.1 { d - base } else { track.end - (d - base) - len })
     };
-    let mut start = Layout {
-        launcher: Some(on_start(at.buttons, SLOT)),
-        tasks: Some(on_start(at.buttons + SLOT, SLOT)),
-        divider: (at.divider.1 > 0.0).then(|| (on_start(at.divider.0, DIVIDER), at.divider.1)),
-        ..Layout::default()
+    let (tasks, line) = (at.buttons + slot, at.buttons + 2.0 * slot);
+    let start = Layout {
+        slot,
+        launcher: on_start(at.buttons, slot),
+        tasks: on_start(tasks, slot),
+        divider: on_start(line, DIVIDER).filter(|_| n > 0),
+        apps: at.apps.iter().enumerate().filter_map(|(i, d)| Some((i, on_start(*d, slot)?))).collect(),
+        status: None,
+        // the buttons are the last to leave: it comes as they go
+        grip: ((at.buttons - track.start) / 24.0).clamp(0.0, 1.0) as f32,
     };
-    let mut end = Layout {
+    let end = Layout {
+        slot,
+        launcher: on_end(at.buttons, slot),
+        tasks: on_end(tasks, slot),
+        divider: on_end(line, DIVIDER).filter(|_| n > 0),
+        apps: at.apps.iter().enumerate().filter_map(|(i, d)| Some((i, on_end(*d, slot)?))).collect(),
         status: Some(if outward.1 { track.end - MARGIN - track.status } else { MARGIN }),
-        ..Layout::default()
+        grip: 0.0,
     };
-    for (i, d) in at.apps.iter().enumerate() {
-        if *d < track.start {
-            start.apps.push((i, on_start(*d, SLOT)));
-        }
-        if *d + SLOT > track.start + track.gap {
-            end.apps.push((i, on_end(*d, SLOT)));
-        }
-    }
     (start, end)
 }
 
@@ -304,7 +336,7 @@ pub fn split_layouts(track: &Track, n: usize, p: f64, outward: (bool, bool)) -> 
 /// the strip, the status at its far end.
 pub fn layout_one(edge: Edge, size: (f64, f64), part: Part, n: usize) -> Layout {
     let len = length(edge, size);
-    let mut out = Layout::default();
+    let mut out = Layout { slot: SLOT, ..Layout::default() };
     if holds_apps(part) {
         let (lo, hi) = match (part, across(edge)) {
             (Part::Both, true) => (MARGIN, status_at(edge, size) - MARGIN),
@@ -321,7 +353,7 @@ pub fn layout_one(edge: Edge, size: (f64, f64), part: Part, n: usize) -> Layout 
         out.tasks = Some(a + SLOT);
         a += 2.0 * SLOT;
         if shown > 0 {
-            out.divider = Some((a, 1.0));
+            out.divider = Some(a);
             a += DIVIDER;
         }
         out.apps = (0..shown).map(|i| (i, a + i as f64 * SLOT)).collect();
@@ -332,23 +364,23 @@ pub fn layout_one(edge: Edge, size: (f64, f64), part: Part, n: usize) -> Layout 
     out
 }
 
-/// Where the apps rest after a finger let them go with `p` of `n` on the end strip, leaving at
-/// `speed` (px a second along the device, towards the end positive): flung ([`FLING_MIN`]), the
-/// next rest the way it went; else the nearest.
+/// Where a row with `n` apps rests after a finger let it go with `p` of it on the end strip,
+/// leaving at `speed` (px a second along the device, towards the end positive): flung
+/// ([`FLING_MIN`]), the next rest the way it went; else the nearest (the default one of two that
+/// are the same).
 pub fn settle(p: f64, n: usize, speed: f64) -> Split {
-    let rests = [Split::Start, Split::Half, Split::End];
-    let count = |s: &Split| s.on_end(n) as f64;
+    let over = |s: &Split| s.over(n) as f64;
     let flung = if speed >= FLING_MIN {
-        rests.iter().find(|s| count(s) > p + 1e-9)
+        [Split::Half, Split::End].into_iter().find(|s| over(s) > p + 1e-9)
     } else if speed <= -FLING_MIN {
-        rests.iter().rev().find(|s| count(s) < p - 1e-9)
+        [Split::Half, Split::Start].into_iter().find(|s| over(s) < p - 1e-9)
     } else {
         None
     };
-    flung.copied().unwrap_or_else(|| {
-        rests
+    flung.unwrap_or_else(|| {
+        [Split::Half, Split::Start, Split::End]
             .into_iter()
-            .min_by(|a, b| (count(a) - p).abs().total_cmp(&(count(b) - p).abs()))
+            .min_by(|a, b| (over(a) - p).abs().total_cmp(&(over(b) - p).abs()))
             .unwrap_or_default()
     })
 }
@@ -372,9 +404,9 @@ pub fn towards_end(panels: &[(String, Rect)], delta: (f64, f64)) -> f64 {
     }
 }
 
-/// Where the apps go as the windows change (the Surface Duo's dock): a window opened on one panel
-/// while the other is free sends them all to the free one; both panels free again, apps a window
-/// moved (`by_window`) come back to half each. `had`, `has`: whether (start, end) had a window
+/// Where the row goes as the windows change (the Surface Duo's dock): a window opened on one panel
+/// while the other is free sends all of it to the free one; both panels free again, a row a window
+/// moved (`by_window`) comes back to half each. `had`, `has`: whether (start, end) had a window
 /// and has one now. None: they stay.
 pub fn follow_split(had: (bool, bool), has: (bool, bool), by_window: bool) -> Option<Split> {
     if follow(had.0, has.0, has.1) {
@@ -494,7 +526,7 @@ pub enum Move {
     Holding,
     /// In from the strip: the app drawer's swipe (as from the edge).
     Swipe,
-    /// Along the strip: the apps move with the finger.
+    /// Along the strip: the row moves with the finger.
     Slide,
     /// Out past the edge: not the strip's.
     Release,
@@ -624,21 +656,18 @@ fn status_at(edge: Edge, size: (f64, f64)) -> f64 {
     }
 }
 
-/// The glyphs a strip holding `part` draws with `status`.
-pub fn glyphs(part: Part, status: &Status) -> Vec<Glyph> {
+/// The glyphs a strip showing `layout` draws with `status`.
+pub fn glyphs(layout: &Layout, status: &Status) -> Vec<Glyph> {
     let mut out = Vec::new();
-    if holds_apps(part) {
-        out.extend([Glyph::Launcher, Glyph::Tasks]);
-    }
-    if holds_status(part) {
+    out.extend(layout.launcher.map(|_| Glyph::Launcher));
+    out.extend(layout.tasks.map(|_| Glyph::Tasks));
+    if layout.status.is_some() {
         match status.link {
             Link::Wifi => out.push(Glyph::Wifi),
             Link::Mobile => out.push(Glyph::Signal),
             Link::None => {}
         }
-        if let Some(p) = status.battery {
-            out.push(battery_glyph(p));
-        }
+        out.extend(status.battery.map(battery_glyph));
     }
     out
 }
@@ -686,6 +715,26 @@ pub fn view(
         items.push(Item::Box { rect: inner, radius: 0.0, fill: line, alpha: 1.0, edge: None });
     }
     let len = length(edge, size);
+    let step = layout.slot;
+    // a touch is taken where most of a thing shows (one crossing the hinge: where more of it is)
+    let here = |a: f64| (0.0..=len).contains(&(a + step / 2.0));
+    if layout.grip > 0.0 {
+        // a strip left bare: a short pill to bring the row back by
+        let slot = run(edge, size, len / 2.0 - 18.0, 36.0);
+        let (cx, cy) = slot.center();
+        let pill = if across(edge) {
+            Rect::new(cx - 18.0, cy - 2.0, 36.0, 4.0)
+        } else {
+            Rect::new(cx - 2.0, cy - 18.0, 4.0, 36.0)
+        };
+        items.push(Item::Box {
+            rect: pill,
+            radius: 2.0,
+            fill: look.dim,
+            alpha: 0.6 * layout.grip,
+            edge: None,
+        });
+    }
     let image = |rect: Rect, key: String| Item::Image { rect, key };
     // the lit plate behind a button whose surface is open, as the canvas's 3 lights its buttons
     let plate_fill = crate::look::mix(look.fill, look.fg, 0.12);
@@ -704,14 +753,16 @@ pub fn view(
         let Some(a) = at else {
             continue;
         };
-        let slot = run(edge, size, a, SLOT);
+        let slot = run(edge, size, a, step);
         if hit == Hit::Launcher && status.drawer {
-            items.push(plate(slot, PLATE));
+            items.push(plate(slot, PLATE.min(step)));
         }
         items.push(image(centred(slot, GLYPH), glyph_key(glyph)));
-        hits.push((slot, hit));
+        if here(a) {
+            hits.push((slot, hit));
+        }
     }
-    if let Some((a, shows)) = layout.divider {
+    if let Some(a) = layout.divider {
         let gap = run(edge, size, a, DIVIDER);
         let (cx, cy) = gap.center();
         let line = if across(edge) {
@@ -719,13 +770,13 @@ pub fn view(
         } else {
             Rect::new(cx - 11.0, cy - 0.5, 22.0, 1.0)
         };
-        items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5 * shows, edge: None });
+        items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5, edge: None });
     }
     for &(i, a) in &layout.apps {
         let Some(app) = apps.get(i) else {
             continue;
         };
-        let slot = run(edge, size, a, SLOT);
+        let slot = run(edge, size, a, step);
         items.push(image(centred(slot, ICON), app_key(&app.id)));
         if app.running {
             let (long, colour) = if app.focused { (18.0, look.accent) } else { (8.0, look.dim) };
@@ -737,9 +788,7 @@ pub fn view(
                 edge: None,
             });
         }
-        // taken where most of it shows (one crossing the hinge: on the side it is more on)
-        let middle = a + SLOT / 2.0;
-        if (0.0..=len).contains(&middle) {
+        if here(a) {
             hits.push((slot, Hit::App(app.id.clone())));
         }
     }
@@ -829,11 +878,11 @@ pub struct Bar {
     pub ticking: bool,
     /// The drawer's settings and apps last looked at.
     pub refreshed: Option<Instant>,
-    /// Where the apps rest along the two strips.
+    /// Where the row rests along the two strips.
     pub split: Split,
-    /// A window put them there (both panels free again, they come back to half each).
+    /// A window put it there (both panels free again, it comes back to half each).
     pub by_window: bool,
-    /// On their way to their rest: how many apps are on the end strip.
+    /// On its way to its rest: how much of it is over on the end strip ([`Split::over`]).
     pub moving: Option<crate::spring::Spring>,
     /// A finger moving them.
     pub drag: Option<Drag>,
@@ -854,7 +903,7 @@ pub struct Drag {
     pub output: String,
     /// Where it was when it took the apps (global).
     pub start: (f64, f64),
-    /// How many apps were on the end strip then.
+    /// How much of the row was on the end strip then ([`Split::over`]).
     pub from: f64,
     /// And now.
     pub p: f64,
@@ -944,24 +993,25 @@ impl crate::state::DuoWc {
         self.taskbar.occupied = occupied;
     }
 
-    /// How many apps are on the end strip now (between two whole numbers while they move).
+    /// How much of the row is over on the end strip now ([`Split::over`]; between two rests' while
+    /// it moves).
     fn taskbar_p(&self, now: Instant) -> f64 {
         let n = self.taskbar.count;
         let p = match (&self.taskbar.drag, self.taskbar.moving) {
             (Some(d), _) => d.p,
             (None, Some(s)) if !s.done(now) => s.value(now),
-            _ => self.taskbar.split.on_end(n) as f64,
+            _ => self.taskbar.split.over(n) as f64,
         };
-        p.clamp(0.0, n as f64)
+        p.clamp(0.0, Split::End.over(n) as f64)
     }
 
-    /// Whether the apps are on their way to their rest (another frame wanted).
+    /// Whether the row is on its way to its rest (another frame wanted).
     pub fn taskbar_animating(&self) -> bool {
         let now = Instant::now();
         self.taskbar.moving.is_some_and(|s| !s.done(now))
     }
 
-    /// The apps to the rest `to` on a spring, from where they are (carried on at `speed`, px a
+    /// The row to the rest `to` on a spring, from where it is (carried on at `speed`, px a
     /// second along the device towards the end).
     fn taskbar_move_to(&mut self, to: Split, speed: f64, by_window: bool) {
         let now = Instant::now();
@@ -970,7 +1020,7 @@ impl crate::state::DuoWc {
         self.taskbar.split = to;
         self.taskbar.by_window = by_window;
         let n = self.taskbar.count;
-        let target = to.on_end(n) as f64;
+        let target = to.over(n) as f64;
         // the finger's speed in apps a second, where they are
         const DT: f64 = 1.0 / 60.0;
         let velocity = self.taskbar.track.map_or(0.0, |t| (advance(&t, n, from, speed * DT) - from) / DT);
@@ -978,8 +1028,8 @@ impl crate::state::DuoWc {
         self.queue_redraw_all();
     }
 
-    /// A finger on `output`'s strip went along it (from `at`, global): from now on the apps move
-    /// with it ([`towards_end`], one app across per [`SLOT`]).
+    /// A finger on `output`'s strip went along it (from `at`, global): from now on the row moves
+    /// with it ([`towards_end`], [`advance`]).
     pub fn taskbar_drag_start(&mut self, slot: u32, output: &str, at: Point<f64, Logical>) {
         if self.taskbar_panels().len() < 2 {
             return;
@@ -1186,7 +1236,7 @@ impl crate::state::DuoWc {
         let look = look(tint, &crate::look::palette());
         let fg = bytes(look.fg);
         let glyph_px = (GLYPH * scale).round().max(1.0) as u32;
-        for g in glyphs(part, &status) {
+        for g in glyphs(&layout, &status) {
             let key = crate::lineicons::key(g, glyph_px, fg);
             if !self.dock_has_image(&key) {
                 if let Some(pixels) = crate::lineicons::render(g, glyph_px, fg) {
@@ -1306,10 +1356,10 @@ mod tests {
         // the owner, 2026-12-12: "by default the dock should split the apps like we see in mockup
         // 3 (but only 1 app launcher icon). the states should be 6-0, 3-3 (or half) and 0-6"
         assert_eq!(Split::default(), Split::Half);
-        assert_eq!([Split::Start, Split::Half, Split::End].map(|s| s.on_end(6)), [0, 3, 6]);
-        assert_eq!(Split::Half.on_end(5), 2, "odd: the start keeps the one over");
+        assert_eq!([Split::Start, Split::Half, Split::End].map(|s| s.over(6)), [0, 3, 7]);
+        assert_eq!(Split::Half.over(5), 2, "odd: the start keeps the one over");
         let t = track_stacked();
-        let (start, end) = split_layouts(&t, 6, Split::Half.on_end(6) as f64, (true, false));
+        let (start, end) = split_layouts(&t, 6, Split::Half.over(6) as f64, (true, false));
         assert!(start.launcher.is_some() && start.tasks.is_some());
         assert!(end.launcher.is_none() && end.tasks.is_none(), "one launcher");
         assert_eq!(start.apps.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![0, 1, 2]);
@@ -1319,9 +1369,48 @@ mod tests {
         let (start, end) = split_layouts(&t, 6, 0.0, (true, false));
         assert_eq!((start.apps.len(), end.apps.len()), (6, 0));
         assert!(start.divider.is_some());
-        let (start, end) = split_layouts(&t, 6, 6.0, (true, false));
+        assert_eq!((start.grip, end.grip), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_launcher_and_multitasking_go_to_the_side_with_the_apps() {
+        // the owner, 2026-12-13: "swiping to the side should bring the app launcher button and
+        // multitasking button"
+        let t = track_stacked();
+        let (start, end) = split_layouts(&t, 6, Split::End.over(6) as f64, (true, false));
         assert_eq!((start.apps.len(), end.apps.len()), (0, 6));
-        assert!(start.divider.is_none() && start.launcher.is_some(), "the buttons stay");
+        assert!(start.launcher.is_none() && start.tasks.is_none() && start.divider.is_none());
+        let (launcher, tasks) = (end.launcher.unwrap(), end.tasks.unwrap());
+        // the same order along the device: the launcher nearest the hinge (down), then up to the time
+        assert!(launcher > tasks && end.apps.iter().all(|(_, a)| *a < tasks), "{end:?}");
+        assert!(end.divider.is_some() && end.status.is_some());
+        // the strip they left is bare but for a grip to bring them back by
+        assert_eq!((start.grip, end.grip), (1.0, 0.0));
+        // with no apps at all the buttons still go over, and come back
+        assert_eq!([Split::Start, Split::Half, Split::End].map(|s| s.over(0)), [0, 0, 1]);
+        let (start, end) = split_layouts(&t, 0, 1.0, (true, false));
+        assert!(start.launcher.is_none() && end.launcher.is_some() && end.divider.is_none());
+        assert_eq!(settle(0.2, 0, FLING_MIN), Split::End);
+        assert_eq!(settle(1.0, 0, -FLING_MIN), Split::Half, "back by the default rest");
+        // on their way over the hinge a button is on both strips, taken on the one it is more on
+        let both = (0..=700).map(|s| split_layouts(&t, 6, s as f64 / 100.0, (true, false)));
+        assert!(both.into_iter().any(|(a, b)| a.launcher.is_some() && b.launcher.is_some()));
+    }
+
+    #[test]
+    fn the_bare_strip_has_a_grip_and_takes_no_taps() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let bare = Layout { grip: 1.0, ..Layout::default() };
+        let (items, hits) = view(Edge::Right, (757.0, 538.0), &bare, &[], &status(), &look, &ak, &gk);
+        assert!(hits.is_empty() && images(&items).is_empty());
+        let s = strip(Edge::Right, (757.0, 538.0));
+        let grip = items.iter().find_map(|i| match i {
+            Item::Box { rect, radius, .. } if *radius > 0.0 => Some(*rect),
+            _ => None,
+        });
+        let g = grip.expect("a grip");
+        assert!(g.h > g.w && s.contains(g.center().0, g.center().1) && (g.center().1 - 269.0).abs() < 1.0);
     }
 
     #[test]
@@ -1341,14 +1430,15 @@ mod tests {
         assert!((advance(&t, 6, 0.0, whole) - 3.0).abs() < 1e-9);
         let past = advance(&t, 6, 2.0, 0.5 * whole);
         assert!(past > 3.0 && past < 6.0, "{past}");
-        assert_eq!(advance(&t, 6, 3.0, 5000.0), 6.0);
+        assert!((at(p).buttons - at(3.0).buttons - 100.0).abs() < 1e-6, "the buttons with them");
+        assert_eq!(advance(&t, 6, 3.0, 5000.0), 7.0);
         assert_eq!(advance(&t, 6, 3.0, -5000.0), 0.0);
-        assert_eq!(advance(&t, 0, 0.0, 300.0), 0.0, "nothing to move");
+        assert!(advance(&t, 0, 0.0, 300.0) > 0.0, "the buttons alone");
         // a whole sweep: everything only ever goes the finger's way, smoothly, and the apps
         // going over are on both strips as they cross the hinge
         let mut last = at(0.0);
         let mut over_the_hinge = false;
-        for step in 1..=600 {
+        for step in 1..=700 {
             let p = step as f64 / 100.0;
             let now = at(p);
             for (a, b) in last.apps.iter().zip(&now.apps) {
@@ -1388,18 +1478,29 @@ mod tests {
     }
 
     #[test]
-    fn the_strips_hold_as_many_apps_as_fit_on_either_alone() {
-        // all of them go to one strip at either end of the swipe
-        let t = track_stacked();
-        let n = t.holds();
-        assert_eq!(n, 7);
-        for p in [0.0, n as f64] {
-            let (start, end) = split_layouts(&t, n, p, (true, false));
-            for (_, a) in start.apps.iter().chain(&end.apps) {
-                assert!(*a >= MARGIN - 1e-9 && *a + SLOT <= 538.0 - MARGIN + 1e-9, "{a}");
-            }
-            if let Some(s) = end.status {
-                assert!(end.apps.iter().all(|(_, a)| *a >= s + STATUS_DOWN + MARGIN - 1e-9));
+    fn either_strip_alone_holds_the_buttons_and_six_apps() {
+        // all of them, the buttons too, go to one strip at either end of the swipe
+        for (status, outward) in [(STATUS_DOWN, (true, false)), (STATUS_ACROSS, (false, true))] {
+            let t = Track { start: 538.0, gap: 26.0, end: 538.0, status };
+            let n = t.holds();
+            assert!(n >= 6, "6-0 and 0-6: {n}");
+            let slot = t.slot(n);
+            assert!((SLOT_MIN..=SLOT).contains(&slot) && slot >= ICON + 8.0);
+            assert_eq!(t.slot(4), SLOT, "room to spare: as wide as ever");
+            for split in [Split::Start, Split::Half, Split::End] {
+                let (start, end) = split_layouts(&t, n, split.over(n) as f64, outward);
+                for l in [&start, &end] {
+                    let mut at: Vec<f64> = l.apps.iter().map(|(_, a)| *a).collect();
+                    at.extend(l.launcher.iter().chain(&l.tasks));
+                    at.sort_by(f64::total_cmp);
+                    assert!(at.windows(2).all(|w| w[1] - w[0] >= slot - 1e-9), "no overlap: {at:?}");
+                    for a in &at {
+                        assert!(*a >= MARGIN - 1e-9 && *a + slot <= 538.0 - MARGIN + 1e-9, "{a}");
+                        if let Some(s) = l.status {
+                            assert!(*a >= s + status + MARGIN - 1e-9 || *a + slot <= s - MARGIN + 1e-9);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1409,7 +1510,7 @@ mod tests {
         // let go slowly: the nearest rest
         assert_eq!(settle(3.0, 6, 0.0), Split::Half);
         assert_eq!(settle(3.4, 6, 0.0), Split::Half);
-        assert_eq!(settle(4.6, 6, 0.0), Split::End);
+        assert_eq!(settle(5.6, 6, 0.0), Split::End);
         assert_eq!(settle(1.4, 6, -100.0), Split::Start);
         assert_eq!(settle(3.3, 6, 100.0), Split::Half, "too slow to be a fling");
         // flung (as Android's pages): the next rest the way it went, however little it moved
@@ -1417,7 +1518,7 @@ mod tests {
         assert_eq!(settle(3.0, 6, FLING_MIN), Split::End, "a flick from a rest");
         assert_eq!(settle(2.8, 6, -FLING_MIN), Split::Start);
         assert_eq!(settle(5.0, 6, -900.0), Split::Half, "one rest at a time");
-        assert_eq!(settle(6.0, 6, 900.0), Split::End, "nowhere further");
+        assert_eq!(settle(7.0, 6, 900.0), Split::End, "nowhere further");
         // the way the finger goes along the device
         let both = stacked();
         assert_eq!(towards_end(&both, (0.0, -80.0)), 80.0, "stacked: up is towards the end");
@@ -1706,9 +1807,10 @@ mod tests {
     #[test]
     fn the_glyphs_wanted() {
         let s = status();
-        assert_eq!(glyphs(Part::Start, &s), vec![Glyph::Launcher, Glyph::Tasks]);
-        assert_eq!(glyphs(Part::End, &s), vec![Glyph::Wifi, Glyph::Battery(80)]);
+        let strip = |part| layout_one(Edge::Right, (757.0, 538.0), part, 2);
+        assert_eq!(glyphs(&strip(Part::Start), &s), vec![Glyph::Launcher, Glyph::Tasks]);
+        assert_eq!(glyphs(&strip(Part::End), &s), vec![Glyph::Wifi, Glyph::Battery(80)]);
         let quiet = Status { link: Link::None, battery: None, ..s };
-        assert_eq!(glyphs(Part::Both, &quiet), vec![Glyph::Launcher, Glyph::Tasks]);
+        assert_eq!(glyphs(&strip(Part::Both), &quiet), vec![Glyph::Launcher, Glyph::Tasks]);
     }
 }

@@ -334,14 +334,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   them across the hinge with it, Android-style: they settle at the
   nearest of the three, or a fling carries them on to the next. A window
   opening on one panel still sends them all to the free one, and they
-  come back to half each when both are free again. This replaces the
-  bare glass with a grip.
-  Tested with host tests (duo-wc 616), rustfmt and clippy for the phone
-  and the simulator. Tried on the phone stacked (synthetic touches, four
-  favourites): 2-2 at first; a slow slide up the upper strip settled at
-  0-4, and a flick down the lower strip went back to 2-2; Files opened on
-  the lower panel sent them all up, and minimized, back to 2-2. Not seen:
-  the apps crossing the hinge mid-way, side by side, a real finger.
+  come back to half each when both are free again. The launcher and
+  multitasking go with them (the owner, 2026-12-13): all on one side is
+  the whole dock there, six apps and both buttons, and a short grip on
+  the strip left bare.
+  Tested with host tests (duo-wc 618), rustfmt and clippy for the phone
+  and the simulator. Tried on the phone, stacked and side by side
+  (synthetic touches, four favourites): flicks to either side and back to
+  2-2; an app opened on one panel sent the whole dock to the other. Not
+  seen: the row crossing the hinge mid-way, six apps, a real finger.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
