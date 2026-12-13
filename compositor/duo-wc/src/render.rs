@@ -194,7 +194,7 @@ pub fn elements(
     let layers = layer_map_for_output(output);
     // The shell's look (Folio's when its surfaces are here), read from the map this frame
     // already holds: taking the map's lock a second time while `layers` lives would deadlock
-    // (it did: the carry's drop target and the overview, 82e0684).
+    // (it did: the carry's drop target and the overview).
     let look = crate::taskview::look_of(layers.layers().map(|l| l.namespace()));
     let push_layers = |elements: &mut Vec<Element>, renderer: &mut GlesRenderer, wanted: Layer| {
         for layer in layers.layers_on(wanted).rev() {
