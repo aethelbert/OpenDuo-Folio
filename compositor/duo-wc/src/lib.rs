@@ -59,6 +59,7 @@ pub mod trust;
 mod annotate;
 mod backend;
 mod blur;
+mod boost;
 mod capture;
 mod deck;
 mod devicestate;
@@ -152,7 +153,7 @@ const REPEAT_RATE_HZ: i32 = 25;
 pub fn run(options: cli::Options) -> Result<()> {
     // First, before any descriptor of ours exists: systemd's handed-back
     // descriptors (the stored lock) are read and closed.
-    let stored_lock = lock::take_stored_flag();
+    let (stored_lock, handed) = lock::take_handed();
     // No other process of this user may attach to the compositor (there is no
     // Yama in this kernel: same-user ptrace is otherwise allowed).
     if let Err(err) = trust::make_undumpable() {
@@ -376,6 +377,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         }),
         lock,
         launch_hint: None,
+        boost: boost::Boost::from_fds(handed),
         subscribers: Vec::new(),
         trusted_subscribers: Vec::new(),
         last_snapshot: None,

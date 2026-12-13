@@ -584,16 +584,21 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
 - Slow starts: Android stays (frozen, no CPU) for an hour after its last
   window instead of 5 minutes, less when memory is short, so the next app does
-  not wait ~14 s for it; Settings, the Journal and the shell are compiled when
-  they are installed, not at every start; duo-wc logs how long each app takes
-  to its first picture. The likely main cause is in the kernel (nothing asks
-  for faster memory when the CPUs need it): a device-tree draft,
-  `kernel/drafts/memory/`, builds and is not tried yet
-  (docs/hardware/app-starts.md). Host tests only, not tried on a phone.
+  not wait for it; Settings, the Journal and the shell are compiled when they
+  are installed, not at every start; duo-wc runs the processor at full speed
+  from the start of an app to its first picture (systemd gives it the files,
+  no app can reach them) and logs how long each took. Measured on the phone,
+  from cold: Files 1.5 s -> 0.9, Calculator 1.0 -> 0.7, Firefox 3.5 -> 2.8
+  (together with the kernel draft `kernel/drafts/memory/`, which raises the
+  memory's speed for the CPUs up to five times and was tried for one boot;
+  docs/hardware/app-starts.md).
+- `duo2-try`: the kernel modules it installs are root's on the phone, not the
+  session user's, who could have swapped one.
 - Settings > Android apps > Google Play: registers this Android with the
   owner's Google account, which ends "This device isn't Play Protect
   certified". Apps that ask for Play Integrity's device proof still refuse
-  (docs/hardware/android.md). Not tried on a phone.
+  (docs/hardware/android.md). On the phone the number is found; not tried with
+  a Google account.
 - Folio: the swipe in from the absolute bottom starts after 20 px instead of
   48 and takes a thumb's arc (up to ~53 degrees off straight in); on the
   taskbar one at an angle did nothing at all. A quick flick always goes home,
@@ -604,7 +609,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Folio's keyboard: against the left edge on the left screen and the right
   edge on the right one; the whole lower display stacked; every type keeps its
   own size, place and rows; Resize also moves it by its middle. This and the
-  swipes above: tried in the desktop simulator, not yet on a phone.
+  swipes above: tried in the desktop simulator; on the phone, stacked and with
+  made-up touches, the keyboard on the whole lower display, the drags across
+  the hinge both ways, the flicks home and the drawer. Side by side and
+  Resize: not on the phone yet.
 - The camera app stayed black once another program had looked at the cameras
   (Chatty does each time it starts): the sensors share one input, and
   libcamera did not notice that it had been turned to another sensor. Fixed

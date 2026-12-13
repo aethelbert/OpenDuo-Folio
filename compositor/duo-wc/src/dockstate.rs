@@ -825,6 +825,7 @@ impl DuoWc {
             until: since + crate::state::launch_wait(what),
             since,
         });
+        self.boost_start();
         let spawned = std::process::Command::new(LAUNCHER)
             .arg(path)
             .env("XDG_ACTIVATION_TOKEN", token.as_str())

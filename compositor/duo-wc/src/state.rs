@@ -316,7 +316,7 @@ pub struct LaunchHint {
 }
 
 /// How long the app `app` (its desktop file's name) may take to its window: an Android one waits
-/// for all of Android when nothing of it runs (~14 s).
+/// for all of Android when nothing of it runs (4 to 14 s).
 pub fn launch_wait(app: &str) -> Duration {
     if app.to_ascii_lowercase().starts_with("waydroid") {
         Duration::from_secs(40)
@@ -602,6 +602,8 @@ pub struct DuoWc {
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// Where the next toplevel goes, if a launcher said.
     pub launch_hint: Option<LaunchHint>,
+    /// Full speed while an app starts.
+    pub boost: crate::boost::Boost,
     /// Control connections that subscribed to the event stream.
     pub subscribers: Vec<std::os::unix::net::UnixStream>,
     /// The subscribers with the trusted role (the session's shell): the

@@ -26,6 +26,7 @@
 //! is systemd's: only duo-wc's main process may change it (NotifyAccess=main).
 //! A reboot empties it; `systemctl clean --what=fdstore duo-wc` (root) too.
 
+use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -53,12 +54,14 @@ use crate::state::DuoWc;
 /// The name of the lock's entry in systemd's file descriptor store.
 pub const FD_NAME: &str = "duo-wc-locked";
 
-/// Whether systemd handed this start a stored lock (LISTEN_FDS with the name
-/// [`FD_NAME`]). Called once at start, before any thread or child: the
-/// handed descriptors are closed and the LISTEN_* variables dropped (the
-/// session must not take them for its own), and NOTIFY_SOCKET is taken out
-/// of the environment and kept for [`store_flag`].
-pub fn take_stored_flag() -> bool {
+/// What systemd handed this start (LISTEN_FDS): whether a stored lock is among
+/// it (the name [`FD_NAME`]), and the processor's speed files
+/// ([`crate::boost`]). Called once at start, before any thread or child: every
+/// other descriptor is closed, those kept do not go to children, and the
+/// LISTEN_* variables are dropped (the session must not take them for its
+/// own); NOTIFY_SOCKET is taken out of the environment and kept for
+/// [`store_flag`].
+pub fn take_handed() -> (bool, Vec<(String, OwnedFd)>) {
     let pid_ok = std::env::var("LISTEN_PID")
         .ok()
         .and_then(|p| p.parse::<u32>().ok())
@@ -66,10 +69,19 @@ pub fn take_stored_flag() -> bool {
     let count = std::env::var("LISTEN_FDS").ok().and_then(|n| n.parse::<i32>().ok()).unwrap_or(0);
     let names = std::env::var("LISTEN_FDNAMES").unwrap_or_default();
     let found = pid_ok && stored_flag_named(count, &names);
+    let mut kept = Vec::new();
     if pid_ok {
+        let mut names = names.split(':');
         for fd in 3..3 + count.clamp(0, 64) {
-            // Safety: these are ours (LISTEN_PID is this process).
-            unsafe { libc::close(fd) };
+            // Safety: these are ours (LISTEN_PID is this process), and nobody else's here.
+            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+            let name = names.next().unwrap_or_default();
+            if crate::boost::policy_of(name).is_some() {
+                // Safety: a flag of our own descriptor. Failing, it is not kept.
+                if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == 0 {
+                    kept.push((name.to_owned(), fd));
+                }
+            }
         }
     }
     if let Ok(socket) = std::env::var("NOTIFY_SOCKET") {
@@ -81,7 +93,7 @@ pub fn take_stored_flag() -> bool {
             std::env::remove_var(var);
         }
     }
-    found
+    (found, kept)
 }
 
 /// Whether LISTEN_FDS / LISTEN_FDNAMES name the stored lock (pure).

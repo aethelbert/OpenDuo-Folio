@@ -72,6 +72,7 @@ impl CompositorHandler for DuoWc {
                 let data = window_data(&window);
                 *data.opened.borrow_mut() = true;
                 if let Some(since) = data.hint.borrow().as_ref().map(|h| h.since) {
+                    self.boost_picture();
                     // What a start costs, and where: until its window, and from there to its picture.
                     info!(
                         id = data.id,

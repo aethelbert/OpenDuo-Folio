@@ -171,7 +171,7 @@ Two different things, and only the first can be put right:
    it would mean forging another phone's proof; OpenDuo does not do that.
 
 Tested: the page in GTK 4 in a container with a stand-in for the helper, the reading on made-up
-databases. Not tried on the phone, nor with a Google account.
+databases and on the phone (the number is found). Not tried with a Google account.
 
 ## Measured
 

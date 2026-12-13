@@ -27,7 +27,7 @@ import time
 
 POLL_S = 30
 # Until 2026-12-13 it was 5 minutes: the next Android app then waited for all of Android to start
-# (~14 s, against under 1 s). Meanwhile Waydroid freezes it: it costs memory, not the battery.
+# (4 to 14 s, against under 1 s). Meanwhile Waydroid freezes it: it costs memory, not the battery.
 IDLE_MIN = 60
 LOW_MEM_IDLE_MIN = 5
 LOW_MEM_MB = 1500

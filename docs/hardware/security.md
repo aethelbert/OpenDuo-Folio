@@ -54,6 +54,10 @@ the phone from its own apps; the code that depends on them points here.
 
 ## The lock
 
+- The processor's lowest speed (`scaling_min_freq`, raised while an app
+  starts): root's files, which systemd opens for duo-wc's main process alone
+  (`OpenFile=`); duo-wc passes them to no child, and an app's `expect_window`
+  does not raise it.
 - The lock survives a compositor restart: duo-wc keeps it in systemd's file
   descriptor store (memfd, `FileDescriptorStorePreserve=yes`), not in a file an
   app could delete.

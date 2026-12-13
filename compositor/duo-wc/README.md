@@ -304,6 +304,11 @@ notifications, dock, lock screen client, the overview's card labels) is
   (its first picture, an activation) is told on the event stream
   (`window_front`, with its panels): the shell closes its app grid and quick
   menu there, which as layer surfaces would cover it.
+- **Full speed while an app starts** (`boost.rs`): from the start (the taskbar,
+  the drawer, the shell's `expect_window`) until 0.5 s after the app's first
+  picture, 5 s at most, each CPU cluster's lowest speed is its highest. The
+  log's `started: first picture` line says how long each app took
+  ([docs/hardware/app-starts.md](../../docs/hardware/app-starts.md)).
 - **Launch hint** (`expect_window <output>`): the next toplevel within 10 s
   (or `timeout_ms`) opens on that panel, in front, whatever the open rule
   says, and that panel becomes the active one (the window gets the keyboard);

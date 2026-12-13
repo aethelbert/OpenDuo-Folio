@@ -687,6 +687,12 @@ pub enum Request {
     },
 }
 
+/// Whether this request starts an app at full speed ([`crate::boost`]): the hint of the shell, not
+/// of any app, which could hold the phone there by repeating it.
+fn starts_at_full_speed(role: Role, request: &Request) -> bool {
+    role == Role::Trusted && matches!(request, Request::ExpectWindow { .. })
+}
+
 /// How sensitive a request is ([`crate::trust`]). Every request is named
 /// here, so a new one cannot slip through unclassified.
 pub fn class(request: &Request) -> Class {
@@ -1097,6 +1103,9 @@ fn handle_line(state: &mut DuoWc, line: &[u8], stream: &UnixStream, role: Role) 
             }
         }
     } else {
+        if starts_at_full_speed(role, &envelope.request) {
+            state.boost_start();
+        }
         match dispatch(state, envelope.request) {
             Ok(value) => encode(&Response { id, ok: Some(value), error: None }),
             Err(err) => encode(&Response { id, ok: None, error: Some(&err.to_string()) }),
@@ -2186,6 +2195,16 @@ mod tests {
     fn class_of(line: &str) -> Class {
         let envelope: Envelope = serde_json::from_str(line).expect(line);
         class(&envelope.request)
+    }
+
+    #[test]
+    fn only_the_shells_hint_starts_at_full_speed() {
+        let hint = Request::ExpectWindow { output: "DSI-1".into(), timeout_ms: None };
+        assert!(starts_at_full_speed(Role::Trusted, &hint));
+        for role in [Role::App, Role::Sensors, Role::Confirmer] {
+            assert!(!starts_at_full_speed(role, &hint), "{}", role.name());
+        }
+        assert!(!starts_at_full_speed(Role::Trusted, &Request::GetState));
     }
 
     #[test]

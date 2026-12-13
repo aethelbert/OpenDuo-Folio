@@ -55,6 +55,13 @@ RestartSec=3
 # could delete a flag file and restart duo-wc unlocked). Kept across stop and
 # start; a reboot (or `systemctl clean --what=fdstore duo-wc`) empties it.
 NotifyAccess=main
+# Full speed while an app starts (src/boost.rs): each cluster's lowest speed,
+# opened by systemd for duo-wc's main process alone (it passes them to nobody),
+# so no app can hold the phone at full speed. The numbers are SM8350's
+# clusters; one that is not there is left out.
+OpenFile=/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq:cpu-min-freq-0:graceful
+OpenFile=/sys/devices/system/cpu/cpufreq/policy4/scaling_min_freq:cpu-min-freq-4:graceful
+OpenFile=/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq:cpu-min-freq-7:graceful
 FileDescriptorStoreMax=4
 FileDescriptorStorePreserve=yes
 
