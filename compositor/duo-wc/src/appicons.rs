@@ -160,6 +160,11 @@ pub fn candidates(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) ->
     if name.starts_with('/') {
         return vec![PathBuf::from(name)];
     }
+    // A name is one word of the themes: with a slash in it, it would be a path, out of them too,
+    // and pass for a theme's own file (a notification's is an app's: rasterise_outside).
+    if name.contains('/') {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for theme in themes {
         let exact = |d: &ThemeDir| match d.kind {
@@ -802,6 +807,21 @@ mod tests {
                 assert_eq!(rasterise_outside(&file, 48, Shape::App), None, "{name}");
             }
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_name_does_not_lead_out_of_the_themes() {
+        // "../../x" would be a file of an app's choice without looking like one.
+        let base = temp("climb");
+        tree(&base);
+        put(&base.join("own.svg"), RED);
+        let themes = theme_chain("Test", std::slice::from_ref(&base));
+        let climb = "../../../../own";
+        assert!(base.join("icons/Test/scalable/apps").join(format!("{climb}.svg")).is_file());
+        assert_eq!(locate(climb, 48, &themes, &base.join("pixmaps")), None);
+        assert_eq!(locate_symbolic(climb, 48, &themes, &base.join("pixmaps")), None);
+        assert_eq!(locate("../own", 48, &themes, &base.join("pixmaps")), None, "nor of the pixmaps");
         let _ = std::fs::remove_dir_all(&base);
     }
 
