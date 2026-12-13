@@ -343,6 +343,17 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   (synthetic touches, four favourites): flicks to either side and back to
   2-2; an app opened on one panel sent the whole dock to the other. Not
   seen: the row crossing the hinge mid-way, six apps, a real finger.
+- Android apps type on Folio's keyboard instead of Android's own (the
+  owner, 2026-12-13): it comes when a field in an Android app is tapped,
+  the app scrolls clear of it, and the put-away button closes it. Stacked,
+  the app goes to the upper panel and the keyboard fills the lower one, as
+  for any app. Nothing is installed in Android, and another keyboard
+  chosen in its settings is still used as it is. No emoji and no
+  suggestions there.
+  Tested with host tests (duo-wc 624, android 72), rustfmt, clippy, ruff
+  and shellcheck. Tried on the phone with Android's Settings, side by side
+  and stacked (synthetic touches). Not tried: other apps, another keyboard
+  chosen in Android, a layout other than US.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

@@ -1570,6 +1570,24 @@ pub(crate) fn close_drawer(state: &mut DuoWc, output: &str, namespace: &'static 
 /// The evdev code of the Back key (XF86Back).
 const KEY_BACK: u32 = 158;
 
+/// A Back key to the app with the keyboard; whether there is a keyboard.
+pub fn back_key(state: &mut DuoWc) -> bool {
+    let Some(keyboard) = state.seat.get_keyboard() else {
+        return false;
+    };
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u32)
+        .unwrap_or(0);
+    let code = smithay::input::keyboard::Keycode::new(KEY_BACK + XKB_OFFSET);
+    for (key_state, t) in [(KeyState::Pressed, time), (KeyState::Released, time.wrapping_add(1))] {
+        keyboard.input::<(), _>(state, code, key_state, SERIAL_COUNTER.next_serial(), t, |_, _, _| {
+            FilterResult::Forward
+        });
+    }
+    true
+}
+
 /// Back on a panel: the overview closes if it is open; else a shell
 /// surface there closes (the shell does it, told on the event stream);
 /// else the panel's front window gets the keyboard and a Back key.
@@ -1594,18 +1612,8 @@ fn go_back(state: &mut DuoWc, output: &str) -> &'static str {
     }
     state.raise_window(&window, true);
     state.refresh_keyboard_focus();
-    let Some(keyboard) = state.seat.get_keyboard() else {
+    if !back_key(state) {
         return "none";
-    };
-    let time = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u32)
-        .unwrap_or(0);
-    let code = smithay::input::keyboard::Keycode::new(KEY_BACK + XKB_OFFSET);
-    for (key_state, t) in [(KeyState::Pressed, time), (KeyState::Released, time.wrapping_add(1))] {
-        keyboard.input::<(), _>(state, code, key_state, SERIAL_COUNTER.next_serial(), t, |_, _, _| {
-            FilterResult::Forward
-        });
     }
     debug!(output, id = crate::state::window_data(&window).id, "Back key sent");
     "app"

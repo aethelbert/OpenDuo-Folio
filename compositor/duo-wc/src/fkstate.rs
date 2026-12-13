@@ -141,6 +141,11 @@ fn us(code: u32, shifted: bool) -> String {
     if shifted { shift } else { plain }.to_owned()
 }
 
+/// The handle strip of `name` among the panels' ([`DuoWc::osk_navs`]).
+fn nav_on(navs: &[(String, (fkplace::Nav, f64))], name: &str) -> (fkplace::Nav, f64) {
+    navs.iter().find(|(n, _)| n == name).map(|(_, v)| *v).unwrap_or((fkplace::Nav::Bottom, fkplace::NAV_H))
+}
+
 impl Osk {
     /// Where to blur under the keyboard on `output` and how much, when its
     /// theme asks for it.
@@ -246,6 +251,58 @@ impl DuoWc {
         self.osk.settings_mtime = fkplace::mtime();
     }
 
+    /// The keyboard's handle strip on each panel: on the edge the handle is on
+    /// (crate::handle), and how deep.
+    fn osk_navs(&self, panels: &[Panel]) -> Vec<(String, (fkplace::Nav, f64))> {
+        panels
+            .iter()
+            .map(|p| {
+                let nav = match self.home_edge(&p.name) {
+                    crate::gesture::Edge::Bottom => fkplace::Nav::Bottom,
+                    crate::gesture::Edge::Left => fkplace::Nav::Left,
+                    crate::gesture::Edge::Right => fkplace::Nav::Right,
+                    crate::gesture::Edge::Top => fkplace::Nav::None,
+                };
+                // where Folio's taskbar shows, the keyboard sits above it (crate::taskbar)
+                (p.name.clone(), (nav, crate::taskbar::nav_depth(self.taskbar_shows(&p.name))))
+            })
+            .collect()
+    }
+
+    /// Where the keyboard's top would be for an app typed in on `output`
+    /// (global logical px), where it takes room from the app: not stacked
+    /// (it has the lower panel), not floating, not in laptop mode (no
+    /// keyboard of ours). For the room Android makes (crate::androidkbd).
+    pub fn osk_top_over(&self, output: &str) -> Option<f64> {
+        if self.laptop_on() {
+            return None;
+        }
+        let panels = self.osk_panels();
+        let ctx = fkplace::context(&panels);
+        let navs = self.osk_navs(&panels);
+        let nav_of = |name: &str| nav_on(&navs, name);
+        let (_, rooms) = fkplace::surfaces_clear(
+            &panels,
+            Some(output),
+            self.osk.settings.mode(ctx),
+            &self.osk.settings.tweak(ctx),
+            nav_of,
+        );
+        let (on, room) = rooms.into_iter().find(|(o, _)| o == output)?;
+        let panel = panels.iter().find(|p| p.name == on)?;
+        Some(panel.y + panel.h - room)
+    }
+
+    /// Whether Folio's keyboard is the one drawn (claimed by Folio).
+    pub fn osk_ours(&self) -> bool {
+        self.osk.draw && self.keyboard_claim.held(std::time::Instant::now())
+    }
+
+    /// Whether its size is being changed by a finger now.
+    pub fn osk_adjusting(&self) -> bool {
+        self.osk.adjust != Adjust::No
+    }
+
     /// Once per turn of the event loop: where the keyboard is (or that it is
     /// not), the apps' room, its picture.
     pub fn osk_update(&mut self) {
@@ -263,26 +320,8 @@ impl DuoWc {
         let ctx = if panels.is_empty() { self.osk.ctx } else { fkplace::context(&panels) };
         let mode = self.osk.settings.mode(ctx);
         let tweak = self.osk.settings.tweak(ctx);
-        // the keyboard's handle strip on the edge the handle is on (crate::handle)
-        let navs: Vec<(String, (fkplace::Nav, f64))> = panels
-            .iter()
-            .map(|p| {
-                let nav = match self.home_edge(&p.name) {
-                    crate::gesture::Edge::Bottom => fkplace::Nav::Bottom,
-                    crate::gesture::Edge::Left => fkplace::Nav::Left,
-                    crate::gesture::Edge::Right => fkplace::Nav::Right,
-                    crate::gesture::Edge::Top => fkplace::Nav::None,
-                };
-                // where Folio's taskbar shows, the keyboard sits above it (crate::taskbar)
-                (p.name.clone(), (nav, crate::taskbar::nav_depth(self.taskbar_shows(&p.name))))
-            })
-            .collect();
-        let nav_of = |name: &str| {
-            navs.iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, v)| *v)
-                .unwrap_or((fkplace::Nav::Bottom, fkplace::NAV_H))
-        };
+        let navs = self.osk_navs(&panels);
+        let nav_of = |name: &str| nav_on(&navs, name);
         let (surfaces, rooms) = fkplace::surfaces_clear(&panels, wanted.as_deref(), mode, &tweak, nav_of);
         let was_shown = !self.osk.surfaces.is_empty();
         let shown = !surfaces.is_empty();
@@ -294,7 +333,8 @@ impl DuoWc {
         // While resizing or moving, the apps keep their room until the end
         // (an app laid out again at every move of the finger).
         // typed into the drawer's search (crate::dockstate): over the apps, which keep their room
-        let rooms = if self.dock_typing() { Vec::new() } else { rooms };
+        // typed into an Android app: Android makes the room itself (crate::androidkbd)
+        let rooms = if self.dock_typing() || self.android_typing() { Vec::new() } else { rooms };
         if self.osk.adjust == Adjust::No && rooms != self.osk.rooms {
             self.osk.rooms = rooms;
             self.place_all();
@@ -745,9 +785,14 @@ impl DuoWc {
         self.osk_words_changed();
     }
 
-    /// The field typed in is a password, a PIN or marked sensitive.
+    /// The field typed in is a password, a PIN or marked sensitive; or an
+    /// Android app's, which does not say (it may be one).
     fn osk_sensitive(&self) -> bool {
-        self.keyboard_focus_client().and_then(|c| self.textspy.enabled_of(&c)).is_some_and(|s| s.sensitive)
+        self.android_typing()
+            || self
+                .keyboard_focus_client()
+                .and_then(|c| self.textspy.enabled_of(&c))
+                .is_some_and(|s| s.sensitive)
     }
 
     fn osk_words_changed(&mut self) {

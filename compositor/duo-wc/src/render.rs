@@ -322,6 +322,9 @@ pub fn elements(
             break;
         }
         let id = window_data(window).id;
+        if window_data(window).unseen.get() {
+            continue;
+        }
         // An external display shows its own windows only, a panel none of
         // a display's (a window may hang over its display's edge, which in
         // the global space is a panel: crate::desk).

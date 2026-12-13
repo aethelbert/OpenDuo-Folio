@@ -155,6 +155,9 @@ pub struct WindowData {
     /// When a Waydroid window was laid out last (the Android display takes
     /// the size of the one laid out last: crate::android).
     pub android_rank: RefCell<u64>,
+    /// Android's keyboard window while Folio's keyboard stands in for it: not
+    /// drawn ([`crate::androidkbd`]).
+    pub unseen: std::cell::Cell<bool>,
     /// How it is shown when not at its area's corner at the size it draws
     /// (a dialog centred, a window too big for its panel scaled down:
     /// [`crate::dialog`]); None: as placed.
@@ -199,6 +202,7 @@ impl WindowData {
             android_fit_want: RefCell::new(None),
             android_app: RefCell::new(None),
             android_rank: RefCell::new(0),
+            unseen: std::cell::Cell::new(false),
             fit: RefCell::new(None),
             fit_from: RefCell::new(None),
             launched: RefCell::new(hint.is_some()),

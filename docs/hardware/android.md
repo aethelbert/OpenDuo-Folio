@@ -41,8 +41,8 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
 - The container's own network namespace has its own firewall
   (`android/firewall.nft`); inside it QRTR is unavailable (see
   [security.md](security.md)). Position comes from the bridge in
-  [location.md](location.md). Android's typing uses its own keyboard inside
-  the window, not the on-screen keyboard.
+  [location.md](location.md).
+- **Typing** is on Folio's keyboard (below).
 - The container has no framebuffers and no V4L2 nodes of the host
   (`duo2-waydroid-patch` marks this in its LXC config).
 
@@ -58,6 +58,31 @@ through `rootfs/Dockerfile` and `rootfs/install-components.sh`).
 - Android's "Configure physical keyboard" notice (duo-wc's keyboard is a
   physical one to Android, at every Android start) is left out of the list
   (duo-shell's `notifystore.unwanted`).
+
+## The keyboard (2026-12-13)
+
+Waydroid does not tell Wayland that a text field wants typing, so Android
+brought its own keyboard. Folio's now stands in for it
+(compositor/duo-wc/README.md, "Folio's keyboard in Android apps"):
+`duo2-android-task keyboard HEIGHT` gives Android's stock keyboard the height
+of Folio's, so Android makes the room and scrolls the field into sight, and
+duo-wc draws Folio's in its place.
+
+- It needs nothing installed in Android: the height is a resource of the
+  stock keyboard (`com.android.inputmethod.latin`) overlaid on the spot with
+  Android's own `cmd overlay fabricate` (the overlays
+  `com.android.shell:FolioKeyboard*`, kept over restarts). Below 120 px that
+  keyboard crashes (its emoji page overflows a table), so for no room at all
+  Android's switch "show the on-screen keyboard with a physical one" goes off
+  instead: the keyboard's window still comes, empty.
+- **Another keyboard** (Gboard, ...) chosen in Android's settings is used as it
+  is, for its emoji, swipe typing or dictation; choosing the stock one again
+  gives Folio's back. Not tried yet.
+- **Limits:** keys only, as from a plugged keyboard: no emoji, no suggestions
+  (Android does not say which field is a password), and Android reads the keys
+  with its own physical layout (US unless changed in its settings).
+- By hand: `sudo duo2-android-task keyboard 792` (or `0`); exit 5 says that
+  another keyboard is chosen.
 
 ## Outlook (2026-12-12)
 

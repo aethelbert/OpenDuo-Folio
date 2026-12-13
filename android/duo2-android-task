@@ -24,6 +24,13 @@
 #                                                  "BEGIN<tab>END<tab>ALLDAY<tab>
 #                                                  TITLE" line each; exit 3 as
 #                                                  night, 4 when the query fails
+#   duo2-android-task keyboard HEIGHT             Android's stock keyboard HEIGHT
+#                                                  Android px high (120-4000), as
+#                                                  Folio's, which duo-wc shows in
+#                                                  its place; 0: it shows nothing
+#                                                  and takes no room. Exit 5 when
+#                                                  another keyboard is chosen in
+#                                                  Android (left alone), 3 as night
 #
 # Waydroid runs every app in Android's freeform mode (so that each can be a
 # window of its own); Android's own maximize turns a task into a fullscreen
@@ -91,6 +98,66 @@ calendar_rows() {
         END { flush() }'
 }
 
+# check_height HEIGHT: 0, or 120 to 4000 (below 120 Android's keyboard crashes: its
+# emoji page overflows a table).
+check_height() {
+    [ $# -eq 1 ] || return 1
+    case $1 in 0) return 0 ;; "" | *[!0-9]* | 0* | ?????*) return 1 ;; esac
+    [ "$1" -ge 120 ] && [ "$1" -le 4000 ]
+}
+
+# keyboard_script HEIGHT: what runs inside Android (its sh, as root) for `keyboard`. It
+# says "folio", "other" when the keyboard chosen there is not the stock one, or "refused"
+# when the height did not take.
+#  - The height is the stock keyboard's own resource, set by an overlay made on the spot
+#    (`cmd overlay fabricate`, part of Android; kept over restarts). Its strip of
+#    suggestions becomes 1 px, its least and most heights 0 and the whole screen.
+#  - No room: Android's own switch "show the on-screen keyboard with a physical one" off.
+#    The stock keyboard's window still comes with a text field, with nothing in it.
+#  - An overlay's name is letters, digits, dots and underscores only ("commit failed").
+#  - It looks at either only when its resources change, so one height always changes.
+keyboard_script() {
+    printf 'height=%s\n' "$1"
+    cat <<'INSIDE'
+t=com.android.inputmethod.latin
+o=FolioKeyboard
+show=$(settings get secure show_ime_with_hard_keyboard)
+case $(settings get secure default_input_method) in
+"$t"/*) ;;
+*)
+    [ "$show" = 1 ] || settings put secure show_ime_with_hard_keyboard 1
+    echo other
+    exit 0
+    ;;
+esac
+height_now() { cmd overlay lookup $t $t:dimen/config_default_keyboard_height; }
+has=$(height_now)
+if [ "$height" = 0 ]; then
+    want=0
+    keys=500
+    [ "$has" != 500.0px ] || keys=501
+else
+    want=1
+    keys=$((height - 1))
+fi
+if [ "$show" = "$want" ]; then
+    if [ "$height" = 0 ] || [ "$has" = "$keys.0px" ]; then
+        echo folio
+        exit 0
+    fi
+else
+    settings put secure show_ime_with_hard_keyboard "$want"
+fi
+overlay() { cmd overlay fabricate --target $t --name "$o$1" "$t:$2" "$3" "$4"; cmd overlay enable "com.android.shell:$o$1"; }
+overlay Strip dimen/config_suggestions_strip_height 0x05 0x00000100
+overlay Least fraction/config_min_keyboard_height 0x06 0x00000000
+overlay Most fraction/config_max_keyboard_height 0x06 0x00000100
+[ "$has" != "$keys.0px" ] || cmd overlay disable "com.android.shell:${o}Height"
+overlay Height dimen/config_default_keyboard_height 0x05 "$(printf '0x%08x' $((keys * 256)))"
+if [ "$(height_now)" = "$keys.0px" ]; then echo folio; else echo refused; fi
+INSIDE
+}
+
 # android_up: exit 3 unless Android runs and has booted. Only into a running
 # container: a frozen one would hold `waydroid shell`.
 android_up() {
@@ -108,6 +175,20 @@ if [ "$action" = night ]; then
     android_up
     timeout 20 waydroid shell -- cmd uimode night "$2"
     exit $?
+fi
+if [ "$action" = keyboard ]; then
+    [ $# -eq 2 ] || die "usage: keyboard HEIGHT"
+    check_height "$2" || die "keyboard: 0 or 120 to 4000, not '$2'"
+    android_up
+    said=$(timeout 20 waydroid shell -- sh -c "$(keyboard_script "$2")" | tr -d '\r' | tail -n 1)
+    case $said in
+    folio) exit 0 ;;
+    other)
+        echo "duo2-android-task: another keyboard is chosen in Android" >&2
+        exit 5
+        ;;
+    *) die "Android did not take the keyboard's height" ;;
+    esac
 fi
 if [ "$action" = events ]; then
     [ $# -eq 3 ] || die "usage: events FROM TO"
@@ -211,6 +292,6 @@ restore)
     timeout 20 waydroid shell -- am task resize "$id" "$1" "$2" "$3" "$4"
     ;;
 *)
-    die "usage: fill PACKAGE WIDTH HEIGHT | restore PACKAGE | fit PACKAGE WIDTH HEIGHT | night yes|no | events FROM TO"
+    die "usage: fill PACKAGE WIDTH HEIGHT | restore PACKAGE | fit PACKAGE WIDTH HEIGHT | night yes|no | keyboard HEIGHT | events FROM TO"
     ;;
 esac

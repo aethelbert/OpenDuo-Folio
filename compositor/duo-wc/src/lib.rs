@@ -10,6 +10,7 @@
 
 pub mod ambient;
 pub mod android;
+pub mod androidkbd;
 pub mod appicons;
 pub mod apps;
 pub mod cli;
@@ -625,6 +626,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.look_update();
             // The handle's strips, kept clear of the windows (crate::handle).
             state.handle_update();
+            // Android's keyboard sized to Folio's, which stands in for it (crate::androidkbd).
+            state.android_keyboard_update();
             // Folio's keyboard (crate::fkstate): where it is, the apps' room.
             state.osk_update();
             // Folio's dock and app drawer (crate::dockstate).

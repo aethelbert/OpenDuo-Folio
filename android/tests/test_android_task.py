@@ -113,5 +113,107 @@ class Calendar(unittest.TestCase):
             self.assertFalse(ok(1765540800000, bad), bad)
 
 
+class Keyboard(unittest.TestCase):
+    """`keyboard HEIGHT`: Android's stock keyboard as high as Folio's, which stands in for it in
+    Android apps (the owner, 2026-12-13: "Is there no way to make this seamless?"). What the
+    helper runs inside Android, run here with stand-ins for Android's `settings` and `cmd`."""
+
+    STANDINS = r"""
+settings() {
+    case "$1 $2 $3" in
+    "get secure default_input_method") echo "$IME" ;;
+    "get secure show_ime_with_hard_keyboard") echo "$SHOW" ;;
+    *) echo "settings $*" >&2 ;;
+    esac
+}
+cmd() {
+    case "$2" in
+    lookup) echo "$HEIGHT" ;;
+    *)
+        echo "cmd $*" >&2
+        case "$REFUSES $*" in
+        "no "*config_default_keyboard_height*) for v; do :; done; HEIGHT=$((v / 256)).0px ;;
+        esac
+        ;;
+    esac
+}
+"""
+
+    LATIN = "com.android.inputmethod.latin/.LatinIME"
+
+    def inside(self, height, ime=LATIN, show="1", now="500.0px", refuses="no"):
+        script = helper_function("keyboard_script", "", height).stdout
+        out = subprocess.run(
+            ["sh", "-euc", self.STANDINS + script],
+            env=dict(os.environ, IME=ime, SHOW=show, HEIGHT=now, REFUSES=refuses),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout.strip(), out.stderr.splitlines()
+
+    def test_sized_to_folio_s(self):
+        said, did = self.inside(792)
+        self.assertEqual(said, "folio")
+        # its strip above the keys is 1 px: the keys get the rest (791 << 8)
+        self.assertTrue(
+            any("config_default_keyboard_height 0x05 0x00031700" in d for d in did), did
+        )
+        self.assertTrue(
+            any("config_suggestions_strip_height 0x05 0x00000100" in d for d in did), did
+        )
+        # Android refuses other characters in an overlay's name
+        for name in re.findall(r"--name (\S+)", "\n".join(did)):
+            self.assertRegex(name, r"^[A-Za-z][A-Za-z0-9_.]*$")
+        # never off in between: the app would jump under the typing
+        self.assertFalse(any("disable" in d for d in did), did)
+        self.assertEqual(did[-1], "cmd overlay enable com.android.shell:FolioKeyboardHeight")
+
+    def test_nothing_to_do_when_it_has_the_height(self):
+        self.assertEqual(self.inside(792, now="791.0px"), ("folio", []))
+
+    def test_no_room_shows_nothing_of_it(self):
+        # Android's own rule with a plugged keyboard: its window comes, empty.
+        said, did = self.inside(0)
+        self.assertEqual(said, "folio")
+        self.assertEqual(did[0], "settings put secure show_ime_with_hard_keyboard 0")
+        # Android's keyboard looks at that setting when its resources change: a height
+        # other than the one it has (500), whatever it is
+        self.assertTrue(
+            any("config_default_keyboard_height 0x05 0x0001f500" in d for d in did), did
+        )
+        self.assertEqual(self.inside(0, show="0"), ("folio", []))
+
+    def test_room_again_after_none(self):
+        _, did = self.inside(792, show="0", now="791.0px")
+        self.assertEqual(did[0], "settings put secure show_ime_with_hard_keyboard 1")
+        # the height is the one it has: off and on is the change
+        self.assertEqual(
+            [d.split()[2] for d in did if d.endswith("com.android.shell:FolioKeyboardHeight")],
+            ["disable", "enable"],
+        )
+
+    def test_another_keyboard_chosen_in_android_is_left_alone(self):
+        gboard = "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+        self.assertEqual(self.inside(792, ime=gboard), ("other", []))
+        # ... and shows: "nothing with a plugged keyboard" was for Folio's
+        self.assertEqual(
+            self.inside(792, ime=gboard, show="0"),
+            ("other", ["settings put secure show_ime_with_hard_keyboard 1"]),
+        )
+
+    def test_a_height_android_did_not_take_is_said(self):
+        # else duo-wc would hide a keyboard of another height
+        self.assertEqual(self.inside(792, refuses="yes")[0], "refused")
+        self.assertEqual(self.inside(0, refuses="yes")[0], "refused")
+
+    def test_the_height_is_checked(self):
+        for good in ("0", "120", "792", "4000"):
+            self.assertEqual(helper_function("check_height", "", good).returncode, 0, good)
+        # below 120 Android's keyboard crashes
+        for bad in ("", "-1", "1", "119", "4001", "07", "x", "792;id", "7 9"):
+            self.assertNotEqual(helper_function("check_height", "", bad).returncode, 0, bad)
+
+
 if __name__ == "__main__":
     unittest.main()

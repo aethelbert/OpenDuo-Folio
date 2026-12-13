@@ -647,6 +647,28 @@ notifications, dock, lock screen client, the overview's card labels) is
     no foreign-toplevel entry, never a panel's front window (the app keeps
     the keyboard focus), no grow-in; `get_state` lists it with
     `"accessory": true`.
+  - **Folio's keyboard in Android apps** (`androidkbd.rs` pure, `waydroid.rs`
+    live; the owner, 2026-12-13: "Is there no way to make this
+    seamless?"). Android's keyboard window comes with a text field and
+    goes with it: the only sign of one Waydroid gives. While Folio draws
+    the keyboard and Android's own stock one is the one chosen inside
+    Android, that window is not drawn and Folio's keyboard shows instead
+    (`android_typing`); its keys reach the app as a plugged keyboard's do,
+    and its put-away button sends Android a Back key, which closes both.
+    The room is Android's to make, or the one display would be resized:
+    its keyboard is sized to what Folio's covers of the app, to the pixel
+    (`room_px`, told by `duo2-android-task keyboard HEIGHT` once the
+    height has settled for 400 ms, and again whenever an Android app
+    opens), and to nothing where Folio's covers none of it (stacked, where
+    the app goes to the upper panel, or floating). Another keyboard chosen
+    inside Android is drawn and left alone, and so is the stock one until
+    the helper has said it is sized. No suggestions and nothing of the
+    words kept: Android does not say whether a field is a password.
+    Tried on the phone (2026-12-13, synthetic touches, Android's Settings):
+    typed into its search side by side and stacked, the list above the
+    keyboard, put away with the button. Not tried: other apps, an app
+    spanning both panels, a keyboard layout other than US (Android reads the
+    key codes with a layout of its own), another keyboard chosen in Android.
   - **Full screen.** Android's caption bar is drawn by Android into the app
     (an app that draws to its top edge, like the Play Store, is covered by
     it), Waydroid never asks for xdg fullscreen, and Android's own maximize

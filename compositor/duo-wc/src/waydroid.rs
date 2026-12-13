@@ -8,7 +8,9 @@
 //! is kept inside its window (after a turn, back from a span).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
@@ -20,6 +22,7 @@ use smithay::wayland::compositor::{get_parent, with_states, with_surface_tree_do
 use tracing::{debug, info};
 
 use crate::android::{self, Candidate, Gone, Sizing};
+use crate::androidkbd::{self, Fitting, Step, Whose};
 use crate::overview::Rect;
 use crate::split::Split;
 use crate::state::{app_id_and_title, window_data, DuoWc, Placement};
@@ -90,6 +93,13 @@ pub struct Android {
     helper: Option<Sender<Vec<String>>>,
     /// The window Android's keyboard window is with (its corner).
     ime_with: Option<u64>,
+    /// Whose keyboard types in Android apps ([`Whose`]), as the helper's
+    /// thread learnt it.
+    whose: Arc<AtomicU8>,
+    /// When Android is told its keyboard's height ([`Fitting`]), and whether
+    /// a timer runs to look again.
+    fitting: Fitting,
+    fitting_timer: bool,
     /// The apps that open in full screen (the user left them there):
     /// [`full_apps_path`].
     full_apps: Vec<String>,
@@ -141,6 +151,11 @@ impl Android {
                 }
             }
         }
+    }
+
+    /// Whose keyboard types in Android apps, as far as known.
+    fn whose(&self) -> Whose {
+        Whose::from_u8(self.whose.load(Ordering::Relaxed))
     }
 
     /// Whether a new window of `package` opens in full screen ([`android::opens_full`]).
@@ -310,6 +325,9 @@ impl DuoWc {
             }
             if kind == AndroidKind::Ime {
                 info!(id = data.id, "Android's keyboard window: it goes with the app typed in");
+                if self.android.whose() == Whose::Unknown {
+                    self.android.fitting.ask_again();
+                }
                 // Not a window of its own in task lists.
                 if let Some(handle) = data.foreign.borrow_mut().take() {
                     self.foreign_toplevels.remove_toplevel(&handle);
@@ -349,6 +367,7 @@ impl DuoWc {
             None => {
                 self.android.rank += 1;
                 *data.android_rank.borrow_mut() = self.android.rank;
+                self.android.fitting.ask_again();
                 if kind == AndroidKind::Task {
                     // Android placed the new task on the display; the fit
                     // below keeps it inside its window's part of a bigger
@@ -930,10 +949,25 @@ impl DuoWc {
         info!(?args, "Android task helper");
         if self.android.helper.is_none() {
             let helper = self.android.cfg.helper.clone();
+            let whose = self.android.whose.clone();
+            // An answer is a turn of the event loop (the keyboard shown may change).
+            let wake = match smithay::reexports::calloop::ping::make_ping() {
+                Ok((ping, source)) => {
+                    let _ = self.loop_handle.insert_source(source, |_, _, _| {});
+                    Some(ping)
+                }
+                Err(_) => None,
+            };
             let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
             let spawned = std::thread::Builder::new().name("android-task".to_owned()).spawn(move || {
                 for args in rx {
-                    run_helper(&helper, &args);
+                    let code = run_helper(&helper, &args);
+                    if args.first().is_some_and(|a| a == "keyboard") {
+                        whose.store(Whose::of_exit(code) as u8, Ordering::Relaxed);
+                        if let Some(wake) = &wake {
+                            wake.ping();
+                        }
+                    }
                 }
             });
             match spawned {
@@ -949,6 +983,91 @@ impl DuoWc {
             tracing::warn!("the Android task helper thread is gone: nothing done");
             self.android.helper = None;
         }
+    }
+
+    /// Whether Folio's keyboard is the one for an Android app's text field
+    /// now (crate::androidkbd): Folio draws the keyboard, Android's stock one
+    /// is sized to it, its window is there (a field wants typing), and an
+    /// Android app has the keyboard focus.
+    pub fn android_typing(&self) -> bool {
+        self.android.whose() == Whose::Folio
+            && self.osk_ours()
+            && self
+                .seat
+                .get_keyboard()
+                .and_then(|k| k.current_focus())
+                .and_then(|s| self.window_for_surface(&s))
+                .is_some_and(|w| self.android_kind(&w).on_display())
+            && self
+                .space
+                .elements()
+                .any(|w| self.android_kind(w) == AndroidKind::Ime && !*window_data(w).minimized.borrow())
+    }
+
+    /// Once per turn of the event loop: Android's keyboard is as high as
+    /// Folio's covers of the app, and not drawn while Folio's stands in for
+    /// it (crate::androidkbd).
+    pub fn android_keyboard_update(&mut self) {
+        if !self.space.elements().any(|w| self.android_kind(w).on_display()) || !self.osk_ours() {
+            return;
+        }
+        let unseen = self.android.whose() == Whose::Folio;
+        let mut changed = false;
+        for ime in self.space.elements().filter(|w| self.android_kind(w) == AndroidKind::Ime) {
+            changed |= window_data(ime).unseen.replace(unseen) != unseen;
+        }
+        if changed {
+            info!(unseen, "Android's keyboard: Folio's in its place");
+            self.queue_redraw_all();
+        }
+        if self.osk_adjusting() {
+            return; // its size under a finger: once it is let go
+        }
+        let Some(px) = self.android_keyboard_px() else {
+            return;
+        };
+        match self.android.fitting.step(px, Instant::now()) {
+            Step::Nothing => {}
+            Step::Tell(px) => self.android_helper(&["keyboard", &px.to_string()]),
+            Step::Wait(left) => {
+                if !self.android.fitting_timer {
+                    self.android.fitting_timer = true;
+                    let timer = Timer::from_duration(left);
+                    let armed = self.loop_handle.insert_source(timer, |_, _, state: &mut DuoWc| {
+                        state.android.fitting_timer = false;
+                        TimeoutAction::Drop // the turn it makes looks again
+                    });
+                    self.android.fitting_timer = armed.is_ok();
+                }
+            }
+        }
+    }
+
+    /// How high Android's keyboard is to be for the Android app in front (the
+    /// one typed in first), Android px. None: no such app on a panel now.
+    fn android_keyboard_px(&self) -> Option<u32> {
+        let typed = self
+            .seat
+            .get_keyboard()
+            .and_then(|k| k.current_focus())
+            .and_then(|s| self.window_for_surface(&s))
+            .filter(|w| self.android_kind(w).on_display());
+        let app = typed.or_else(|| {
+            self.space
+                .elements()
+                .rev()
+                .find(|w| self.android_kind(w).on_display() && !self.is_minimized(w))
+                .cloned()
+        })?;
+        let rect = self.android_own_rect(&app)?;
+        let output = match &*window_data(&app).placement.borrow() {
+            Placement::Output(name) => name.clone(),
+            Placement::Span => self.keyboard_output()?.name(),
+        };
+        // Android's keyboard ends where its display does, which is the size of the
+        // biggest window's (crate::android).
+        let bottom = rect.loc.y + self.android_display_size()?.1;
+        Some(androidkbd::room_px(bottom as f64, self.osk_top_over(&output), self.scale))
     }
 
     /// Put Android's keyboard window where the Android window being typed
@@ -1029,7 +1148,8 @@ impl DuoWc {
 }
 
 /// One call of the root helper (sudo -n), waited for, its outcome logged.
-fn run_helper(helper: &str, args: &[String]) {
+/// -> its exit status.
+fn run_helper(helper: &str, args: &[String]) -> Option<i32> {
     match std::process::Command::new("sudo")
         .arg("-n")
         .arg(helper)
@@ -1037,14 +1157,23 @@ fn run_helper(helper: &str, args: &[String]) {
         .stdin(std::process::Stdio::null())
         .output()
     {
-        Ok(out) if out.status.success() => debug!(?args, "Android task helper done"),
-        Ok(out) => tracing::warn!(
-            ?args,
-            status = ?out.status,
-            stderr = %String::from_utf8_lossy(&out.stderr).trim(),
-            "Android task helper failed"
-        ),
-        Err(err) => tracing::warn!(?err, "Android task helper could not run"),
+        Ok(out) if out.status.success() => {
+            debug!(?args, "Android task helper done");
+            Some(0)
+        }
+        Ok(out) => {
+            tracing::warn!(
+                ?args,
+                status = ?out.status,
+                stderr = %String::from_utf8_lossy(&out.stderr).trim(),
+                "Android task helper failed"
+            );
+            out.status.code()
+        }
+        Err(err) => {
+            tracing::warn!(?err, "Android task helper could not run");
+            None
+        }
     }
 }
 

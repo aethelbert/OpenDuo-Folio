@@ -223,7 +223,11 @@ impl DuoWc {
         if self.osk_away.away.as_ref() == Some(&client) {
             return None;
         }
-        self.textspy.enabled_of(&client)?;
+        // An Android app's field says nothing to Wayland: Android's keyboard coming is
+        // the sign (crate::androidkbd).
+        if self.textspy.enabled_of(&client).is_none() && !self.android_typing() {
+            return None;
+        }
         self.keyboard_output().map(|o| o.name())
     }
 
@@ -241,6 +245,11 @@ impl DuoWc {
         let Some(client) = self.keyboard_focus_client() else {
             return false;
         };
+        if self.android_typing() {
+            // Android closes its keyboard (its Back key), and Folio's goes with it.
+            tracing::info!("the keyboard put away by its owner: Android closes its own");
+            return crate::input::back_key(self);
+        }
         tracing::info!("the keyboard put away by its owner, until the text field is tapped");
         self.osk_away.watch = None;
         self.osk_away.away = Some(client);
