@@ -581,6 +581,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Bug reports with personal identifiers masked.
 
 ### Fixed
+- The camera app stayed black once another program had looked at the cameras
+  (Chatty does each time it starts): the sensors share one input, and
+  libcamera did not notice that it had been turned to another sensor. Fixed
+  in the libcamera packages (0.7.2-1~duo2.4). Tried on the phone with the new
+  library beside the installed one: all four cameras start and deliver frames;
+  not yet with the packages installed.
 - An app brought forward again covered its own dialog: pressed twice more,
   the camera app hid the portal's question whether it may use the camera, and
   waited for ever. A window now brings its dialogs with it, the portal's too

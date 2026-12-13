@@ -45,6 +45,16 @@ not define). The SoC side is the Titan 580 (CAMSS SM8350).
 - **Reported `ExposureTime`** in binned modes was twice the real one (the soft
   IPA computed the line length from the full-resolution mode); patched in the
   libcamera packages. AGC works in lines, so only the reported value was off.
+- **Only black after another program looked at the cameras.** All four
+  sensors go through the same CSID, which takes one at a time. libcamera set
+  up only the links that its own notes said were wrong, and another program's
+  libcamera changes them too: listing the cameras is enough (Chatty does it
+  each time it starts). PipeWire, which stays open, then got `Failed to setup
+  link ... Device or resource busy` for every camera but the last one listed.
+  Patched in the libcamera packages (`~duo2.4`): all the links are set each
+  time. Tried on the phone with the new library from a folder of its own (all
+  four cameras start after another program listed them, and deliver frames);
+  not yet installed there, so not tried through PipeWire.
 - **Probe race.** At boot the four sensors probe at once on two CCIs; one
   read can time out, and a missing sensor stalled the whole CAMSS media graph.
   The `imx48x` driver therefore rereads three times, then returns

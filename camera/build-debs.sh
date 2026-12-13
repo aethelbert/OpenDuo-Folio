@@ -6,7 +6,8 @@
 #     rebuilt for trixie (as trixie-backports did with 0.7.1: without the
 #     TensorFlow Lite build dependency) with camera/libcamera/patches/ on top
 #     (the AWB statistics fix from 0.8, the IMX481 / IMX563 sensor helpers,
-#     properties and tuning files): version 0.7.2-1~duo2.N.
+#     properties and tuning files, links set up whatever another program left):
+#     version 0.7.2-1~duo2.N.
 #     trixie's 0.4.0 has the AWB black level bug that tints every picture
 #     green, and no sensor helper for our sensors.
 #   pipewire 1.4.2: trixie's own source, unchanged, rebuilt against that
@@ -27,7 +28,7 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$R/out/camera-debs
 W=$R/out/camera-debs-build
 JOBS=${JOBS:-12}
-LC_REV=0.7.2-1~duo2.3
+LC_REV=0.7.2-1~duo2.4
 PW_REV=1.4.2-1+duo2.1
 POOL=http://deb.debian.org/debian/pool/main
 
@@ -85,7 +86,8 @@ rm -f "$LS/debian/python3-libcamera.install"
     "Build-depend on EGL and GLES (the software ISP's GPU path; qt6-base-dev brought them)." \
     "Patches from camera/libcamera/patches: AWB statistics without saturated pixels (from 0.8)," \
     "  IMX481 and IMX563 sensor helpers, properties and tuning files, a faster soft AGC," \
-    "  the soft IPA takes the configured mode's sensor information."
+    "  the soft IPA takes the configured mode's sensor information," \
+    "  another program looking at the cameras no longer leaves them unusable."
   cat "$LS/debian/changelog"; } >"$LS/debian/changelog.new"
 mv "$LS/debian/changelog.new" "$LS/debian/changelog"
 

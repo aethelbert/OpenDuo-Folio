@@ -1,0 +1,74 @@
+From ed344af269bad2fd6ba5f8715b335f485b6a0fc4 Mon Sep 17 00:00:00 2001
+From: duo2-os <duo2-os@localhost>
+Date: Sun, 13 Dec 2026 19:12:38 +1100
+Subject: [PATCH 7/7] libcamera: simple: Don't trust the cached link flags
+
+setupLinks() disables and enables only the links whose cached flags say
+that they need it. The flags are read once, when the media device is
+opened, and then follow what this process does. A second process changes
+the links behind its back: creating a camera manager is enough, as
+init() sets up the links of every camera in turn.
+
+On the Surface Duo 2 all four sensors go through the same CSID, whose
+sink pad takes one link at a time. PipeWire keeps a camera manager open.
+Once another program had listed the cameras, the last camera's link was
+left enabled, PipeWire thought it disabled, and enabling the link of the
+camera it wanted failed:
+
+  Failed to setup link 'msm_csiphy5'[1] -> 'msm_csid0'[0]: Device or
+  resource busy
+
+The other way round, a link that another process disabled is taken for
+enabled.
+
+Set all the links that aren't immutable. The kernel returns early when a
+link is already in the requested state, also while it is streaming.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/libcamera/pipeline/simple/simple.cpp | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 453d6e1..e1d1cb2 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -772,6 +772,11 @@ int SimpleCameraData::setupLinks()
+ 	 * need to process the link in the context of the sink entity, so
+ 	 * record the source link of the current entity as the sink link of the
+ 	 * next entity, and skip the first entity in the loop.
++	 *
++	 * The link flags are those of the last time this process set them up.
++	 * Another process may have changed the links since then (creating a
++	 * camera manager is enough, see init()), so don't rely on them to skip
++	 * a link: the kernel ignores a request that changes nothing.
+ 	 */
+ 	MediaLink *sinkLink = nullptr;
+ 
+@@ -795,16 +800,16 @@ int SimpleCameraData::setupLinks()
+ 				if (link == sinkLink)
+ 					continue;
+ 
+-				if ((link->flags() & MEDIA_LNK_FL_ENABLED) &&
+-				    !(link->flags() & MEDIA_LNK_FL_IMMUTABLE)) {
+-					ret = link->setEnabled(false);
+-					if (ret < 0)
+-						return ret;
+-				}
++				if (link->flags() & MEDIA_LNK_FL_IMMUTABLE)
++					continue;
++
++				ret = link->setEnabled(false);
++				if (ret < 0)
++					return ret;
+ 			}
+ 		}
+ 
+-		if (!(sinkLink->flags() & MEDIA_LNK_FL_ENABLED)) {
++		if (!(sinkLink->flags() & MEDIA_LNK_FL_IMMUTABLE)) {
+ 			ret = sinkLink->setEnabled(true);
+ 			if (ret < 0)
+ 				return ret;
+-- 
+2.56.1
+
