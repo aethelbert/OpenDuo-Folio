@@ -82,6 +82,8 @@ class Weather(unittest.TestCase):
             weather_line(("21 \u00b0C", "Clear sky, Lisbon"), True), "21 \u00b0C clear sky"
         )
         self.assertEqual(weather_line(("21 \u00b0C", ""), True), "21 \u00b0C")
+        # the station says nothing of the sky: not "unknown", and not the place's name
+        self.assertEqual(weather_line(("21 \u00b0C", ", Lisbon"), True), "21 \u00b0C")
         self.assertIsNone(weather_line(("21 \u00b0C", "Clear"), False))
         self.assertIsNone(weather_line(("--", ""), True))
         self.assertIsNone(weather_line(None, True))

@@ -1106,7 +1106,8 @@ impl DuoWc {
             .find(|s| s.has(id))
             .and_then(|s| s.partner(id))
             .and_then(|p| self.window_by_id(p));
-        for w in std::iter::once(window.clone()).chain(partner) {
+        let dialogs = self.dialogs_over(window);
+        for w in std::iter::once(window.clone()).chain(partner).chain(dialogs) {
             if !self.is_minimized(&w) {
                 continue;
             }

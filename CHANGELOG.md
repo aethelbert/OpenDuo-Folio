@@ -476,9 +476,9 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   containers, the simulator in all seven themes and stacked. Tried on the
   phone side by side with a scripted key device: the screenshot, its card, the
   menu, both double presses, the locked phone, the two Settings pages, the
-  AM/PM clocks and two made-up alarms. Not tried: the real keys, Restart and
-  Power off from the new menu, a camera app (none is installed), an alarm
-  ringing.
+  AM/PM clocks and two made-up alarms, and GNOME Snapshot opened by the double
+  press, also from a dark, locked phone. Not tried: the real keys, Restart and
+  Power off from the new menu, an alarm ringing.
 - The Journal opens on a page of today, always, and shows nothing but the
   page: no pens, eraser or arrows ("⋯" in the heading brings what is not in
   the pen's menu), and the hinge's tab only while something is clipped.
@@ -581,6 +581,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Bug reports with personal identifiers masked.
 
 ### Fixed
+- An app brought forward again covered its own dialog: pressed twice more,
+  the camera app hid the portal's question whether it may use the camera, and
+  waited for ever. A window now brings its dialogs with it, the portal's too
+  (which name no parent), also back from home. Tried on the phone with GNOME
+  Snapshot and the question unanswered.
+- The power key's double press found no camera app installed since the app
+  drawer was last opened: it looks at the installed apps again now.
+- Today said "27 °C unknown" when the weather station reports no sky; it shows
+  the temperature alone.
 - A time zone set while the phone runs shows at once everywhere: the taskbar,
   the shade and the Journal's page of today kept the zone they had started
   with. Tried on the phone (UTC and back, the taskbar and Today's clock).

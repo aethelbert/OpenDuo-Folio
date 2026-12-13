@@ -12,10 +12,9 @@ EVERY_S = 30 * 60
 
 
 def describe(temp, sky, place):
-    """The widget's two lines from libgweather's strings (any may be None)."""
-    first = temp or "--"
-    second = ", ".join(part for part in (sky, place) if part)
-    return first, second
+    """The widget's two lines from libgweather's strings (any may be None): the temperature,
+    and "sky, place" (the sky before the comma, empty when it is not known)."""
+    return temp or "--", "%s, %s" % (sky or "", place) if place else sky or ""
 
 
 class Weather:
@@ -92,7 +91,9 @@ class Weather:
             place = (
                 location.get_city_name() or location.get_name() if location is not None else None
             )
-            self.lines = describe(info.get_temp_summary(), info.get_sky(), place)
+            # a station that says nothing of the sky: get_sky is the word "Unknown" then
+            sky = info.get_sky() if info.get_value_sky()[0] else None
+            self.lines = describe(info.get_temp_summary(), sky, place)
             self.icon = info.get_symbolic_icon_name() or "weather-few-clouds-symbolic"
         except (GLib.Error, AttributeError, TypeError) as e:
             print("duo-shell: weather: %s" % e, flush=True)

@@ -4,8 +4,9 @@
 //! The first file with a desktop ID wins (the user's own over the system's); entries that ask
 //! not to be shown (`NoDisplay`, `Hidden`, another desktop's `OnlyShowIn`, GNOME in
 //! `NotShowIn`: the session counts as GNOME, as duo-shell does) are left out. The list is A to
-//! Z by name. It is read again when the drawer opens after a folder's time changed (an app
-//! installed or removed). Pure apart from the reads.
+//! Z by name. It is read again after a folder's time changed (an app installed or removed):
+//! when the drawer opens, and when the power key's double press looks for its app. Pure apart
+//! from the reads.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -142,6 +143,15 @@ pub struct Apps {
 }
 
 impl Apps {
+    /// `apps` read, or read again when an app came or went since. Whether it was.
+    pub fn freshen(apps: &mut Option<Apps>, dirs: &[PathBuf], lang: &str) -> bool {
+        let due = apps.as_ref().is_none_or(|a| a.stale());
+        if due {
+            *apps = Some(Apps::scan(dirs, lang));
+        }
+        due
+    }
+
     /// The apps in `dirs`' `applications` folders.
     pub fn scan(dirs: &[PathBuf], lang: &str) -> Apps {
         let mut seen = std::collections::HashSet::new();
@@ -335,6 +345,22 @@ mod tests {
         assert!(none.stale());
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn an_app_installed_since_the_list_was_read_is_found() {
+        let dir = temp("fresh");
+        write(&dir, "a.desktop", &entry("A", ""));
+        let dirs = std::slice::from_ref(&dir);
+        let mut apps = None;
+        assert!(Apps::freshen(&mut apps, dirs, "C"), "read the first time");
+        assert!(!Apps::freshen(&mut apps, dirs, "C"), "not again while nothing changed");
+        write(&dir, "camera.desktop", &entry("Camera", ""));
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::open(dir.join("applications")).unwrap().set_modified(later).unwrap();
+        assert!(Apps::freshen(&mut apps, dirs, "C"));
+        assert!(apps.unwrap().get("camera.desktop").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

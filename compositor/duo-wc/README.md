@@ -1741,11 +1741,12 @@ It leaves by itself after 8 s with the pen away.
 - Tried (2026-12-13) on the phone side by side, with a scripted key device and
   scripted touches: both orders of the keys, Delete, Annotate with a stroke and
   Done, the menu and its Lock, the menu and a screenshot on a locked phone
-  (without a PIN), a single press, the double press open (lit and dark), the
+  (without a PIN), a single press, the double press open (lit, dark and
+  locked: GNOME Snapshot opens, as far as the portal's question), the
   torch on and off with the phone told it is shut, a choice changed in Settings.
   Stacked, the seven themes, and the other choices in the simulator only. Not
   tried: the real keys under a finger, a really folded phone, Restart and Power
-  off from the menu, an installed camera app, a lock with a PIN.
+  off from the menu, a lock with a PIN.
 
 ### X11 apps (Xwayland, 2026-11-16)
 

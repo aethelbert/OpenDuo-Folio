@@ -7,7 +7,9 @@
 //! It goes on ONE panel ([`dialog_panel`]): its parent's; for a parent that
 //! spans both, the panel the user touched last (where the button that opened
 //! it is), else the one with more room; never across the hinge, whatever the
-//! pose would do with a new window.
+//! pose would do with a new window. A window that comes forward brings its
+//! dialogs in front of it ([`over`]): an app started again while the portal
+//! asks whether it may use the camera must not cover the question.
 //!
 //! It is configured to at most that panel's room (the panel less the status
 //! bar, a taskbar dock and the on-screen keyboard), smaller where its own
@@ -45,6 +47,22 @@ pub const PORTAL_APP_IDS: &[&str] = &[
 /// Whether an app id is a portal backend's.
 pub fn is_portal_app(app_id: Option<&str>) -> bool {
     app_id.map(|id| PORTAL_APP_IDS.iter().any(|p| p.eq_ignore_ascii_case(id))).unwrap_or(false)
+}
+
+/// The dialogs that stay in front of window `id`, back to front, their own dialogs in front of
+/// them. `links`: every dialog with the window it belongs to, in stacking order.
+pub fn over(id: u64, links: &[(u64, u64)]) -> Vec<u64> {
+    let mut found = Vec::new();
+    let mut waiting = vec![id];
+    while let Some(owner) = waiting.pop() {
+        if owner != id {
+            found.push(owner);
+        }
+        // (clients that name each other as parents must not turn this round for ever)
+        let own = links.iter().rev().filter(|(d, o)| *o == owner && *d != id && !found.contains(d));
+        waiting.extend(own.map(|(d, _)| *d));
+    }
+    found
 }
 
 /// Where a dialog's parent is.
@@ -235,6 +253,19 @@ mod tests {
         let single = [("DSI-1", ROOM1)];
         let parent = Parent::Panel("DSI-2".into());
         assert_eq!(dialog_panel(&parent, Some("DSI-1"), &single).as_deref(), Some("DSI-1"));
+    }
+
+    #[test]
+    fn a_window_comes_forward_with_the_dialogs_it_waits_for() {
+        // the camera app (1) and the question about it (2); another app (3) with none
+        assert_eq!(over(1, &[(2, 1)]), vec![2]);
+        assert_eq!(over(3, &[(2, 1)]), Vec::<u64>::new());
+        // a dialog's own dialog in front of it, in stacking order among equals
+        assert_eq!(over(1, &[(5, 4), (4, 1), (6, 1)]), vec![4, 5, 6]);
+        // the dialog itself raised brings only what is over it
+        assert_eq!(over(4, &[(5, 4), (4, 1), (6, 1)]), vec![5]);
+        // clients that name each other as parents end it
+        assert_eq!(over(1, &[(2, 1), (1, 2)]), vec![2]);
     }
 
     #[test]

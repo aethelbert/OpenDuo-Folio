@@ -243,7 +243,8 @@ impl DuoWc {
     }
 
     /// Bring a window to the front of its panel; if it is half of a split in
-    /// force, its partner comes along just behind it.
+    /// force, its partner comes along just behind it, and its dialogs in front
+    /// of it.
     pub fn raise_window(&mut self, window: &Window, activate: bool) {
         let id = window_data(window).id;
         let partner = self
@@ -259,6 +260,9 @@ impl DuoWc {
             self.space.raise_element(&partner, false);
         }
         self.space.raise_element(window, activate);
+        for dialog in self.dialogs_over(window) {
+            self.space.raise_element(&dialog, activate);
+        }
         // Android's keyboard stays in front of the app typed in.
         self.follow_android_ime();
     }

@@ -171,6 +171,9 @@ pub struct WindowData {
     /// The launcher's hint that placed it: given back if it goes at once
     /// ([`crate::front::gives_hint_back`]: Waydroid's first window).
     pub hint: RefCell<Option<LaunchHint>>,
+    /// A portal's window without a parent: the window (its id) that was in front on its panel
+    /// when it came, the app it asks for ([`crate::dialog::over`]).
+    pub asks_for: std::cell::Cell<Option<u64>>,
 }
 
 impl WindowData {
@@ -207,6 +210,7 @@ impl WindowData {
             fit_from: RefCell::new(None),
             launched: RefCell::new(hint.is_some()),
             hint: RefCell::new(hint),
+            asks_for: std::cell::Cell::new(None),
         }
     }
 }
@@ -2845,8 +2849,12 @@ impl DuoWc {
             return;
         };
         let data = window_data(window);
+        if parent.is_none() && data.asks_for.get().is_none() {
+            data.asks_for.set(self.output_by_name(&panel).and_then(|o| self.front_but(&o, window)));
+        }
         info!(
             id = data.id,
+            asks_for = data.asks_for.get(),
             parent = ?parent.as_ref().map(|p| window_data(p).id),
             ?parent_place,
             panel,
@@ -2858,6 +2866,37 @@ impl DuoWc {
         self.space.raise_element(window, true);
         self.refresh_keyboard_focus();
         self.queue_redraw_all();
+    }
+
+    /// The window in front on a panel, `window` aside (its id).
+    fn front_but(&self, output: &Output, window: &Window) -> Option<u64> {
+        self.space
+            .elements()
+            .rev()
+            .filter(|w| *w != window && self.is_on(w, output))
+            .find(|w| !self.is_minimized(w) && !self.is_accessory(w))
+            .map(|w| window_data(w).id)
+    }
+
+    /// The dialogs that stay in front of a window, back to front ([`crate::dialog::over`]).
+    pub(crate) fn dialogs_over(&self, window: &Window) -> Vec<Window> {
+        let links: Vec<(u64, u64)> = self
+            .space
+            .elements()
+            .filter(|w| self.is_dialog(w))
+            .filter_map(|w| {
+                let parent = w
+                    .toplevel()
+                    .and_then(|t| t.parent())
+                    .and_then(|p| self.window_for_surface(&p))
+                    .or_else(|| self.x11_parent(w))
+                    .map(|p| window_data(&p).id)
+                    .or(window_data(w).asks_for.get())?;
+                Some((window_data(w).id, parent))
+            })
+            .collect();
+        let over = crate::dialog::over(window_data(window).id, &links);
+        over.into_iter().filter_map(|id| self.window_by_id(id)).collect()
     }
 
     /// The output a window in Android full screen is cut to (its caption
@@ -2901,9 +2940,8 @@ impl DuoWc {
             self.place_all();
         }
         self.place(window);
-        self.space.raise_element(window, true);
-        // Android's keyboard goes along with the app typed in.
-        self.follow_android_ime();
+        // (its dialogs and Android's keyboard go along)
+        self.raise_window(window, true);
         self.refresh_keyboard_focus();
         self.queue_redraw_all();
     }

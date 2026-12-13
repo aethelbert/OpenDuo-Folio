@@ -583,13 +583,15 @@ impl DuoWc {
         Box::new(move |id: &str| icon_key(id, px, shape))
     }
 
+    fn dock_apps_fresh(&mut self) {
+        let lang = std::env::var("LANG").unwrap_or_default();
+        Apps::freshen(&mut self.dock.apps, &crate::apps::data_dirs(), &lang);
+    }
+
     /// The settings and the app list, read again when changed; the icon thread started.
     fn dock_refresh(&mut self) {
         let mtime = dockprefs::mtime();
-        if self.dock.apps.as_ref().is_none_or(|a| a.stale()) {
-            let lang = std::env::var("LANG").unwrap_or_default();
-            self.dock.apps = Some(Apps::scan(&crate::apps::data_dirs(), &lang));
-        }
+        self.dock_apps_fresh();
         if self.dock.prefs_mtime != mtime || self.dock.prefs_mtime.is_none() {
             let apps = self.dock.apps.as_ref();
             let installed = |id: &str| apps.is_some_and(|a| a.get(id).is_some());
@@ -781,12 +783,13 @@ impl DuoWc {
         }
     }
 
-    /// Start an app, or bring its window forward when it has one.
-    /// Whether `app` (its desktop file's name) is there to launch.
-    pub fn dock_has_app(&self, app: &str) -> bool {
+    /// Whether `app` (its desktop file's name) is there to launch, installed just now or not.
+    pub fn dock_has_app(&mut self, app: &str) -> bool {
+        self.dock_apps_fresh();
         self.dock.apps.as_ref().is_some_and(|a| a.get(app).is_some())
     }
 
+    /// Start an app, or bring its window forward when it has one.
     pub fn dock_launch(&mut self, app: &str, output: &str) {
         self.dock_hide("an app was chosen");
         let apps = self.dock.apps.as_ref().map(|a| a.list.clone()).unwrap_or_default();
