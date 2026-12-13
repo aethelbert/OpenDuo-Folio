@@ -1351,45 +1351,60 @@ edge facing the hinge starting nothing while one from the outer side edge went b
 tap bringing the shade. Not seen: the float mid-way (a screenshot comes too late for it) and the
 old short stop with a real finger.
 
-## Folio's look: corners and colours
+## Folio's look: the themes
 
-Everything duo-wc draws for Folio (the shade, the app drawer, the keyboard,
-multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
+Everything duo-wc draws for Folio (the notifications' sheet, the taskbar, the app drawer, the
+keyboard, multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs` (which
+theme, its colours) and `material.rs` (what a thing of it is made of):
 
-- **One corner radius**, `CORNER` = 8 logical px (the owner, 2026-11-21: the corners "should all
-  be 8px", they felt haphazard). What is square on purpose stays square (windows, multitasking
-  cards, the glass over a whole panel); a shape smaller than two corners (a slider's track, a
-  dot) rounds to its half.
-- **The interface's colours** by role (background, surface, raised, text, muted, accent,
-  attention), Mica's by default (`Palette::MICA`, design E "Fluent and modern paper", the
-  owner's choice on 2026-12-12: #EEEAE6 ground, #FAF8F4 surfaces, #FFFDFA cards, #141414 text,
-  the Fluent board's blue #005FB8 accent; a file that says Mica with the first, vermilion
-  #C43D18 accent reads as the blue), from `~/.config/duo-folio/colours.json`, which Duo
-  Settings > Appearance > Interface colours writes (presets Mica, Mica dark (`Palette::MICA_DARK`: #202020
-  ground, #2B2B2B surfaces, #323232 cards, white text, #60CDFF accent; Settings' Dark and Light
-  switch Mica and Mica dark), Night, Ink, Forest, Plum, Ember, Paper, or each colour by hand).
-  duo-wc looks at the file at most every 2 s and draws again in the new colours (the keyboard,
-  the drawer, the shade, the taskbar, the app icons' plates and its tinted icons); a role the
-  file lacks or gets wrong keeps the default's. Text on a fill of the accent or the attention
-  colour (the shade's switches that are on, the keyboard's pressed keys and buttons) is
-  white or black, whichever reads better on it (`look::on`): white on Mica's blue, black on Mica
-  dark's light blue. On a light palette multitasking frosts the home screen instead of darkening
-  it.
-- **App icons** sit on a rounded plate (`Shape::Squircle`, the default now) in the interface's
-  card colour with a hairline (`appicons::plate_colours`), so every app has the same shape and
-  ground whoever drew its icon; the cache's names include the plate's colours. Folio's own screens and the apps' look follow the same file
-  (shell/duo-folio `tokens.apply_colours`); the Journal's paper, the keyboard's Paper theme and
-  the pens keep their own colours.
+- **The theme** comes from `~/.config/duo-folio/colours.json`, which only Duo Settings >
+  Appearance writes (`duosettings/colourprefs.py` has the table of the themes): its name, light
+  or dark, and the colours by role (background, surface, raised, text, muted, accent, attention).
+  duo-wc looks at the file at most every 2 s and draws everything again in it; what the file
+  lacks or gets wrong is the default's. Folio's own screens and the apps' look follow the same
+  file (shell/duo-folio `tokens.apply_colours`).
 
-Tried on the phone (2026-11-21, stacked): the shade and the drawer at 8 px, Plum written through
-Settings' module reaching the shade, the drawer, Today and the bar within seconds and the apps'
-stylesheet, and back to Night when the file went. Not tried: the Paper preset on the phone, a
-colour picked in Settings by hand on the phone (tried in Settings' GTK test), the keyboard in
-other colours.
+  | Theme | Corners | Type (text, large) | Made of |
+  |---|---|---|---|
+  | Fluent (the default) | 8 px | Open Sans, its semibold | flat layers, thin edges, glass over a window |
+  | Skeuomorphic | 10 px | Liberation Sans, its bold | linen, glossy buttons, engraved labels |
+  | Neumorphic | 15 px | Manrope, its bold | one soft ground, pushed out or pressed in |
+  | Courier | 5 px | Inter, EB Garamond | warm paper and ink: Folio's look before this one |
+  | Classic 9x | 0 | DejaVu Sans Condensed, its bold | grey bevels, a title bar, sunken wells |
+  | Metro | 0 | Open Sans, its light | flat colour and large thin type, no edges |
+  | Ink | 3 px | JetBrains Mono, its bold | black lines on white (or white on black) |
+
+  Segoe UI is not free to ship; Open Sans is by the same designer. The fonts are Debian's
+  (`glyphs.rs` names the files); a missing one falls back to the next there is.
+- **A thing says what it is, not how it looks**: an `Item::Box` carries a `Skin` (a sheet, a
+  button, one that is on, a well, a knob...) and `material::make` turns it into the theme's boxes
+  for the one box shader (`fx.rs`): its fill, edges, gloss, bevels, grain and up to two shadows
+  under it. Everything stays drawn by the GPU; the keyboard of Neumorphic is the heaviest (three
+  boxes to a key).
+- **Corners** are the theme's: a radius is written for Fluent's 8 px (`CORNER`) and
+  `look::round` scales it. What is square on purpose stays square (windows, multitasking cards),
+  a small shape (a slider's track, a dot) rounds to its half.
+- **Text on a fill** of the accent or the attention colour is white or black, whichever reads
+  better on it (`look::on`): white on Fluent's blue, black on its dark theme's light blue.
+- **Glass** (the blur behind the sheet and the drawer) only in Fluent; the taskbar takes the colour
+  of the app beside it only in Fluent and Metro.
+- **App icons** sit on a plate in the theme's card colour (`appicons::plate_colours`), so every
+  app has the same shape and ground whoever drew its icon; the cache's names include the colours.
+- **Dark** is a button in the notifications' sheet, beside the brightness: it runs
+  `duo-appearance now dark|light`, which switches the interface, GTK, Qt and Android apps.
+
+Tried on the phone (2026-12-13, side by side, synthetic taps): Fluent light and dark, Skeuomorphic
+and Neumorphic chosen in Settings, each taken at once by the taskbar, the sheet, Folio's screens
+and Settings' own window; the Dark button (the interface followed 27 ms after the tap, the open
+Settings window with it); the Neumorphic keyboard typed on; multitasking in Neumorphic, 45 to 49
+frames each way, gaps of 11.4 ms at most, none late. All seven, light and dark, in the simulator:
+the sheet, the taskbar, the drawer, multitasking, the keyboard. Not tried on the phone: the other
+four themes, a real finger, the panels stacked, Android apps following (Android was stopped),
+Automatic at its time. Laptop mode in another theme than Fluent was not looked at anywhere.
 ## Folio's notification shade (2026-12-13)
 
 With Folio as the shell duo-wc draws and drives the notification shade itself (`shadestate.rs`,
-with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`): a paper sheet that floats out of
+with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`): a sheet that floats out of
 the taskbar's clock over one panel, the page beside it still in view (the canvas's "B: Out of the
 clock", the owner, 2026-12-13). It replaces the shade of 2026-11-21, which covered both panels with
 notes on one and settings on the other (`docs/superpowers/specs/2026-11-21-folio-shade-rust-design.md`).
@@ -1398,10 +1413,10 @@ notes on one and settings on the other (`docs/superpowers/specs/2026-11-21-folio
   (`shadeview::place`): stacked 396 x 522 px at the top beside the strip, side by side 430 x 600 px
   above it at the right, smaller on a smaller panel. Its size stays as notifications go, so the
   switches do not move under the finger.
-- **What.** The date in the serif of Folio's screens (`glyphs::SERIF`, EB Garamond) and Clear all;
+- **What.** The date in the theme's large type and Clear all;
   the notifications, the newest first (icon, title, one line of text, the app and the time, a
   cross), what plays as the last row; brightness, with the sun beside it switching the automatic
-  brightness (in the accent while on); and eight switches in one row: Wi-Fi, Bluetooth, mobile
+  brightness (in the accent while on), and dark or light for everything beside that; and eight switches in one row: Wi-Fi, Bluetooth, mobile
   data, airplane mode, do not disturb, the torch, automatic rotation, finger writing. No buttons of
   the notifications' own: a tap opens one.
 - **Coming and going.** A tap on the clock brings it and puts it away. A swipe down from the top

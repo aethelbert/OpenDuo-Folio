@@ -1,91 +1,100 @@
-"""The Folio look for every app the phone runs, from Folio's tokens (one palette):
+"""The Folio look for every app the phone runs, from Folio's theme (one palette, one type):
 
-- GTK 4 and libadwaita apps: ~/.config/gtk-4.0/gtk.css (libadwaita's colour variables and the
-  older @define-color names): the interface's own colours for the style they are (light with
-  Mica, the default), Night's or Paper's for the other one; duo-appearance keeps choosing which
-  style, and Settings brings it along with the colours chosen;
+- GTK 4 and libadwaita apps: ~/.config/gtk-4.0/gtk.css: libadwaita's colour variables, the
+  theme's corners and type, and what its buttons, fields and cards are made of (material.py).
+  The colours are the theme's light ones in a light app and its dark ones in a dark app, also
+  while it runs (`live`): duo-appearance says which;
 - GTK 3 apps (and what follows GTK 3's colours: Firefox's widgets, Chromium in GTK mode):
   ~/.config/gtk-3.0/gtk.css, in the interface's colours;
-- Qt and KDE apps: ~/.config/kdeglobals [Colors:*], in the interface's colours;
-- no window buttons in title bars (the gestures close and move windows) and Folio's type, through
-  gsettings; the values before are kept and put back by `remove`.
+- Qt and KDE apps: ~/.config/kdeglobals [Colors:*] and the font, as the interface is;
+- no window buttons in title bars (the gestures close and move windows) and the theme's type,
+  through gsettings; the values before are kept and put back by `remove`.
 
 `apply` keeps any file of the owner's it replaces as NAME.before-folio and `remove` puts it
-back. Stdlib only, run as the GUI user (duo-folio-theme).
+back; `refresh` writes it all again when the theme is another. Stdlib only, run as the GUI user
+(duo-folio-theme).
 """
 
 import json
 import pathlib
 from collections.abc import Callable
 
-from . import tokens
+from . import material, style, tokens
 
 MARK = "/* Folio theme (shell/duo-folio, duo-folio-theme): written by Folio, removed by it */\n"
 FILES = (".config/gtk-4.0/gtk.css", ".config/gtk-3.0/gtk.css", ".config/kdeglobals")
 STATE = ".local/state/duo-folio/theme.json"
-SETTINGS = (
-    ("org.gnome.desktop.wm.preferences", "button-layout", ":"),
-    ("org.gnome.desktop.interface", "font-name", "'Inter 11'"),
-)
-FONT = "Inter, Manrope, Cantarell, sans-serif"
+
+
+def settings() -> tuple:
+    """(schema, key, value) of what goes through gsettings."""
+    family = tokens.LOOK.font
+    size = 10 if "Mono" in family else 11  # its letters are wide
+    return (
+        ("org.gnome.desktop.wm.preferences", "button-layout", ":"),
+        ("org.gnome.desktop.interface", "font-name", "'%s %d'" % (family, size)),
+    )
+
+
+def palette(t: dict) -> dict:
+    """An app's colours from a scheme's tokens (tokens.all_tokens): on a light ground the content
+    and the cards are its brightest colour."""
+    light = tokens.is_light_ground(t["OFF"])
+    return {
+        "window_bg": t["NIGHT"],
+        "window_fg": t["TEXT"],
+        "view_bg": t["RAISED"] if light else t["NIGHT"],
+        "card_bg": t["RAISED"] if light else t["SLAB"],
+        "raised": t["SLAB"] if light else t["RAISED"],
+        "dim": t["MIST"],
+        "accent_bg": t["TIDE"],
+        "accent_fg": t["ON_TIDE"],
+        "accent": t["TIDE_LIGHT"],
+        "warning": t["AMBER"],
+        "warning_fg": t["ON_AMBER"],
+    }
 
 
 def interface() -> dict:
-    """The look in the interface's colours (tokens.apply_colours), light or dark as they are:
-    on a light ground the content and the cards are its brightest colour, the paper."""
-    light = tokens.is_light()
-    return {
-        "window_bg": tokens.NIGHT,
-        "window_fg": tokens.TEXT,
-        "view_bg": tokens.RAISED if light else tokens.NIGHT,
-        "card_bg": tokens.RAISED if light else tokens.SLAB,
-        "raised": tokens.SLAB if light else tokens.RAISED,
-        "dim": tokens.MIST,
-        "accent_bg": tokens.TIDE,
-        "accent": tokens.TIDE_LIGHT,
-        "warning": tokens.AMBER,
-    }
+    """The look in the interface's colours as they are now."""
+    return palette(vars(tokens))
 
 
-def dark() -> dict:
-    """The dark look: the interface's colours if they are dark, else Night's with its accent."""
-    if not tokens.is_light():
-        return interface()
-    return {
-        "window_bg": "#0F1526",
-        "window_fg": "#EEF1F7",
-        "view_bg": "#0F1526",
-        "card_bg": "#1B2440",
-        "raised": "#263152",
-        "dim": "#A3ADC2",
-        "accent_bg": tokens.TIDE,
-        "accent": tokens.mix(tokens.TIDE, "#FFFFFF", 0.35),
-        "warning": tokens.AMBER,
-    }
+def live(light: str, dark: str) -> str:
+    """A CSS colour that is `light` in a light app and `dark` in a dark one.
+
+    GTK reads the stylesheet once, when an app starts, and has no media query for the scheme
+    before 4.20 (Debian 13 has 4.18). libadwaita's own thumbnail colour is white in a light app
+    and a dark grey in a dark one, and nothing here sets it: each channel goes to one end or the
+    other by whether that is light. Other GTK 4 apps do not have it: the interface's scheme."""
+    if light == dark:
+        return light
+
+    def channel(i: int) -> str:
+        day, night = int(light[i : i + 2], 16), int(dark[i : i + 2], 16)
+        if day == night:
+            return str(day)
+        sign = "r - 128" if day > night else "128 - r"
+        return "clamp(%d, (%s) * 1000, %d)" % (min(day, night), sign, max(day, night))
+
+    marker = "#FFFFFF" if tokens.is_light() else "#000000"
+    return "rgb(from var(--thumbnail-bg-color, %s) %s %s %s)" % (
+        marker,
+        channel(1),
+        channel(3),
+        channel(5),
+    )
 
 
-def light() -> dict:
-    """The light look: the interface's colours if they are light, else paper with its accent."""
-    if tokens.is_light():
-        return interface()
-    return {
-        "window_bg": tokens.PAPER,
-        "window_fg": tokens.INK,
-        "view_bg": tokens.WRITING,
-        "card_bg": "#FFFFFF",
-        "raised": "#E8E2D4",
-        "dim": tokens.PAPER_DIM,
-        "accent_bg": tokens.TIDE,
-        "accent": tokens.PAPER_TIDE,  # the accent as text on paper: darker if it is light
-        "warning": tokens.AMBER,
-    }
+def _both(light: dict, dark: dict) -> dict:
+    return {name: live(light[name], dark[name]) for name in light}
 
 
-def _vars(p: dict) -> str:
+def _vars(p: dict) -> dict:
     """libadwaita's colour variables (1.6+)."""
-    pairs = {
+    return {
         "accent-bg-color": p["accent_bg"],
-        "accent-fg-color": tokens.on(p["accent_bg"]),
+        "accent-fg-color": p["accent_fg"],
         "accent-color": p["accent"],
         "window-bg-color": p["window_bg"],
         "window-fg-color": p["window_fg"],
@@ -104,56 +113,47 @@ def _vars(p: dict) -> str:
         "dialog-fg-color": p["window_fg"],
         "popover-bg-color": p["card_bg"],
         "popover-fg-color": p["window_fg"],
-        "thumbnail-bg-color": p["card_bg"],
         "warning-bg-color": p["warning"],
+        "warning-fg-color": p["warning_fg"],
         "window-radius": "0px",  # apps are square on the panels (the owner)
     }
-    return "".join("  --%s: %s;\n" % kv for kv in pairs.items())
 
 
-def _defines(p: dict) -> str:
-    """The older named colours (libadwaita before 1.6, GTK 4 widgets that still read them)."""
-    names = {
-        "accent_bg_color": p["accent_bg"],
-        "accent_color": p["accent"],
-        "window_bg_color": p["window_bg"],
-        "window_fg_color": p["window_fg"],
-        "view_bg_color": p["view_bg"],
-        "view_fg_color": p["window_fg"],
-        "headerbar_bg_color": p["window_bg"],
-        "headerbar_fg_color": p["window_fg"],
-        "card_bg_color": p["card_bg"],
-        "card_fg_color": p["window_fg"],
-        "popover_bg_color": p["card_bg"],
-        "dialog_bg_color": p["card_bg"],
-        "sidebar_bg_color": p["card_bg"],
-    }
-    return "".join("@define-color %s %s;\n" % kv for kv in names.items())
+# The plain buttons with a label: not those that are to be flat, coloured or on a picture.
+_BUTTON = "button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd)"
+
+_SHAPES = """/* the theme's type, corners and materials; windows are square */
+window, dialog, popover { font-family: %(font)s; }
+window { border-radius: 0; }
+button, entry, spinbutton, .card, .boxed-list, popover > contents { border-radius: %(corner)dpx; }
+headerbar { box-shadow: none; }
+%(BUTTON)s { %(button)s }
+%(BUTTON)s:active, %(BUTTON)s:checked { %(pressed)s }
+button.suggested-action { %(on)s }
+switch:checked > slider { background-color: var(--accent-fg-color); }
+.card, .boxed-list { %(card)s }
+entry { %(well)s }
+"""
 
 
 def gtk4_css() -> str:
-    shape = (
-        "/* Folio's shapes: square windows, one 8 px radius for cards and buttons, the type */\n"
-        "window, dialog, popover { font-family: " + FONT + "; }\n"
-        "window { border-radius: 0; }\n"
-        "button { border-radius: 8px; }\n"
-        ".card, list.boxed-list, .boxed-list { border-radius: 8px; }\n"
-        "headerbar { box-shadow: none; }\n"
+    both = tokens.SCHEMES
+    look = tokens.LOOK
+    colours = _vars(_both(palette(both["light"]), palette(both["dark"])))
+    shades = {s: material.shades(look.theme, both[s]) for s in both}
+    for name, value in _both(shades["light"], shades["dark"]).items():
+        colours["folio-" + name.replace("_", "-")] = value
+    values = material.skins(
+        look.theme, {n: "var(--folio-%s)" % n.replace("_", "-") for n in shades["light"]}
     )
-    return (
-        MARK
-        + _defines(interface())
-        + ":root {\n"
-        + _vars(interface())
-        + "}\n"
-        + "@media (prefers-color-scheme: dark) {\n:root {\n"
-        + _vars(dark())
-        + "}\n}\n"
-        + "@media (prefers-color-scheme: light) {\n:root {\n"
-        + _vars(light())
-        + "}\n}\n"
-        + shape
-    )
+    values.update(font=style.font(look.font), corner=look.corner, BUTTON=_BUTTON)
+    css = MARK + ":root {\n%s}\n" % "".join("  --%s: %s;\n" % kv for kv in colours.items())
+    css += _SHAPES % values
+    # Classic's title bars are in its accent. Every theme says the same things of the same widgets:
+    # a window that takes another theme while it runs (Settings) has nothing left of the last.
+    title = ("accent", "on-accent") if look.theme == "classic" else ("ground", "text")
+    css += "headerbar { background: var(--folio-%s); color: var(--folio-%s); }\n" % title
+    return css
 
 
 def gtk3_css() -> str:
@@ -164,7 +164,7 @@ def gtk3_css() -> str:
         "theme_base_color": p["view_bg"],
         "theme_text_color": p["window_fg"],
         "theme_selected_bg_color": p["accent_bg"],
-        "theme_selected_fg_color": tokens.on(p["accent_bg"]),
+        "theme_selected_fg_color": p["accent_fg"],
         "insensitive_bg_color": p["card_bg"],
         "borders": p["raised"],
     }
@@ -186,7 +186,9 @@ def kdeglobals() -> str:
         "Tooltip": (p["card_bg"], p["window_fg"]),
         "Complementary": (p["card_bg"], p["window_fg"]),
     }
-    out = ["#" + MARK.strip("/* ").rstrip(" */\n"), "[General]", "ColorScheme=Folio", ""]
+    out = ["#" + MARK.strip("/* ").rstrip(" */\n"), "[General]", "ColorScheme=Folio"]
+    family, size = settings()[1][2].strip("'").rsplit(" ", 1)
+    out += ["font=%s,%s,-1,5,400,0,0,0,0,0,0,0,0,0,0,1" % (family, size), ""]
     for name, (bg, fg) in groups.items():
         out += [
             "[Colors:%s]" % name,
@@ -201,7 +203,7 @@ def kdeglobals() -> str:
     out += [
         "[Colors:Selection]",
         "BackgroundNormal=%s" % _rgb(p["accent_bg"]),
-        "ForegroundNormal=%s" % _rgb(tokens.on(p["accent_bg"])),
+        "ForegroundNormal=%s" % _rgb(p["accent_fg"]),
         "",
     ]
     return "\n".join(out)
@@ -238,13 +240,20 @@ def _write_files(home: pathlib.Path) -> None:
         tmp.replace(path)
 
 
-def rewrite(home: pathlib.Path) -> bool:
-    """The interface's colours changed: write the look's files again where it is on (the apps
-    take it when they start again; GTK 4 apps that watch their stylesheet at once). Whether it
-    was on."""
+def refresh(home: pathlib.Path, gsettings: Callable[..., str]) -> bool:
+    """The theme changed (or the files are from another Folio): write the look again where it is
+    on. Whether there was anything to do. GTK 4 apps take another theme when they start again
+    (light and dark at once), GTK 3 apps all of it then, KDE apps when they are told."""
     if not applied(home):
         return False
+    try:
+        if (home / FILES[0]).read_text() == gtk4_css():
+            return False
+    except OSError:
+        pass
     _write_files(home)
+    for schema, key, value in settings():
+        gsettings("set", schema, key, value)
     return True
 
 
@@ -255,7 +264,7 @@ def apply(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
     saved = {}
     if state.exists():
         saved = json.loads(state.read_text())
-    for schema, key, value in SETTINGS:
+    for schema, key, value in settings():
         if key not in saved:
             saved[key] = gsettings("get", schema, key).strip()
         gsettings("set", schema, key, value)
@@ -275,7 +284,7 @@ def remove(home: pathlib.Path, gsettings: Callable[..., str]) -> None:
     state = home / STATE
     if state.exists():
         saved = json.loads(state.read_text())
-        for schema, key, _value in SETTINGS:
+        for schema, key, _value in settings():
             if saved.get(key):
                 gsettings("set", schema, key, saved[key])
         state.unlink()

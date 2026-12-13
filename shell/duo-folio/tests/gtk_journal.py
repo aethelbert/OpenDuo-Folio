@@ -236,7 +236,7 @@ picture = os.path.join(OUT, "journal.png")
 render(window2.get_child(), picture, background=tokens.PAPER)
 found = colours(picture)
 check(len(found) > 3, "the picture has more than 3 colours (%d)" % len(found))
-check(has_colour(picture, tokens.INK), "the picture has Ink")
+check(has_colour(picture, tokens.PEN_INK), "the picture has Ink")
 check(has_colour(picture, tokens.AMBER), "the picture has Amber ink")
 print("pictures:", picture)
 
@@ -332,7 +332,7 @@ def picture_of(widget, path):
             return
 
 
-def wave(x0, y0, colour=tokens.INK, n=30):
+def wave(x0, y0, colour=tokens.PEN_INK, n=30):
     pts = [Point(x0 + i * 0.012, y0 + 0.02 * math.sin(i / 2.0)) for i in range(n)]
     return Stroke("w%.2f%.2f" % (x0, y0), colour, 0.005, pts)
 
@@ -344,7 +344,9 @@ old_page = {
     "v": 1,
     "number": 1,
     "created": "2026-11-18",
-    "strokes": [stroke_to_dict(new_stroke(tokens.INK, 0.005, [Point(0.1, 0.1), Point(0.6, 0.2)]))],
+    "strokes": [
+        stroke_to_dict(new_stroke(tokens.PEN_INK, 0.005, [Point(0.1, 0.1), Point(0.6, 0.2)]))
+    ],
 }
 (home_root / "journal" / "page-0001.json").write_text(json.dumps(old_page))
 pocket = HingeStore(home_root / "hinge.json")

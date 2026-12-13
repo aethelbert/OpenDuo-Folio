@@ -41,7 +41,8 @@ use smithay::utils::{Logical, Point};
 
 use crate::gesture::Edge;
 use crate::lineicons::Glyph;
-use crate::look::{Palette, Rgb};
+use crate::look::{Palette, Rgb, Theme};
+use crate::material::Skin;
 use crate::overview::Rect;
 use crate::paint::Item;
 use crate::render::Element;
@@ -495,13 +496,18 @@ pub struct Look {
 }
 
 /// The colours on the interface's glass (`tint` None: the home screen) or beside an app of
-/// colour `tint`: dark glyphs on a light app, light ones on a dark one.
-pub fn look(tint: Option<[u8; 3]>, p: &Palette) -> Look {
-    match tint {
+/// colour `tint`: dark glyphs on a light app, light ones on a dark one. Where the theme's bar is
+/// made of something it stays that beside an app too.
+pub fn look(tint: Option<[u8; 3]>, p: &Palette, theme: Theme) -> Look {
+    match tint.filter(|_| theme.bar_takes_tint()) {
         None => Look {
             fill: p.surface,
-            alpha: 0.94,
-            hairline: Some(crate::look::mix(p.surface, p.text, 0.12)),
+            alpha: if theme.glass() { 0.94 } else { 1.0 },
+            hairline: match theme {
+                Theme::Classic | Theme::Skeuomorphic => None, // its rim is the edge
+                Theme::Ink => Some(p.text),
+                _ => Some(crate::look::mix(p.surface, p.text, 0.12)),
+            },
             fg: p.text,
             dim: p.muted,
             accent: p.accent,
@@ -813,7 +819,14 @@ pub fn view(
     let mut items = Vec::new();
     let mut hits = Vec::new();
     let s = strip(edge, size);
-    items.push(Item::Box { rect: s, radius: 0.0, fill: look.fill, alpha: look.alpha, edge: None });
+    items.push(Item::Box {
+        rect: s,
+        radius: 0.0,
+        fill: look.fill,
+        alpha: look.alpha,
+        edge: None,
+        skin: Skin::Bar,
+    });
     if let Some(line) = look.hairline {
         let inner = match edge {
             Edge::Bottom => Rect::new(s.x, s.y, s.w, 1.0),
@@ -821,7 +834,14 @@ pub fn view(
             Edge::Right => Rect::new(s.x, s.y, 1.0, s.h),
             Edge::Left => Rect::new(s.x + s.w - 1.0, s.y, 1.0, s.h),
         };
-        items.push(Item::Box { rect: inner, radius: 0.0, fill: line, alpha: 1.0, edge: None });
+        items.push(Item::Box {
+            rect: inner,
+            radius: 0.0,
+            fill: line,
+            alpha: 1.0,
+            edge: None,
+            skin: Skin::Plain,
+        });
     }
     let len = length(edge, size);
     let step = layout.slot;
@@ -842,6 +862,7 @@ pub fn view(
             fill: look.dim,
             alpha: 0.6 * layout.grip,
             edge: None,
+            skin: Skin::Plain,
         });
     }
     let image = |rect: Rect, key: String| Item::Image { rect, key };
@@ -854,7 +875,7 @@ pub fn view(
         } else {
             Rect::new(cx - PLATE / 2.0, cy - long / 2.0, PLATE, long)
         };
-        Item::Box { rect, radius: 8.0, fill: plate_fill, alpha: 1.0, edge: None }
+        Item::Box { rect, radius: 8.0, fill: plate_fill, alpha: 1.0, edge: None, skin: Skin::Card }
     };
     for (at, glyph, hit) in
         [(layout.launcher, Glyph::Launcher, Hit::Launcher), (layout.tasks, Glyph::Tasks, Hit::Tasks)]
@@ -879,7 +900,14 @@ pub fn view(
         } else {
             Rect::new(cx - 11.0, cy - 0.5, 22.0, 1.0)
         };
-        items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5, edge: None });
+        items.push(Item::Box {
+            rect: line,
+            radius: 0.0,
+            fill: look.dim,
+            alpha: 0.5,
+            edge: None,
+            skin: Skin::Plain,
+        });
     }
     for &(i, a) in &layout.apps {
         let Some(app) = apps.get(i) else {
@@ -895,6 +923,7 @@ pub fn view(
                 fill: if app.focused { look.accent } else { look.dim },
                 alpha: 1.0,
                 edge: None,
+                skin: Skin::Plain,
             });
         }
         if here(a) {
@@ -934,7 +963,14 @@ pub fn view(
             } else {
                 Rect::new(cx - 9.0, cy - 0.5, 18.0, 1.0)
             };
-            items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5, edge: None });
+            items.push(Item::Box {
+                rect: line,
+                radius: 0.0,
+                fill: look.dim,
+                alpha: 0.5,
+                edge: None,
+                skin: Skin::Plain,
+            });
             d += WAIT_LINE;
             for key in &status.waiting[..icons] {
                 items.push(image(centred(from_end(d, WAIT_ICON), WAIT_ICON), key.clone()));
@@ -942,7 +978,14 @@ pub fn view(
             }
         } else if !status.waiting.is_empty() {
             let rect = centred(from_end(d, 8.0), 7.0);
-            items.push(Item::Box { rect, radius: 3.5, fill: look.accent, alpha: 1.0, edge: None });
+            items.push(Item::Box {
+                rect,
+                radius: 3.5,
+                fill: look.accent,
+                alpha: 1.0,
+                edge: None,
+                skin: Skin::Plain,
+            });
         }
     }
     (items, hits)
@@ -1269,15 +1312,15 @@ impl crate::state::DuoWc {
         }
     }
 
-    /// The clock's timer: a frame when the minute turns.
+    /// The clock's timer: a frame when the minute turns ([`clock_wait`]).
     fn taskbar_tick(&mut self) {
         if self.taskbar.ticking {
             return;
         }
         self.taskbar.ticking = true;
         self.taskbar.clock = crate::shadestate::clock();
-        let every = Duration::from_secs(5);
-        let inserted = self.loop_handle.insert_source(Timer::from_duration(every), move |_, _, state| {
+        let wait = || clock_wait(std::time::UNIX_EPOCH.elapsed().unwrap_or_default());
+        let inserted = self.loop_handle.insert_source(Timer::from_duration(wait()), move |_, _, state| {
             let now = crate::shadestate::clock();
             if now != state.taskbar.clock {
                 state.taskbar.clock = now;
@@ -1285,7 +1328,7 @@ impl crate::state::DuoWc {
                     state.queue_redraw_all();
                 }
             }
-            TimeoutAction::ToDuration(every)
+            TimeoutAction::ToDuration(wait())
         });
         if let Err(err) = inserted {
             tracing::warn!(?err, "taskbar: no clock");
@@ -1365,7 +1408,7 @@ impl crate::state::DuoWc {
         let app_here = self.taskbar_window_on(output);
         let tint =
             app_here.then(|| self.handle_tints.iter().find(|(o, _)| o == output).map(|(_, c)| *c)).flatten();
-        let look = look(tint, &crate::look::palette());
+        let look = look(tint, &crate::look::palette(), crate::look::theme());
         let fg = bytes(look.fg);
         let glyph_px = (GLYPH * scale).round().max(1.0) as u32;
         for g in glyphs(&layout, &status) {
@@ -1459,6 +1502,13 @@ impl crate::state::DuoWc {
     }
 }
 
+/// How long the clock waits at `now` (since the epoch): to just after the minute turns, as Folio's
+/// large clock does, at most 5 s (a phone that slept is soon right again).
+fn clock_wait(now: Duration) -> Duration {
+    let into = Duration::new(now.as_secs() % 60, now.subsec_nanos());
+    (Duration::from_secs(60) - into + Duration::from_millis(20)).min(Duration::from_secs(5))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1489,6 +1539,16 @@ mod tests {
     fn track_stacked() -> Track {
         // the owner's stacked phone: two 538 px strips down the right edges, the hinge between
         Track { start: 538.0, gap: 26.0, end: 538.0, status: STATUS_DOWN, waiting: 0.0 }
+    }
+
+    #[test]
+    fn the_clock_wakes_as_the_minute_turns() {
+        let at =
+            |s: u64, ms: u64| clock_wait(Duration::from_secs(1_765_600_020 + s) + Duration::from_millis(ms));
+        assert_eq!(at(0, 0), Duration::from_secs(5));
+        assert_eq!(at(57, 500), Duration::from_millis(2520));
+        assert_eq!(at(59, 990), Duration::from_millis(30));
+        assert_eq!(at(60, 10), Duration::from_secs(5));
     }
 
     #[test]
@@ -1540,7 +1600,7 @@ mod tests {
     #[test]
     fn the_bare_strip_has_a_grip_and_takes_no_taps() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let bare = Layout { grip: 1.0, ..Layout::default() };
         let (items, hits) = view(Edge::Right, (757.0, 538.0), &bare, &[], &status(), &look, &ak, &gk);
         assert!(hits.is_empty() && images(&items).is_empty());
@@ -1711,7 +1771,7 @@ mod tests {
     #[test]
     fn the_open_drawer_and_shade_light_their_buttons() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let plates = |st: &Status| {
             let (items, hits) = view(
                 Edge::Right,
@@ -1816,7 +1876,7 @@ mod tests {
     fn the_start_holds_the_buttons_then_the_apps_centred_on_the_strip() {
         let (ak, gk) = keys();
         let apps = [app("files", true, true), app("firefox", true, false), app("foot", false, false)];
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let (items, hits) = view(
             Edge::Right,
             (757.0, 538.0),
@@ -1916,7 +1976,7 @@ mod tests {
     #[test]
     fn the_end_holds_the_status_at_the_device_s_top() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let (items, hits) = view(
             Edge::Right,
             (757.0, 538.0),
@@ -1963,7 +2023,7 @@ mod tests {
     #[test]
     fn waiting_apps_show_past_a_line_beside_the_clock_the_newest_first() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let s = Status { shade: true, ..with_waiting(3) };
         for (edge, size) in [(Edge::Right, (757.0, 538.0)), (Edge::Bottom, (538.0, 757.0))] {
             let (items, hits) =
@@ -2000,7 +2060,7 @@ mod tests {
     #[test]
     fn the_icons_never_lie_on_the_row_and_half_of_it_leaves_room_for_three() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let s = with_waiting(3);
         for (edge, size, status, outward) in [
             (Edge::Right, (757.0, 538.0), STATUS_DOWN, (true, false)),
@@ -2048,7 +2108,7 @@ mod tests {
     #[test]
     fn a_dot_says_it_where_there_is_no_room_for_an_icon() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let size = (538.0, 757.0);
         let many: Vec<AppItem> = (0..30).map(|i| app(&format!("a{i}"), false, false)).collect();
         // an app right up against the status
@@ -2064,7 +2124,7 @@ mod tests {
     fn one_panel_holds_both_without_overlap_and_drops_apps_that_do_not_fit() {
         let (ak, gk) = keys();
         let many: Vec<AppItem> = (0..30).map(|i| app(&format!("a{i}"), false, false)).collect();
-        let look = look(None, &Palette::MICA);
+        let look = look(None, &Palette::FLUENT, Theme::Fluent);
         let (_, hits) = view(
             Edge::Bottom,
             (538.0, 757.0),
@@ -2084,16 +2144,27 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_made_of_something_stays_that_beside_an_app() {
+        let app = Some([0x10, 0x20, 0x40]);
+        for theme in Theme::ALL {
+            let beside = look(app, &Palette::FLUENT, theme);
+            let own = beside == look(None, &Palette::FLUENT, theme);
+            assert_eq!(own, !matches!(theme, Theme::Fluent | Theme::Metro), "{theme:?}");
+            assert!(theme == Theme::Fluent || beside.alpha == 1.0, "only glass is seen through");
+        }
+    }
+
+    #[test]
     fn beside_an_app_the_strip_takes_its_colour_and_reads_on_it() {
-        let dark = look(Some([0x10, 0x20, 0x40]), &Palette::MICA);
+        let dark = look(Some([0x10, 0x20, 0x40]), &Palette::FLUENT, Theme::Fluent);
         assert_eq!(dark.fg, crate::look::rgb(0xFFFFFF));
         assert_eq!(dark.alpha, 1.0);
         assert!(dark.hairline.is_none());
-        let light = look(Some([0xF0, 0xF0, 0xF0]), &Palette::MICA);
+        let light = look(Some([0xF0, 0xF0, 0xF0]), &Palette::FLUENT, Theme::Fluent);
         assert_eq!(light.fg, crate::look::rgb(0x141414));
         // home: the interface's glass with a hairline
-        let home = look(None, &Palette::MICA);
-        assert_eq!(home.fill, Palette::MICA.surface);
+        let home = look(None, &Palette::FLUENT, Theme::Fluent);
+        assert_eq!(home.fill, Palette::FLUENT.surface);
         assert!(home.hairline.is_some());
     }
 

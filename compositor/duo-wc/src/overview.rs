@@ -109,6 +109,14 @@ impl Rect {
         Rect::new(self.x + d, self.y + d, (self.w - 2.0 * d).max(0.0), (self.h - 2.0 * d).max(0.0))
     }
 
+    /// Whether all of `other` is in it.
+    pub fn contains_rect(&self, other: Rect) -> bool {
+        other.x >= self.x
+            && other.y >= self.y
+            && other.x + other.w <= self.x + self.w
+            && other.y + other.h <= self.y + self.h
+    }
+
     /// The part shared with `other`, if any (not just an edge).
     pub fn intersect(&self, other: Rect) -> Option<Rect> {
         let x0 = self.x.max(other.x);

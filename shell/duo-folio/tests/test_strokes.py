@@ -31,7 +31,7 @@ from duofolio.strokes import (
 def good():
     return {
         "id": "abc",
-        "color": tokens.INK,
+        "color": tokens.PEN_INK,
         "width": 0.004,
         "points": [[0.1, 0.2, 0.5], [0.3, 0.4, 0.9]],
     }
@@ -39,7 +39,7 @@ def good():
 
 class Strokes(unittest.TestCase):
     def test_stroke_round_trip(self):
-        s = Stroke("s1", tokens.INK, 0.004, [Point(0.1, 0.2, 0.5), Point(0.3, 0.4, 0.9)])
+        s = Stroke("s1", tokens.PEN_INK, 0.004, [Point(0.1, 0.2, 0.5), Point(0.3, 0.4, 0.9)])
         self.assertEqual(stroke_from_dict(stroke_to_dict(s)), s)
 
     def test_from_dict_rejects_bad_data(self):
@@ -78,13 +78,13 @@ class Strokes(unittest.TestCase):
 
     def test_single_point_stroke_is_a_dot(self):
         p = Point(0.4, 0.6, 0.5)
-        s = new_stroke(tokens.INK, 0.004, [p])
+        s = new_stroke(tokens.PEN_INK, 0.004, [p])
         self.assertTrue(s.is_dot)
         self.assertEqual(s.bbox(), (0.4, 0.6, 0.4, 0.6))
         self.assertEqual(smooth([p]), [p])
 
     def test_a_moving_stroke_is_not_a_dot(self):
-        s = new_stroke(tokens.INK, 0.004, [Point(0.1, 0.1), Point(0.2, 0.3)])
+        s = new_stroke(tokens.PEN_INK, 0.004, [Point(0.1, 0.1), Point(0.2, 0.3)])
         self.assertFalse(s.is_dot)
         self.assertEqual(s.bbox(), (0.1, 0.1, 0.2, 0.3))
 
@@ -133,7 +133,7 @@ class PageCards(unittest.TestCase):
         self.assertNotIn("cards", page_to_dict(Page(3, "2026-12-12", [])))
 
     def test_a_bad_card_is_dropped_not_the_page(self):
-        stroke = stroke_to_dict(new_stroke(tokens.INK, 0.004, [Point(0.1, 0.1)]))
+        stroke = stroke_to_dict(new_stroke(tokens.PEN_INK, 0.004, [Point(0.1, 0.1)]))
         good_card = {"id": "ok", "label": "09:30", "text": "Stand-up", "x": 0.1, "y": 0.2}
         d = {"v": 1, "number": 1, "created": "2026-12-12", "strokes": [stroke]}
         cards = [

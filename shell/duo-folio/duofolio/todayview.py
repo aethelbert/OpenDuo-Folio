@@ -63,7 +63,7 @@ def ink_texture(strokes: list[Stroke], width_px: int, height_px: int) -> Gdk.Tex
 
 
 def ink_of(strokes: list[Stroke], width_px: int, height_px: int) -> Gtk.Box:
-    """Ink on a paper chip (the ink is navy: it needs paper under it)."""
+    """Ink on a chip of the Journal's paper (its colours are drawn for that)."""
     picture = Gtk.Picture.new_for_paintable(ink_texture(strokes, width_px, height_px))
     picture.set_size_request(width_px, height_px)
     picture.set_can_shrink(False)
@@ -335,7 +335,7 @@ class TodayView(Gtk.Box):
             self.clips[source] = clip
             self.agenda_box.append(row)
 
-        section = _label("TASKS", "folio-section")
+        section = _label("Tasks", "folio-section")
         section.set_margin_top(MOCK(8))
         self.agenda_box.append(section)
         if not tasks:

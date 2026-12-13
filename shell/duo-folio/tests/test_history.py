@@ -11,7 +11,7 @@ from duofolio.strokes import Card, Page, Point, Stroke
 
 
 def stroke(name):
-    return Stroke(name, tokens.INK, 0.004, [Point(0.1, 0.1)])
+    return Stroke(name, tokens.PEN_INK, 0.004, [Point(0.1, 0.1)])
 
 
 def ids(page):

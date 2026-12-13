@@ -1,16 +1,15 @@
-"""Settings > Appearance: dark or light apps, or by the time of day
-(appearance.py has what follows the choice; duo-appearance applies it), and the interface's
-colours (colourprefs.py: written for duo-wc and Folio, which follow at once). Dark and Light
-bring the interface along when its colours have a dark and a light theme (Mica, Mica dark);
-colours changed by hand stay as they are."""
+"""Settings > Appearance: the theme (colourprefs.py: written for duo-wc and Folio, which follow
+at once), dark or light or by the time of day for everything (appearance.py has what follows the
+choice; duo-appearance applies it), and colours of one's own in place of the theme's."""
 
 import time
 
-from gi.repository import Adw, Gdk, Gtk
+from gi.repository import Adw, Gdk, Gio, Gtk
 
 from . import appearance as ap
 from . import colourprefs as cp
 from .main import Page, _, combo_row, run_async, select_quietly
+from .themepreview import ThemePreview
 
 STYLES = ["dark", "light", "auto"]
 LIGHT_FROM = [h * 60 for h in range(5, 12)]  # 05:00 .. 11:00
@@ -35,11 +34,9 @@ class AppearancePage(Page):
         g = self.group(
             _("Style"),
             _(
-                "The apps follow it: GNOME apps and Flatpaks at once, KDE apps such as Angelfish at once "
-                "or when they start again, Android apps while Android runs (or at its next start). "
-                "The interface comes along when its colours are Mica: Dark makes it Mica dark, "
-                "Light makes it Mica again (Automatic at the time it switches). Colours of your "
-                "own stay as they are."
+                "For everything: the taskbar, the notifications, the Journal's paper and every "
+                "app. GNOME apps and Flatpaks follow at once, KDE apps such as Angelfish at once "
+                "or when they start again, Android apps while Android runs (or at its next start)."
             ),
         )
         self.style = combo_row(
@@ -57,27 +54,62 @@ class AppearancePage(Page):
         )
         g.add(self.light)
         g.add(self.dark)
+        self.build_themes()
         self.build_colours()
+        # the notifications' Dark button and Automatic's timer change both while this is open
+        self.applying = 0
+        self.watches = []
+        for path in (cp.PATH, ap.config_path()):
+            watch = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES)
+            watch.connect("changed", self.written)
+            self.watches.append(watch)
+
+    def build_themes(self):
+        g = self.group(
+            _("Theme"),
+            _(
+                "The whole interface changes at once: its type, its corners, its colours and what "
+                "its buttons are made of. Other apps take it when they start again."
+            ),
+        )
+        grid = Gtk.FlowBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            homogeneous=True,
+            min_children_per_line=2,
+            max_children_per_line=3,
+            column_spacing=10,
+            row_spacing=10,
+        )
+        self.tiles, self.previews = {}, {}
+        for name, theme in cp.THEMES.items():
+            preview = ThemePreview(name, theme)
+            title = Gtk.Label(label=_(theme.title), xalign=0)
+            title.add_css_class("heading")
+            about = Gtk.Label(label=_(theme.about), xalign=0, yalign=0, wrap=True)
+            about.add_css_class("caption")
+            about.add_css_class("dim-label")
+            about.set_vexpand(True)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for child in (preview, title, about):
+                box.append(child)
+            tile = Gtk.Button(child=box)
+            tile.add_css_class("flat")
+            tile.add_css_class("theme-tile")
+            tile.set_focus_on_click(False)
+            tile.connect("clicked", lambda _b, n=name: self.theme_chosen(n))
+            grid.append(tile)
+            tile.get_parent().set_focusable(False)  # the button is what one reaches
+            self.tiles[name], self.previews[name] = tile, preview
+        g.add(grid)
 
     def build_colours(self):
         g = self.group(
-            _("Interface colours"),
+            _("Colours of your own"),
             _(
-                "Choose a preset, or change any colour below to one of your own: tap it. "
-                "Colours of your own show as Custom and stay as they are. The shade, the app "
-                "drawer, the keyboard, multitasking and the taskbar change at once; apps take "
-                "the accent and the surfaces when they start again. The Journal's paper stays "
-                "paper."
+                "Tap a colour to change it in this theme. The accent is one for light and dark; "
+                "the others are kept for each."
             ),
         )
-        self.colour_presets = list(cp.PRESETS)
-        self.preset = combo_row(
-            _("Colours"),
-            [_(cp.PRESETS[n][0]) for n in self.colour_presets] + [_("Custom")],
-            on_select=self.preset_chosen,
-            subtitle=_("Mica is light, Mica dark its dark theme"),
-        )
-        g.add(self.preset)
         self.colour_buttons = {}
         self._colours_quiet = False
         for role, (title, subtitle) in cp.ROLES.items():
@@ -89,6 +121,9 @@ class AppearancePage(Page):
             row.set_activatable_widget(button)
             g.add(row)
             self.colour_buttons[role] = button
+        self.reset = Adw.ActionRow(title=_("The theme's own colours again"), activatable=True)
+        self.reset.connect("activated", self.reset_chosen)
+        g.add(self.reset)
 
     def shown(self):
         prefs = ap.load()
@@ -96,10 +131,25 @@ class AppearancePage(Page):
         select_quietly(self.light, nearest(LIGHT_FROM, prefs["light_from"]))
         select_quietly(self.dark, nearest(DARK_FROM, prefs["dark_from"]))
         self.show_times(prefs["mode"])
-        self.show_colours(cp.load())
+        self.show_look(cp.load())
 
-    def show_colours(self, colours):
-        """The buttons and the preset row as `colours` are (nothing written)."""
+    def written(self, *_args):
+        """Another wrote the choice: show it. Not while this page's own is on its way to both
+        files, the first of which would bring back what the second still says."""
+        if not self.applying:
+            self.shown()
+
+    def show_look(self, look):
+        """The tiles and the colours as `look` is (nothing written)."""
+        for name, tile in self.tiles.items():
+            chosen = name == look.theme
+            (tile.add_css_class if chosen else tile.remove_css_class)("selected")
+            title = _(cp.THEMES[name].title)
+            tile.update_property(
+                [Gtk.AccessibleProperty.LABEL], [_("%s, chosen") % title if chosen else title]
+            )
+            self.previews[name].show_colours(cp.Look(name, look.scheme, look.own).colours())
+        colours = look.colours()
         self._colours_quiet = True
         try:
             for role, button in self.colour_buttons.items():
@@ -108,36 +158,32 @@ class AppearancePage(Page):
                 button.set_rgba(rgba)
         finally:
             self._colours_quiet = False
-        name = cp.preset_of(colours)
-        index = self.colour_presets.index(name) if name else len(self.colour_presets)
-        select_quietly(self.preset, index)
+        self.reset.set_sensitive(look.customised())
 
-    def preset_chosen(self, index):
-        if index >= len(self.colour_presets):
-            return  # Custom: the colours as they are
-        colours = dict(cp.PRESETS[self.colour_presets[index]][1])
-        self.save_colours(colours)
-        self.show_colours(colours)
-        # the apps come along: light with a light palette, dark with a dark one
-        mode = ap.mode_for_colours(STYLES[self.style.get_selected()], cp.is_light(colours))
-        if mode != STYLES[self.style.get_selected()]:
-            select_quietly(self.style, STYLES.index(mode))
-            self.changed()
+    def theme_chosen(self, name):
+        look = cp.load()
+        look.theme = name
+        self.save_look(look)
 
     def colour_chosen(self, button, _pspec, role):
         if self._colours_quiet:
             return
-        colours = cp.load()
+        look = cp.load()
         c = button.get_rgba()
-        colours[role] = cp.hex_of(c.red, c.green, c.blue)
-        self.save_colours(colours)
-        self.show_colours(colours)
+        look.set(role, cp.hex_of(c.red, c.green, c.blue))
+        self.save_look(look)
 
-    def save_colours(self, colours):
+    def reset_chosen(self, _row):
+        look = cp.load()
+        look.reset()
+        self.save_look(look)
+
+    def save_look(self, look):
         try:
-            cp.save(colours)
+            cp.save(look)
         except OSError:
-            self.toast(_("Could not save the colours"))
+            self.toast(_("Could not save the theme"))
+        self.show_look(cp.load())
 
     def show_times(self, mode):
         self.light.set_visible(mode == "auto")
@@ -153,21 +199,22 @@ class AppearancePage(Page):
     def changed(self):
         mode, light_from, dark_from = self.choice()
         self.show_times(mode)
-        # the interface comes along at once (Mica <-> Mica dark; duo-appearance does the same,
-        # and Automatic's timer at the switch); colours of one's own stay
+        # the interface at once (duo-appearance does the same, and Automatic's timer when it
+        # switches)
         prefs = {"mode": mode, "light_from": light_from, "dark_from": dark_from}
         try:
-            colours = cp.follow(ap.scheme_for(prefs, now_minutes()))
+            cp.follow(ap.scheme_for(prefs, now_minutes()))
         except OSError:
-            colours = None
-            self.toast(_("Could not save the colours"))
-        if colours:
-            self.show_colours(colours)
+            self.toast(_("Could not change the style"))
+        self.show_look(cp.load())
 
         def done(ok, out):
+            self.applying -= 1
             if not ok:
                 self.toast(_("Could not change the style"))
+            self.written()
 
+        self.applying += 1
         run_async(
             [
                 TOOL,

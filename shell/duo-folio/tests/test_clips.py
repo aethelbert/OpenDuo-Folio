@@ -13,7 +13,7 @@ from duofolio.strokes import Point, Stroke
 
 
 def stroke(name):
-    return Stroke(name, tokens.INK, 0.004, [Point(0.1, 0.1), Point(0.2, 0.2)])
+    return Stroke(name, tokens.PEN_INK, 0.004, [Point(0.1, 0.1), Point(0.2, 0.2)])
 
 
 class ClipTests(unittest.TestCase):

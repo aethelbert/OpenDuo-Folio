@@ -140,8 +140,10 @@ class Shell:
         display = Gdk.Display.get_default()
         provider = Gtk.CssProvider()
         provider.load_from_path(os.path.join(os.path.dirname(__file__), "style.css"))
+        # above ~/.config/gtk-4.0/gtk.css: that is the apps' look (duo-folio-theme), the shell
+        # has its own
         Gtk.StyleContext.add_provider_for_display(
-            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
         )
         # The shell's own symbolic icons (icons/hicolor/symbolic/apps beside
         # the code: the flashlight, which Adwaita has none of; an icon straight

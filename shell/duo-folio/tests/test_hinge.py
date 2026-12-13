@@ -23,7 +23,7 @@ from duofolio.strokes import Card, Page, Point, Stroke, new_stroke
 
 
 def ink(x0, y0, x1, y1):
-    return new_stroke(tokens.INK, 0.004, [Point(x0, y0), Point(x1, y1)])
+    return new_stroke(tokens.PEN_INK, 0.004, [Point(x0, y0), Point(x1, y1)])
 
 
 class Store(unittest.TestCase):

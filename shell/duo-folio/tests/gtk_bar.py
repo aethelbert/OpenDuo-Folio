@@ -92,7 +92,7 @@ check(
     "the bar's background is the app's",
 )
 left.set_tint((245, 245, 240))
-check(left.tint_foreground() == tokens.INK, "dark text on a light tint")
+check(left.tint_foreground() == "#1A1A1A", "dark text on a light tint")
 left.set_tint(None)
 spin(200)
 fg = left.get_color()

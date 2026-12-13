@@ -13,9 +13,7 @@ from collections.abc import Callable
 
 from gi.repository import Gtk
 
-from . import (
-    tokens,
-)
+from . import style, tokens
 from .appinfo import desktop_app_info
 from .barmodel import BarContent, battery_icon_name
 
@@ -126,7 +124,7 @@ class BarView(Gtk.Box):
             self.set_name("folio-bar-%x" % id(self))
             display = self.get_display()
             Gtk.StyleContext.add_provider_for_display(
-                display, self._tint_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER
+                display, self._tint_provider, style.PRIORITY + 1
             )
             self.tint = None
         return self._tint_provider
@@ -137,7 +135,7 @@ class BarView(Gtk.Box):
             return None
         r, g, b = self.tint
         light = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55
-        return tokens.INK if light else "#FFFFFF"
+        return "#1A1A1A" if light else "#FFFFFF"
 
     def set_tint(self, rgb) -> None:
         """An app is open under the bar: take its colour (duo-wc samples the app's top, the

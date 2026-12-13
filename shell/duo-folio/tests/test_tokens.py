@@ -5,24 +5,14 @@ cd shell/duo-folio && python3 -m unittest discover -s tests
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from duofolio import style, theme, tokens
-
-
-def contrast(a, b):
-    """WCAG's contrast ratio of two #RRGGBB colours."""
-
-    def lum(c):
-        ch = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-        r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in ch)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from duofolio import strokes, style, theme, tokens
 
 
 class Tokens(unittest.TestCase):
@@ -41,8 +31,25 @@ class Tokens(unittest.TestCase):
         self.assertEqual(tokens.BAR_HEIGHT, 48)
 
 
+def settings_file(theme="fluent", scheme="light", **own):
+    """What Settings writes (its own code: duosettings/colourprefs.py)."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "duo-settings"))
+    from duosettings import colourprefs as cp
+
+    look = cp.Look(theme, scheme)
+    for role, colour in own.items():
+        look.set(role, colour)
+    path = os.path.join(tempfile.mkdtemp(), "colours.json")
+    cp.save(look, path)
+    with open(path) as f:
+        return json.load(f)
+
+
+THEMES = ("fluent", "skeuomorphic", "neumorphic", "courier", "classic", "metro", "ink")
+
+
 class Colours(unittest.TestCase):
-    """The interface's colours from Settings' colours.json (duo-wc reads the same file)."""
+    """The theme and its colours from Settings' colours.json (duo-wc reads the same file)."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -55,145 +62,116 @@ class Colours(unittest.TestCase):
         with open(self.path, "w") as f:
             f.write(data if isinstance(data, str) else json.dumps(data))
 
-    def test_no_file_is_mica_the_design_chosen(self):
-        # the owner, 2026-12-12: "apply this new design"; the tokens start as it is
+    def apply(self, *args, **own):
+        self.write(settings_file(*args, **own))
+        return tokens.apply_colours(self.path)
+
+    def test_no_file_is_fluent_light(self):
+        # the owner, 2026-12-13: "Lean more heavily towards Microsoft Fluent"
         self.assertFalse(tokens.apply_colours(self.path))
-        self.assertEqual(tokens.OFF, "#EEEAE6")
-        self.assertEqual(tokens.SLAB, "#FAF8F4")
-        self.assertEqual(tokens.RAISED, "#FFFDFA")
-        self.assertEqual(tokens.TEXT, "#141414")
-        # the owner, 2026-12-12: "It's default to red, it should be that blue we discussed"
-        self.assertEqual(tokens.TIDE, "#005FB8")
+        self.assertFalse(self.apply(), "and is what Settings writes for it")
+        self.assertEqual(
+            (tokens.OFF, tokens.SLAB, tokens.RAISED), ("#F3F3F3", "#F9F9F9", "#FFFFFF")
+        )
+        self.assertEqual(
+            (tokens.TEXT, tokens.TIDE, tokens.ON_TIDE), ("#1A1A1A", "#005FB8", "#FFFFFF")
+        )
         self.assertTrue(tokens.is_light())
-        # on a light ground the accent reads as it is, the attention colour darker
-        self.assertEqual(tokens.TIDE_LIGHT, "#005FB8")
-        self.assertLess(int(tokens.AMBER_TEXT[1:3], 16), int(tokens.AMBER[1:3], 16))
-        # white on the blue (Fluent's text on the accent); the blue as it is on the paper
-        self.assertEqual(tokens.ON_TIDE, "#FFFFFF")
-        self.assertEqual(tokens.PAPER_TIDE, "#005FB8")
-
-    def test_the_old_red_default_reads_as_the_blue(self):
-        # Settings wrote Mica with its first accent: the owner never chose the red
-        mica = {
-            "preset": "mica",
-            "background": "#EEEAE6",
-            "surface": "#FAF8F4",
-            "raised": "#FFFDFA",
-            "text": "#141414",
-            "muted": "#6B665E",
-            "accent": "#C43D18",
-            "attention": "#B7791F",
-        }
-        self.write(mica)
-        self.assertFalse(tokens.apply_colours(self.path))  # the default, as with no file
-        self.assertEqual(tokens.TIDE, "#005FB8")
-        # chosen by hand: the red stays
-        self.write(dict(mica, preset="custom"))
-        self.assertTrue(tokens.apply_colours(self.path))
-        self.assertEqual(tokens.TIDE, "#C43D18")
-
-    def test_mica_dark(self):
-        self.write(
-            {
-                "preset": "mica-dark",
-                "background": "#202020",
-                "surface": "#2B2B2B",
-                "raised": "#323232",
-                "text": "#FFFFFF",
-                "muted": "#A8A8A8",
-                "accent": "#60CDFF",
-                "attention": "#E0A33A",
-            }
+        look = tokens.LOOK
+        self.assertEqual((look.theme, look.corner), ("fluent", 8))
+        self.assertEqual(
+            (look.font, look.display, look.display_weight), ("Open Sans",) * 2 + (600,)
         )
-        self.assertTrue(tokens.apply_colours(self.path))
-        self.assertFalse(tokens.is_light())
-        self.assertEqual(tokens.TIDE, "#60CDFF")
-        # black on the light blue (Fluent's dark theme), white would not read
-        self.assertEqual(tokens.ON_TIDE, "#000000")
-        self.assertGreaterEqual(contrast(tokens.ON_TIDE, tokens.TIDE), 4.5)
-        # the Journal's paper stays paper: the accent darker there, so it reads
-        self.assertEqual(tokens.PAPER, "#F3EFE6")
-        self.assertGreaterEqual(contrast(tokens.PAPER_TIDE, tokens.PAPER), 3.0)
-        # the apps' look: text on the accent black as well
-        self.assertIn("--accent-fg-color: #000000", theme.gtk4_css())
-        self.assertIn("@define-color theme_selected_fg_color #000000", theme.gtk3_css())
-        self.assertIn(
-            "[Colors:Selection]\nBackgroundNormal=96,205,255\nForegroundNormal=0,0,0",
-            theme.kdeglobals(),
-        )
-        css = style.css()
-        self.assertNotIn("color: #FFFFFF", css.split(".folio-place", 1)[1].split("}", 1)[0])
 
-    def test_text_on_a_fill_reads(self):
-        self.assertEqual(tokens.on("#005FB8"), "#FFFFFF")  # Mica's blue
-        self.assertEqual(tokens.on("#60CDFF"), "#000000")  # Mica dark's
-        self.assertEqual(tokens.on("#2E7D74"), "#FFFFFF")  # Night's tide
-        self.assertEqual(tokens.on("#E0A33A"), "#000000")  # amber
-        for colour in ("#005FB8", "#60CDFF", "#2E7D74", "#C43D18", "#9C6ADE", "#FFFF00"):
-            self.assertGreaterEqual(contrast(tokens.on(colour), colour), 4.0, colour)
+    def test_one_family_but_for_the_booklet(self):
+        # the owner, 2026-12-13: "make the fonts more consistent ... The serif font is nice, but
+        # a bit jarring"
+        for name in THEMES:
+            self.apply(name)
+            look = tokens.LOOK
+            self.assertEqual(look.font == look.display, name != "courier", name)
+            css = style.css()
+            self.assertIn('font-family: "%s"' % look.font, css, name)
+            self.assertIn('font-family: "%s"' % look.display, css, name)
+            self.assertIn('font-family: "%s"' % look.font, theme_css(), name)
 
-    def test_night_keeps_its_own_shades(self):
-        self.write(
-            {
-                "background": "#050810",
-                "surface": "#1B2440",
-                "raised": "#263152",
-                "text": "#EEF1F7",
-                "muted": "#A3ADC2",
-                "accent": "#2E7D74",
-                "attention": "#E0A33A",
-            }
-        )
-        self.assertTrue(tokens.apply_colours(self.path))
-        self.assertFalse(tokens.is_light())
-        self.assertEqual(tokens.NIGHT, "#0F1526")
-        self.assertEqual(tokens.TIDE_LIGHT, "#4FC3B5")
-        self.assertEqual(tokens.AMBER_TEXT, "#F2B54A")
-        self.assertEqual(tokens.DIM, "#7D879C")
+    def test_the_paper_goes_dark_too(self):
+        # system-wide: the Journal's page with the rest, its ink light on it
+        for name in THEMES:
+            self.apply(name, "dark")
+            self.assertFalse(tokens.is_light())
+            self.assertLess(tokens.luminance(tokens.WRITING), 0.1, name)
+            for ink in (tokens.PEN_INK, tokens.INK_AMBER, tokens.INK_TIDE, "#000000"):
+                shown = tokens.ink_shown(ink)
+                self.assertGreaterEqual(tokens.contrast(shown, tokens.WRITING), 3.0, (name, ink))
+            self.apply(name, "light")
+            self.assertGreater(tokens.luminance(tokens.WRITING), 0.5, name)
+            # by day ink is the colour it was written in
+            self.assertEqual(tokens.ink_shown("#E0A33A"), "#E0A33A")
+            self.assertEqual(tokens.ink_shown(tokens.PEN_INK), tokens.PEN_INK)
+
+    def test_what_is_written_keeps_its_colour(self):
+        # only how it is shown changes: the page's file has the pen's own colour
+        self.apply("fluent", "dark")
+        self.assertEqual(strokes.PEN_COLORS["ink"], "#1E2B4F")
+        self.assertEqual(tokens.PEN_INK, "#1E2B4F")
+
+    def test_everything_reads_in_every_theme(self):
+        for name in THEMES:
+            for scheme in ("light", "dark"):
+                self.apply(name, scheme)
+                where = (name, scheme)
+                for ground in (tokens.PAPER, tokens.WRITING, tokens.NIGHT, tokens.RAISED):
+                    self.assertGreaterEqual(tokens.contrast(tokens.INK, ground), 7, where)
+                    self.assertGreaterEqual(tokens.contrast(tokens.PAPER_DIM, ground), 4.5, where)
+                    self.assertGreaterEqual(tokens.contrast(tokens.TIDE_LIGHT, ground), 3, where)
+                self.assertGreaterEqual(tokens.contrast(tokens.ON_TIDE, tokens.TIDE), 4, where)
+                self.assertGreaterEqual(tokens.contrast(tokens.ON_AMBER, tokens.AMBER), 4, where)
 
     def test_a_file_sets_the_roles_it_names(self):
         self.write({"preset": "plum", "accent": "#9c6ade", "surface": "#261B33"})
         self.assertTrue(tokens.apply_colours(self.path))
-        self.assertEqual(tokens.TIDE, "#9C6ADE")
-        self.assertEqual(tokens.SLAB, "#261B33")
-        # what follows from them follows; the rest stays the default's; paper stays paper
-        self.assertEqual(tokens.TIDE_LIGHT, "#9C6ADE")
-        self.assertEqual(tokens.TEXT, "#141414")
-        self.assertEqual(tokens.PAPER, "#F3EFE6")
-        # the same again: nothing changed
-        self.assertFalse(tokens.apply_colours(self.path))
+        self.assertEqual((tokens.TIDE, tokens.SLAB), ("#9C6ADE", "#261B33"))
+        self.assertEqual(tokens.TEXT, "#1A1A1A")  # the rest stays the default's
+        self.assertFalse(tokens.apply_colours(self.path))  # the same again: nothing changed
 
     def test_wrong_values_keep_the_default(self):
-        self.write({"accent": "teal", "text": 12, "raised": "#000000"})
+        self.write(
+            {"accent": "teal", "text": 12, "raised": "#000000", "corner": "x", "font": 7,
+             "schemes": [1], "display_weight": None, "theme": {}}
+        )  # fmt: skip
         tokens.apply_colours(self.path)
-        self.assertEqual(tokens.TIDE, "#005FB8")
-        self.assertEqual(tokens.TEXT, "#141414")
-        self.assertEqual(tokens.RAISED, "#000000")
+        self.assertEqual(
+            (tokens.TIDE, tokens.TEXT, tokens.RAISED), ("#005FB8", "#1A1A1A", "#000000")
+        )
+        self.assertEqual(tokens.LOOK, tokens.Look())
+        # a font's name goes into stylesheets: nothing else does
+        self.write({"font": 'x"; } * { color: red', "display": "EB Garamond"})
+        tokens.apply_colours(self.path)
+        self.assertEqual((tokens.LOOK.font, tokens.LOOK.display), ("Open Sans", "EB Garamond"))
         self.write("not json")
         tokens.apply_colours(self.path)
-        self.assertEqual(tokens.RAISED, "#FFFDFA")
+        self.assertEqual(tokens.RAISED, "#FFFFFF")
 
-    def test_the_stylesheet_has_no_dark_only_colours(self):
-        # light-on-dark greys of Night's that a light palette would lose
-        css = style.css()
-        for grey in ("#C3CADA", "#2C3756", "#1B1405"):
-            self.assertNotIn(grey, css)
-
-    def test_the_stylesheets_follow(self):
-        self.write({"accent": "#9C6ADE", "surface": "#261B33"})
-        tokens.apply_colours(self.path)
-        self.assertIn("#261B33", style.css())
-        self.assertIn("--accent-bg-color: #9C6ADE", theme.gtk4_css())
-        # the pens are ink: their swatches keep the ink's colours
+    def test_the_pens_are_ink_whatever_the_accent(self):
+        self.apply("fluent", "light", accent="#9C6ADE")
         self.assertIn(".folio-dot-tide { background: #2E7D74; }", style.css())
         self.assertIn(".folio-dot-amber { background: #E0A33A; }", style.css())
+        self.apply("fluent", "dark")
+        self.assertIn(
+            ".folio-dot-ink { background: %s; }" % tokens.ink_shown("#1E2B4F"), style.css()
+        )
 
-    def test_every_rounded_corner_is_8px(self):
-        import re
+    def test_corners_are_the_themes(self):
+        for name, corner in (("fluent", "8px"), ("classic", "0px"), ("neumorphic", "15px")):
+            self.apply(name)
+            for css in (style.css(), theme_css()):
+                for value in re.findall(r"border-radius:\s*([^;]+);", css):
+                    self.assertIn(value.strip(), ("0", "0px", "2px", corner), (name, value))
 
-        for css in (style.css(), theme.gtk4_css()):
-            for value in re.findall(r"border-radius:\s*([^;]+);", css):
-                self.assertIn(value.strip(), ("0", "0px", "8px", "2px"), value)
+
+def theme_css():
+    return theme.gtk4_css()
 
 
 if __name__ == "__main__":

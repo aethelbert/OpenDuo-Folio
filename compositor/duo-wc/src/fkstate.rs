@@ -151,7 +151,7 @@ impl Osk {
     /// theme asks for it.
     pub fn blur_area(&self, output: &str) -> Option<(crate::overview::Rect, f64)> {
         let theme = &self.settings.theme;
-        if !theme.blur {
+        if !theme.blur || !crate::look::theme().glass() {
             return None;
         }
         let view = self.views.get(output)?.first()?;

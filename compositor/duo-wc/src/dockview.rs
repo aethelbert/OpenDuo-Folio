@@ -7,11 +7,22 @@
 use crate::apps::App;
 use crate::drawermodel::{self, Layout, Space};
 use crate::look::{palette as pal, CORNER};
+use crate::material::Skin;
 use crate::overview::Rect;
 use crate::paint::Item;
 
 /// The drawer's glass: how much Surface over the blur behind it.
 pub const SHEET_GLASS: f32 = 0.74;
+
+/// How opaque the drawer is in `theme` with the colours `p`: more in the dark, where a bright
+/// window behind it turns the glass to mud.
+fn sheet_alpha(theme: crate::look::Theme, p: &crate::look::Palette) -> f32 {
+    match (theme.glass(), p.is_light()) {
+        (false, _) => 1.0,
+        (true, true) => SHEET_GLASS,
+        (true, false) => 0.86,
+    }
+}
 /// A label's text size.
 pub const LABEL: f64 = 12.0;
 
@@ -90,24 +101,25 @@ pub fn drawer(
     let shows = |r: &Rect| on_panel(r, dev.w, dev.h);
     let mut v = DrawerView::default();
     let window = loc(l.window);
-    let shadow = Rect::new(window.x, window.y + 6.0, window.w, window.h);
-    v.frame.push(Item::Box {
-        rect: shadow,
-        radius: drawermodel::RADIUS,
-        fill: pal().background,
-        alpha: 0.2,
-        edge: None,
-    });
+    v.frame.push(Item::Shadow { rect: window, radius: drawermodel::RADIUS, soft: 22.0, alpha: 0.26 });
     v.frame.push(Item::Box {
         rect: window,
         radius: drawermodel::RADIUS,
         fill: pal().surface,
-        alpha: SHEET_GLASS,
+        alpha: sheet_alpha(crate::look::theme(), &pal()),
         edge: None,
+        skin: Skin::Sheet,
     });
     let search = loc(l.search);
     if shows(&search) {
-        v.frame.push(Item::Box { rect: search, radius: CORNER, fill: pal().raised, alpha: 1.0, edge: None });
+        v.frame.push(Item::Box {
+            rect: search,
+            radius: CORNER,
+            fill: pal().raised,
+            alpha: 1.0,
+            edge: None,
+            skin: Skin::Well,
+        });
         let (text, colour) = if query.is_empty() {
             ("Search apps".to_owned(), pal().muted)
         } else {
@@ -132,6 +144,7 @@ pub fn drawer(
                     fill: pal().muted,
                     alpha: 0.35,
                     edge: None,
+                    skin: Skin::Plain,
                 });
             }
         }
@@ -193,14 +206,15 @@ pub fn menu(at: Rect, panel: (f64, f64), app: &str, favourite: bool) -> (Vec<Ite
     y = y.clamp(8.0, (panel.1 - card_h - 8.0).max(8.0));
     let card = Rect::new(x, y, card_w, card_h);
     let mut items = vec![
+        Item::Shadow { rect: card, radius: CORNER, soft: 14.0, alpha: 0.24 },
         Item::Box {
-            rect: Rect::new(x, y + 4.0, card_w, card_h),
+            rect: card,
             radius: CORNER,
-            fill: pal().background,
-            alpha: 0.35,
+            fill: pal().raised,
+            alpha: 1.0,
             edge: None,
+            skin: Skin::Sheet,
         },
-        Item::Box { rect: card, radius: CORNER, fill: pal().raised, alpha: 1.0, edge: None },
     ];
     let mut hits = Vec::new();
     for (n, (label, hit)) in rows.into_iter().enumerate() {
@@ -216,14 +230,29 @@ pub fn hit(hits: &[(Rect, Hit)], x: f64, y: f64) -> Hit {
     hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, h)| h.clone()).unwrap_or(Hit::Outside)
 }
 
-/// `name` cut with an ellipsis to about `width` px of `size` px text.
+/// `name` cut with an ellipsis to `width` px of `size` px text in the theme's type (without its
+/// fonts: by an average letter, about 0.55 of the text's size wide).
 pub fn cut(name: &str, width: f64, size: f64) -> String {
-    // an average glyph is about 0.55 of the text's size wide
-    let budget = (width / (size * 0.55)).floor().max(2.0) as usize;
-    if name.chars().count() <= budget {
+    cut_by(name, width, |t| {
+        crate::glyphs::width(t, size).unwrap_or_else(|| t.chars().count() as f64 * size * 0.55)
+    })
+}
+
+/// `name` cut with an ellipsis to `width` as `measure` has it.
+fn cut_by(name: &str, width: f64, measure: impl Fn(&str) -> f64) -> String {
+    if measure(name) <= width {
         return name.to_owned();
     }
-    let kept: String = name.chars().take(budget - 1).collect();
+    let room = width - measure("…");
+    let mut kept = String::new();
+    let mut used = 0.0;
+    for c in name.chars() {
+        used += measure(c.encode_utf8(&mut [0; 4]));
+        if used > room && !kept.is_empty() {
+            break;
+        }
+        kept.push(c);
+    }
     format!("{}…", kept.trim_end())
 }
 
@@ -268,6 +297,16 @@ mod tests {
 
     fn shown<'a>(apps: &'a [Option<&'a App>], favourites: usize, query: &'a str, labels: bool) -> Shown<'a> {
         Shown { apps, favourites, scroll: 0.0, query, labels }
+    }
+
+    #[test]
+    fn a_name_is_cut_by_how_wide_it_is() {
+        // an i is a third of an m: as many letters, one fits and the other does not
+        let measure = |t: &str| t.chars().map(|c| if c == 'i' { 4.0 } else { 12.0 }).sum::<f64>();
+        assert_eq!(cut_by("iiiiiiiiii", 60.0, measure), "iiiiiiiiii");
+        assert_eq!(cut_by("mmmmmmmmmm", 60.0, measure), "mmmm…");
+        assert!(measure(&cut_by("mmmmmmmmmm", 60.0, measure)) <= 60.0);
+        assert_eq!(cut_by("mm", 5.0, measure), "m…", "never nothing at all");
     }
 
     #[test]

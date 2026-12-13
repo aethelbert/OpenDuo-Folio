@@ -2,6 +2,7 @@
 
 import cairo
 
+from . import tokens
 from .strokes import Stroke, curve_segments
 
 MIN_LINE_PX = 1.2  # a thumbnail's lines never vanish
@@ -14,12 +15,12 @@ def rgb(hex_colour: str) -> tuple[float, float, float]:
 
 def draw_strokes(cr: cairo.Context, strokes: list[Stroke], width_px: float) -> None:
     """Draw `strokes` (page units) with `width_px` device px per page unit. Round caps and
-    joins; pressure swells a line between 0.6 and 1.4 of its width; a dot is a disc. The line
+    joins, in its colour as the theme's paper shows it (tokens.ink_shown); pressure swells a line between 0.6 and 1.4 of its width; a dot is a disc. The line
     is a smooth curve through the points (strokes.curve_segments)."""
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     for s in strokes:
-        r, g, b = rgb(s.color)
+        r, g, b = rgb(tokens.ink_shown(s.color))
         cr.set_source_rgb(r, g, b)
         base = max(MIN_LINE_PX, s.width * width_px)
         pts = s.points

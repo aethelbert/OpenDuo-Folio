@@ -62,22 +62,23 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   `windrag.rs` (SWIPE_HOME_SHARE, FLICK_SPEED), `overview.rs` (COLUMN_SHARE, CLOSE_DISTANCE, LIFT_MS),
   `gesture.rs` (HOLD_MS, OVERVIEW_HOLD_MS), and Folio's span band in install.sh.
 
-The Folio look for every app: `duo-folio-theme apply|remove` (GTK 4 / libadwaita, GTK 3, Qt
-colours; square windows, 8 px corners on cards and buttons, no title-bar buttons); install.sh
-enable applies it, disable removes it.
+The Folio look for every app: `duo-folio-theme apply|refresh|remove` (GTK 4 / libadwaita, GTK 3,
+KDE apps' colours and font; square windows, no title-bar buttons, the theme's corners, type and
+buttons). Folio applies it at its first start in a home and writes it again when the theme changes
+(`refresh`); it also runs `duo-appearance`, so every app is as dark or light as Settings says.
+GTK 4 apps turn dark and light while they run: the stylesheet's colours are worked out from
+whichever libadwaita is in (`theme.live`). Another theme they take when they start again, but for
+Settings, which watches the file.
 
-Colours: the interface's are the owner's (Settings > Appearance > Interface colours writes
-`~/.config/duo-folio/colours.json`). `tokens.apply_colours` puts them in Folio's tokens at the
-start and whenever the file changes (a file monitor): Folio's stylesheet is made again and the
-apps' look is written again (apps take it when they start again). duo-wc reads the same file
-(compositor/duo-wc/README.md, "Folio's look"). The default is Mica with the Fluent board's blue
-accent (#005FB8; a file that says Mica with the first, vermilion accent reads as the blue);
-Mica dark is its dark theme, which Settings' Dark and Light switch to and from. Text on the
-accent's fills (`ON_TIDE`, the apps' `accent-fg-color`) is white or black, whichever reads
-better: white on Mica's blue, black on Mica dark's light blue. The Journal's paper and the pens
-keep their own colours; on the paper the accent is darkened where it would not read
-(`PAPER_TIDE`, Mica dark's light blue). Every rounded corner in Folio's stylesheet is 8 px
-(tests/test_tokens.py checks it).
+The themes: Settings > Appearance > Theme writes `~/.config/duo-folio/colours.json` (the table and
+what each is made of: compositor/duo-wc/README.md, "Folio's look: the themes"). Fluent is the
+default. `tokens.apply_colours` reads it at the start and whenever it changes (a file monitor):
+colours, type and corners go into Folio's tokens, `material.py` says what a button, a card or a
+well is made of, and Folio's stylesheet is made again (`style.css()`). Text on the accent's fills
+(`ON_TIDE`, the apps' `accent-fg-color`) is white or black, whichever reads better.
+
+Dark: the Journal's paper goes dark too. The pens keep their own colours in the page's file; on a
+dark page navy ink is shown light, amber and teal lighter (`tokens.ink_shown`), and back.
 
 The aim: Folio replaces the stock (classic) UI entirely, as an image or package the user switches
 to. Still classic underneath: notification banners, the volume display, the SIM PIN dialog, the
@@ -118,7 +119,7 @@ finger write too. In the simulator the mouse is a finger and there is no pen, so
   the next calendar event (Android's calendar, which Outlook syncs to:
   [docs/hardware/android.md](../../docs/hardware/android.md) "Outlook"; only
   unit and GTK tests, no real event tried yet). Since the journal home (below)
-  a big serif clock over them, and three tabs instead of the old tiles.
+  a big clock over them, and three tabs instead of the old tiles.
 
 ### The journal home, with a hinge (the canvas's board "1 + 2")
 
@@ -129,7 +130,7 @@ Journal's heading, Next and To do cards and pens, and the Agenda tab and the hin
 tray open. Not tried on the phone: clipping and placing, real calendar events, side by side,
 the pen on the hinge and the tray.
 
-- **Today** (Today's panel: the second, the upper one stacked): a big serif clock (duo-shell's
+- **Today** (Today's panel: the second, the upper one stacked): a big clock (duo-shell's
   12 or 24 hours), the day and the next event, then three tabs:
   - **Days**: the Journal's pages as days, newest first ("Today", "Yesterday", then "Page N",
     pages having no titles of their own), each with its day of the week and month and a
@@ -146,7 +147,7 @@ the pen on the hinge and the tray.
   note to Clippings. Folio no longer watches MPRIS players itself (`mpris.py` stays, unused).
   On its side (stacked) the clock takes a column on the left and the tabs the rest.
 - **Journal** (the Journal's panel: the first, the lower one stacked): the page's heading in
-  the serif ("Today", "Yesterday" or the weekday) with its date and number; **Next** (the next
+  the theme's large type ("Today", "Yesterday" or the weekday) with its date and number; **Next** (the next
   event, else the newest task's ink) and **To do** (the task after it), a tap on a task's
   card opens its page; the page; the pens, eraser and lasso, then Clear and the earlier and
   later pages. Undo and redo moved to the heading. Stacked, Next and To do sit beside the

@@ -1,15 +1,19 @@
-//! Folio's look: one radius for every rounded corner, and the interface's colours.
+//! Folio's look: the theme, and the interface's colours.
 //!
-//! The owner picks the colours in Settings > Appearance (duo-settings colourprefs.py writes
+//! The owner picks both in Settings > Appearance (duo-settings colourprefs.py writes
 //! `$XDG_CONFIG_HOME/duo-folio/colours.json`; Folio's own GTK screens read the same file). duo-wc
-//! looks at the file at most every [`CHECK_EVERY`] ([`refresh`]) and draws with what it holds
-//! from then on; a role the file lacks or gets wrong keeps the default's colour: [`Palette::MICA`],
-//! the design the owner chose on 2026-12-12 (Fluent's structure in modern paper's colours: warm
-//! mica, cards, ink, one accent: the Fluent board's blue, vermilion at first; a file that says Mica
-//! with the vermilion reads as the blue). [`Palette::MICA_DARK`] is its dark theme, which Settings'
-//! Dark and Light switch to and from; Night stays a preset. Text on the accent's fills is white or
-//! black, whichever reads better ([`on`]). The Journal's paper and the keyboard's Paper theme keep
-//! their own colours: paper is paper.
+//! looks at the file at most every [`CHECK_EVERY`] ([`refresh`]) and draws with what it holds from
+//! then on.
+//!
+//! - The **colours** by role ([`Palette`]), as the file spells them out: the theme's for light or
+//!   dark, with the owner's own over them. A role the file lacks or gets wrong keeps the
+//!   default's, [`Palette::FLUENT`].
+//! - The **theme** ([`Theme`]; the owner, 2026-12-13: seven, "defaulting to fluent"): how round
+//!   the corners are ([`Theme::corner`]), what things are made of ([`crate::material`]), the type
+//!   ([`crate::glyphs`]), whether the sheets are glass. What is drawn is described once, in the
+//!   design's own units (8 px corners, [`CORNER`]); the painter makes it the theme's.
+//!
+//! Text on the accent's fills is white or black, whichever reads better ([`on`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
@@ -20,18 +24,94 @@ use serde_json::Value;
 /// A colour, 0..1 per channel.
 pub type Rgb = [f32; 3];
 
-/// Every rounded corner, in logical px (the owner: "all 8px"). What was square on purpose (the
-/// apps' windows, the multitasking cards, the glass over a whole panel) stays square, and a
-/// shape smaller than two corners (a slider's track, a dot) rounds to its half.
+/// Every rounded corner as the design has it, in logical px (the owner: "all 8px"). What was
+/// square on purpose (the apps' windows, the multitasking cards, the glass over a whole panel)
+/// stays square, and a shape smaller than two corners (a slider's track, a dot) rounds to its
+/// half. A theme rounds more or less: [`round`], where things are drawn.
 pub const CORNER: f64 = 8.0;
 
-/// How often the colours file is looked at.
-pub const CHECK_EVERY: Duration = Duration::from_secs(2);
+/// What the interface looks like it is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Theme {
+    /// Microsoft's Fluent: flat layers, hairlines, a little glass (the default).
+    #[default]
+    Fluent,
+    /// Things made of something: linen, glossy buttons with a bevelled edge, engraved labels.
+    Skeuomorphic,
+    /// Everything pushed out of, or pressed into, one soft ground.
+    Neumorphic,
+    /// The Courier booklet: warm paper, ink, book type.
+    Courier,
+    /// The Windows of the nineties: grey slabs, square, lit from the top left.
+    Classic,
+    /// Windows Phone: no edges, no shadows, flat tiles, light type.
+    Metro,
+    /// A technical pen on white paper: outlines, and black for what is on.
+    Ink,
+}
+
+impl Theme {
+    /// Every theme, in the order Settings shows them.
+    pub const ALL: [Theme; 7] = [
+        Theme::Fluent,
+        Theme::Skeuomorphic,
+        Theme::Neumorphic,
+        Theme::Courier,
+        Theme::Classic,
+        Theme::Metro,
+        Theme::Ink,
+    ];
+
+    /// Its name in the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Fluent => "fluent",
+            Theme::Skeuomorphic => "skeuomorphic",
+            Theme::Neumorphic => "neumorphic",
+            Theme::Courier => "courier",
+            Theme::Classic => "classic",
+            Theme::Metro => "metro",
+            Theme::Ink => "ink",
+        }
+    }
+
+    /// The theme the file names.
+    pub fn named(name: &str) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// What the design's 8 px corner is here.
+    pub fn corner(self) -> f64 {
+        match self {
+            Theme::Fluent => CORNER,
+            Theme::Skeuomorphic => 10.0,
+            Theme::Neumorphic => 15.0,
+            Theme::Courier => 5.0,
+            Theme::Ink => 3.0,
+            Theme::Classic | Theme::Metro => 0.0,
+        }
+    }
+
+    /// Whether sheets and bars let a blur of what is behind them through.
+    pub fn glass(self) -> bool {
+        self == Theme::Fluent
+    }
+
+    /// Whether the taskbar takes the colour of the app beside it. It belongs to a flat bar; a bar
+    /// made of something keeps what it is made of.
+    pub fn bar_takes_tint(self) -> bool {
+        matches!(self, Theme::Fluent | Theme::Metro)
+    }
+}
+
+/// How often the colours file is looked at (a change is there before a finger has let go of the
+/// switch).
+pub const CHECK_EVERY: Duration = Duration::from_millis(300);
 
 /// The interface's colours, by role.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
-    /// The deepest: the keyboard's ground, the drawer's shadow (OLED black on Night, mica on Mica).
+    /// The deepest: the keyboard's ground, the drawer's shadow (near black in the dark themes).
     pub background: Rgb,
     /// The glass of the shade, the dock and the drawer; the slabs.
     pub surface: Rgb,
@@ -60,39 +140,32 @@ pub const WHITE: Rgb = [1.0, 1.0, 1.0];
 /// Black: text on a light fill ([`on`]).
 pub const BLACK: Rgb = [0.0, 0.0, 0.0];
 
-/// Mica's first accent (vermilion): a file that says Mica with it was written with the old
-/// default, which the owner never chose, so it reads as Mica's blue.
-const OLD_MICA_ACCENT: Rgb = rgb(0xC43D18);
-
 impl Palette {
-    /// The design chosen on 2026-12-12 (the canvas's E, "Fluent x modern paper"), the default:
-    /// a warm mica ground, paper glass, white cards, ink text, the Fluent board's blue for what
-    /// is on (#005FB8, Windows 11's light accent; the owner: "it should be that blue").
-    pub const MICA: Palette = Palette {
-        background: rgb(0xEEEAE6),
-        surface: rgb(0xFAF8F4),
-        raised: rgb(0xFFFDFA),
-        text: rgb(0x141414),
-        muted: rgb(0x6B665E),
+    /// Fluent's light theme, the default: Windows 11's grounds and layers, its light accent (the
+    /// owner, 2026-12-13: "Lean more heavily towards Microsoft Fluent"; the warm paper of the day
+    /// before, Mica, is the Courier theme's now).
+    pub const FLUENT: Palette = Palette {
+        background: rgb(0xF3F3F3),
+        surface: rgb(0xF9F9F9),
+        raised: rgb(0xFFFFFF),
+        text: rgb(0x1A1A1A),
+        muted: rgb(0x5D5D5D),
         accent: rgb(0x005FB8),
-        attention: rgb(0xB7791F),
+        attention: rgb(0x9D5D00),
     };
 
-    /// Mica's dark theme, a preset (Settings' Dark brings it, Light Mica again): Windows 11's
-    /// dark Mica, a neutral ground with layers a step lighter, white text, Fluent's dark accent.
-    /// duo-wc reads it from the file like any other colours; it is named here for the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const MICA_DARK: Palette = Palette {
+    /// Fluent's dark theme.
+    pub const FLUENT_DARK: Palette = Palette {
         background: rgb(0x202020),
-        surface: rgb(0x2B2B2B),
-        raised: rgb(0x323232),
+        surface: rgb(0x2C2C2C),
+        raised: rgb(0x3A3A3A),
         text: rgb(0xFFFFFF),
-        muted: rgb(0xA8A8A8),
+        muted: rgb(0xC5C5C5),
         accent: rgb(0x60CDFF),
-        attention: rgb(0xE0A33A),
+        attention: rgb(0xFCE100),
     };
 
-    /// The mockups' Night (Folio's first colours), a preset.
+    /// The mockups' Night (Folio's first colours; some own shades go with it).
     pub const NIGHT: Palette = Palette {
         background: rgb(0x050810),
         surface: rgb(0x1B2440),
@@ -130,7 +203,7 @@ impl Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Palette::MICA
+        Palette::FLUENT
     }
 }
 
@@ -162,8 +235,8 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 }
 
 /// Text and symbols on a fill of `fill` (the accent, the attention colour): white or black,
-/// whichever reads better. Fluent's text on the accent: white on Mica's blue, black on Mica
-/// dark's light blue (the palette's own text would be dark on the one, white on the other).
+/// whichever reads better. Fluent's text on the accent: white on the light theme's blue, black on
+/// the dark one's light blue (the palette's own text would be dark on the one, white on the other).
 pub fn on(fill: Rgb) -> Rgb {
     if contrast(fill, WHITE) >= contrast(fill, BLACK) {
         WHITE
@@ -182,24 +255,28 @@ pub fn hex(s: &str) -> Option<Rgb> {
     u32::from_str_radix(s, 16).ok().map(rgb)
 }
 
-/// The colours a file's JSON holds: `{"surface": "#1B2440", ...}` (see [`ROLES`]; Settings'
-/// `preset` only for Mica's old accent). Anything missing or wrong: the default's.
-pub fn parse(json: &str) -> Palette {
-    let mut p = Palette::MICA;
+/// The look a file's JSON holds: `{"theme": "fluent", "surface": "#F9F9F9", ...}` (see
+/// [`ROLES`]). Anything missing or wrong: the default's. A file from before the themes that says
+/// Mica, the default then, reads as the default now; one with colours of the owner's own keeps
+/// them.
+pub fn parse(json: &str) -> Look {
+    let mut look = Look::default();
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(json) else {
-        return p;
+        return look;
     };
+    let word = |key: &str| map.get(key).and_then(Value::as_str);
+    match (word("theme"), word("preset")) {
+        (Some(theme), _) => look.theme = Theme::named(theme).unwrap_or_default(),
+        (None, Some("mica")) => return look,
+        (None, Some("mica-dark")) => return Look { palette: Palette::FLUENT_DARK, ..look },
+        _ => {}
+    }
     for role in ROLES {
-        if let (Some(value), Some(slot)) =
-            (map.get(role).and_then(Value::as_str).and_then(hex), p.role_mut(role))
-        {
+        if let (Some(value), Some(slot)) = (word(role).and_then(hex), look.palette.role_mut(role)) {
             *slot = value;
         }
     }
-    if map.get("preset").and_then(Value::as_str) == Some("mica") && p.accent == OLD_MICA_ACCENT {
-        p.accent = Palette::MICA.accent;
-    }
-    p
+    look
 }
 
 /// The colours file.
@@ -207,21 +284,49 @@ pub fn path() -> PathBuf {
     crate::dockprefs::config_home().join("duo-folio").join("colours.json")
 }
 
-/// The colours `path` holds (the default without a file).
-pub fn read_from(path: &Path) -> Palette {
-    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or(Palette::MICA)
+/// The look `path` holds (the default without a file).
+pub fn read_from(path: &Path) -> Look {
+    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or_default()
 }
 
-static CURRENT: RwLock<Palette> = RwLock::new(Palette::MICA);
+/// The theme and its colours.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Look {
+    /// The theme.
+    pub theme: Theme,
+    /// The colours.
+    pub palette: Palette,
+}
+
+static CURRENT: RwLock<Look> = RwLock::new(Look { theme: Theme::Fluent, palette: Palette::FLUENT });
 /// When the file was last looked at, and its time then.
 static SEEN: Mutex<(Option<Instant>, Option<SystemTime>)> = Mutex::new((None, None));
 
-/// The colours now.
-pub fn palette() -> Palette {
+fn current() -> Look {
     *CURRENT.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Look at the colours file again if [`CHECK_EVERY`] has passed: true when the colours changed
+/// The colours now.
+pub fn palette() -> Palette {
+    current().palette
+}
+
+/// The theme now.
+pub fn theme() -> Theme {
+    current().theme
+}
+
+/// A corner the design has at `radius` px, as `theme` rounds it.
+pub fn round(theme: Theme, radius: f64) -> f64 {
+    radius * theme.corner() / CORNER
+}
+
+/// The design's corner as the theme now rounds it, for what is not drawn by the painter.
+pub fn corner() -> f64 {
+    round(theme(), CORNER)
+}
+
+/// Look at the colours file again if [`CHECK_EVERY`] has passed: true when the look changed
 /// (what was drawn with the old ones has to be made again).
 pub fn refresh(now: Instant) -> bool {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -261,21 +366,22 @@ mod tests {
 
     #[test]
     fn a_file_sets_the_roles_it_names() {
-        let p = parse(r##"{"preset": "plum", "accent": "#9C6ADE", "surface": "#261B33"}"##);
+        let p = parse(r##"{"preset": "plum", "accent": "#9C6ADE", "surface": "#261B33"}"##).palette;
         assert_eq!(p.accent, rgb(0x9C6ADE));
         assert_eq!(p.surface, rgb(0x261B33));
         // the rest stays the default's
-        assert_eq!(p.text, Palette::MICA.text);
-        assert_eq!(p.attention, Palette::MICA.attention);
+        assert_eq!(p.text, Palette::FLUENT.text);
+        assert_eq!(p.attention, Palette::FLUENT.attention);
     }
 
     #[test]
     fn a_wrong_file_or_role_keeps_the_default() {
-        assert_eq!(parse("not json"), Palette::MICA);
-        assert_eq!(parse("[1, 2]"), Palette::MICA);
-        let p = parse(r##"{"accent": "teal", "text": 12, "raised": "#000000"}"##);
-        assert_eq!(p.accent, Palette::MICA.accent);
-        assert_eq!(p.text, Palette::MICA.text);
+        assert_eq!(parse("not json"), Look::default());
+        assert_eq!(parse("[1, 2]"), Look::default());
+        assert_eq!(parse(r##"{"theme": "vaporwave"}"##), Look::default());
+        let p = parse(r##"{"accent": "teal", "text": 12, "raised": "#000000"}"##).palette;
+        assert_eq!(p.accent, Palette::FLUENT.accent);
+        assert_eq!(p.text, Palette::FLUENT.text);
         assert_eq!(p.raised, [0.0, 0.0, 0.0]);
     }
 
@@ -285,7 +391,7 @@ mod tests {
             "{{{}}}",
             ROLES.iter().map(|r| format!("\"{r}\": \"#010203\"")).collect::<Vec<_>>().join(", ")
         );
-        let p = parse(&json);
+        let p = parse(&json).palette;
         let c = rgb(0x010203);
         assert_eq!(
             p,
@@ -296,7 +402,7 @@ mod tests {
     #[test]
     fn the_icons_take_the_text_colour() {
         assert_eq!(Palette::NIGHT.tint(), [0xEE, 0xF1, 0xF7]);
-        assert_eq!(Palette::MICA.tint(), [0x14, 0x14, 0x14]);
+        assert_eq!(Palette::FLUENT.tint(), [0x1A, 0x1A, 0x1A]);
     }
 
     #[test]
@@ -306,47 +412,72 @@ mod tests {
     }
 
     #[test]
-    fn no_file_is_the_new_design() {
-        // the owner, 2026-12-12: "apply this new design" (the canvas's E, Fluent x modern paper)
-        assert_eq!(read_from(Path::new("/nonexistent/colours.json")), Palette::MICA);
-        assert_eq!(Palette::default(), Palette::MICA);
+    fn no_file_is_fluent() {
+        // the owner, 2026-12-13: "optional themes - defaulting to fluent"
+        assert_eq!(
+            read_from(Path::new("/nonexistent/colours.json")),
+            Look { theme: Theme::Fluent, palette: Palette::FLUENT }
+        );
+        assert!(Palette::FLUENT.is_light() && !Palette::FLUENT_DARK.is_light() && !Palette::NIGHT.is_light());
+        // the Fluent board's blue (the owner: "it should be that blue we discussed")
+        assert_eq!(Palette::FLUENT.accent, rgb(0x005FB8));
+        assert_eq!(Palette::FLUENT_DARK.accent, rgb(0x60CDFF));
     }
 
     #[test]
-    fn mica_is_light_and_night_is_dark() {
-        assert!(Palette::MICA.is_light());
-        assert!(!Palette::MICA_DARK.is_light());
-        assert!(!Palette::NIGHT.is_light());
+    fn the_file_names_the_theme() {
+        for theme in Theme::ALL {
+            assert_eq!(parse(&format!(r##"{{"theme": "{}"}}"##, theme.name())).theme, theme);
+        }
     }
 
     #[test]
-    fn mica_is_blue() {
-        // the owner, 2026-12-12: "It's default to red, it should be that blue we discussed" (the
-        // Fluent board's accent); Mica dark takes Fluent's dark accent
-        assert_eq!(Palette::MICA.accent, rgb(0x005FB8));
-        assert_eq!(Palette::MICA_DARK.accent, rgb(0x60CDFF));
-        assert_eq!(Palette::MICA_DARK.background, rgb(0x202020));
+    fn a_file_from_before_the_themes() {
+        // Mica was the default, not a choice: the default now, light or dark
+        let old = |preset: &str, accent: &str| {
+            format!(
+                r##"{{"preset": "{preset}", "background": "#EEEAE6", "surface": "#FAF8F4",
+                "raised": "#FFFDFA", "text": "#141414", "muted": "#6B665E", "accent": "{accent}",
+                "attention": "#B7791F"}}"##
+            )
+        };
+        assert_eq!(parse(&old("mica", "#005FB8")).palette, Palette::FLUENT);
+        assert_eq!(parse(&old("mica", "#C43D18")).palette, Palette::FLUENT);
+        assert_eq!(parse(&old("mica-dark", "#60CDFF")).palette, Palette::FLUENT_DARK);
+        // a colour chosen by hand stays
+        assert_eq!(parse(&old("custom", "#C43D18")).palette.accent, rgb(0xC43D18));
     }
 
     #[test]
-    fn the_old_red_default_reads_as_the_blue() {
-        let old = r##"{"preset": "mica", "background": "#EEEAE6", "surface": "#FAF8F4",
-            "raised": "#FFFDFA", "text": "#141414", "muted": "#6B665E", "accent": "#C43D18",
-            "attention": "#B7791F"}"##;
-        assert_eq!(parse(old), Palette::MICA);
-        // the red chosen by hand stays
-        let mine = old.replace("\"mica\"", "\"custom\"");
-        assert_eq!(parse(&mine).accent, rgb(0xC43D18));
+    fn a_theme_rounds_its_own_way() {
+        assert_eq!(round(Theme::Fluent, CORNER), 8.0);
+        for square in [Theme::Classic, Theme::Metro] {
+            assert_eq!(round(square, CORNER), 0.0, "{square:?}");
+            assert_eq!(round(square, 2.5), 0.0, "its dots too");
+        }
+        assert!(round(Theme::Neumorphic, CORNER) > 12.0);
+        // what is square on purpose stays square
+        assert!(Theme::ALL.iter().all(|t| round(*t, 0.0) == 0.0));
+    }
+
+    #[test]
+    fn only_a_flat_bar_is_glass_or_takes_an_apps_colour() {
+        let glass: Vec<Theme> = Theme::ALL.into_iter().filter(|t| t.glass()).collect();
+        assert_eq!(glass, [Theme::Fluent]);
+        let tinted: Vec<Theme> = Theme::ALL.into_iter().filter(|t| t.bar_takes_tint()).collect();
+        assert_eq!(tinted, [Theme::Fluent, Theme::Metro]);
     }
 
     #[test]
     fn text_on_a_fill_reads() {
-        // white on Mica's blue, black on Mica dark's light blue (Fluent's text on the accent)
-        assert_eq!(on(Palette::MICA.accent), WHITE);
-        assert_eq!(on(Palette::MICA_DARK.accent), BLACK);
+        // white on the light theme's blue, black on the dark one's light blue (Fluent's text on the accent)
+        assert_eq!(on(Palette::FLUENT.accent), WHITE);
+        assert_eq!(on(Palette::FLUENT_DARK.accent), BLACK);
         assert_eq!(on(Palette::NIGHT.accent), WHITE);
-        assert_eq!(on(Palette::MICA_DARK.attention), BLACK);
-        for fill in [Palette::MICA.accent, Palette::MICA_DARK.accent, Palette::NIGHT.accent, rgb(0xC43D18)] {
+        assert_eq!(on(Palette::FLUENT_DARK.attention), BLACK);
+        for fill in
+            [Palette::FLUENT.accent, Palette::FLUENT_DARK.accent, Palette::NIGHT.accent, rgb(0xC43D18)]
+        {
             assert!(contrast(on(fill), fill) >= 4.5, "{fill:?}");
         }
     }

@@ -1,18 +1,17 @@
 #!/usr/bin/python3 -sE
-"""duo-appearance: Dark / Light / Automatic for the apps (Settings >
-Appearance; duosettings/appearance.py says what follows and how), and the
-interface along with them: Mica becomes Mica dark for dark and Mica again
-for light (colourprefs.follow; colours changed by hand stay as they are).
-Runs as the GUI user.
+"""duo-appearance: Dark / Light / Automatic for everything (Settings >
+Appearance; duosettings/appearance.py says what follows and how): the
+interface in its theme's dark or light colours (colourprefs.follow), GTK, Qt
+and Android apps. Runs as the GUI user.
 
-  duo-appearance                  apply the setting now (Settings, the
-                                  timer of Automatic, the session); the
-                                  interface's colours only if dark or light
-                                  changed since the last time, so colours
-                                  chosen in between stay until the next switch
+  duo-appearance                  apply the setting now (the timer of
+                                  Automatic, the session)
   duo-appearance set dark|light|auto [--light-from HH:MM] [--dark-from HH:MM]
                                   save and apply; Automatic switches on its
                                   timer (every 15 minutes), the others off
+  duo-appearance now dark|light   the notifications' Dark button: the same as
+                                  set, but with Automatic it stays Automatic
+                                  and this holds until its next switch
   duo-appearance android [--force]
                                   Android's night mode only, if Android runs
                                   (duo2-waydroid-idle, once Android is up)
@@ -34,8 +33,8 @@ KDEGLOBALS = os.path.join(os.path.expanduser("~"), ".config", "kdeglobals")
 STATE_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "duo2")
 ANDROID_STATE = os.path.join(STATE_DIR, "appearance-android")
 COLOURS = cp.PATH
-# dark or light, as the interface's colours last followed it
-INTERFACE_STATE = os.path.join(STATE_DIR, "appearance-interface")
+# what the Dark button made it, until Automatic's next switch (appearance.scheme_now)
+HOLD = os.path.join(STATE_DIR, "appearance-now")
 CGROUP = "/sys/fs/cgroup/lxc.payload.waydroid"
 TASK = "/usr/local/sbin/duo2-android-task"
 
@@ -147,27 +146,39 @@ def apply_android(scheme, force=False):
     return "applied"
 
 
-def follow_colours(scheme, force=False):
-    """The interface's colours to `scheme` (Mica <-> Mica dark): always when forced (a choice
-    in Settings), else only when the scheme changed since the last time. True when written."""
-    if not force and (read(INTERFACE_STATE) or "").strip() == scheme:
-        return False
+def follow_colours(scheme):
+    """The interface to its theme's `scheme`. True when written."""
     try:
-        written = cp.follow(scheme, COLOURS) is not None
-        os.makedirs(os.path.dirname(INTERFACE_STATE), exist_ok=True)
-        with open(INTERFACE_STATE + ".tmp", "w") as f:
-            f.write(scheme + "\n")
-        os.replace(INTERFACE_STATE + ".tmp", INTERFACE_STATE)
+        return cp.follow(scheme, COLOURS) is not None
     except OSError as e:
         log("interface colours: %s" % e)
         return False
-    return written
 
 
-def apply(prefs, force=False):
-    scheme = ap.scheme_for(prefs, now_minutes())
+def scheme_now(prefs):
+    return ap.scheme_now(prefs, now_minutes(), read(HOLD))
+
+
+def hold(text):
+    """Keep what the Dark button chose, or (None) forget it."""
+    if text is None:
+        if os.path.exists(HOLD):
+            os.unlink(HOLD)
+        return
+    os.makedirs(os.path.dirname(HOLD), exist_ok=True)
+    with open(HOLD + ".tmp", "w") as f:
+        f.write(text)
+    os.replace(HOLD + ".tmp", HOLD)
+
+
+def apply(prefs):
+    held = read(HOLD)
+    if held and not ap.hold_stands(prefs, now_minutes(), held):
+        hold(None)  # Automatic has switched since: not again tomorrow
+    scheme = scheme_now(prefs)
     parts = []
-    if follow_colours(scheme, force):
+    # the interface first: it is what the finger is on
+    if follow_colours(scheme):
         parts.append("interface")
     if apply_gsettings(scheme):
         parts.append("GTK")
@@ -212,16 +223,28 @@ def main(argv):
                 return 2
             rest = rest[2:]
         ap.save(prefs)
+        hold(None)
+        print(apply(prefs))
         timer(prefs["mode"] == "auto")
-        print(apply(prefs, force=True))
+        return 0
+    if cmd == "now":
+        if len(argv) != 2 or argv[1] not in ("dark", "light"):
+            print(__doc__, file=sys.stderr)
+            return 2
+        if prefs["mode"] == "auto":
+            hold(ap.hold_text(prefs, now_minutes(), argv[1]))
+        else:
+            prefs["mode"] = argv[1]
+            ap.save(prefs)
+        print(apply(prefs))
         return 0
     if cmd == "android":
-        scheme = ap.scheme_for(prefs, now_minutes())
+        scheme = scheme_now(prefs)
         result = apply_android(scheme, force="--force" in argv[1:])
         print(result)
         return 0 if result in ("applied", "same") else 3
     if cmd == "status":
-        scheme = ap.scheme_for(prefs, now_minutes())
+        scheme = scheme_now(prefs)
         kde = read(KDEGLOBALS)
         print(
             json.dumps(

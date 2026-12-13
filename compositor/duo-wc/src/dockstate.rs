@@ -33,6 +33,7 @@ use crate::dockview::{self, Hit, Shown};
 use crate::drawermodel::{self, Edit, Layout, Space};
 use crate::gesture::Edge;
 use crate::look::{palette as pal, CORNER};
+use crate::material::Skin;
 use crate::overview::Rect;
 use crate::paint::{Item, Painter};
 use crate::render::Element;
@@ -355,7 +356,7 @@ fn drawer_glass(whole: Rect, part: Rect, float: Option<f64>, shift: (f64, f64)) 
                 area: part,
                 shift: (0.0, 0.0),
                 strength: GLASS_BLUR,
-                shape: Some((shape, drawermodel::RADIUS * s)),
+                shape: Some((shape, crate::look::round(crate::look::theme(), drawermodel::RADIUS * s))),
                 alpha: alpha as f32,
             }
         }
@@ -363,7 +364,7 @@ fn drawer_glass(whole: Rect, part: Rect, float: Option<f64>, shift: (f64, f64)) 
             area: part,
             shift,
             strength: GLASS_BLUR,
-            shape: Some((whole, drawermodel::RADIUS)),
+            shape: Some((whole, crate::look::round(crate::look::theme(), drawermodel::RADIUS))),
             alpha: 1.0,
         },
     }
@@ -981,6 +982,7 @@ impl DuoWc {
                             fill: pal().raised,
                             alpha: 1.0,
                             edge: None,
+                            skin: Skin::Plain,
                         };
                     }
                 }
@@ -1398,6 +1400,7 @@ mod tests {
                 fill: [0.0; 3],
                 alpha: 1.0,
                 edge: None,
+                skin: Skin::Plain,
             },
             Item::Text {
                 rect: Rect::new(150.0, 120.0, 100.0, 20.0),

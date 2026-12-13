@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
-from . import style
+from . import style, tokens
 from .clips import ClipStore
 from .journalstore import JournalStore
 from .journalview import JournalView
@@ -139,14 +139,28 @@ def main(argv=None) -> int:
         start = int(args[1])
 
     def activate(application):
+        tokens.apply_colours()  # the owner's theme
         provider = Gtk.CssProvider()
         provider.load_from_data(style.css().encode())
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            Gdk.Display.get_default(), provider, style.PRIORITY
         )
         data = pathlib.Path(GLib.get_user_data_dir()) / "duo-folio"
         config = pathlib.Path(GLib.get_user_config_dir()) / "duo-folio"
-        NotebookWindow(application, data, config, start).present()
+        window = NotebookWindow(application, data, config, start)
+
+        def changed(*_args):
+            if tokens.apply_colours():
+                provider.load_from_data(style.css().encode())
+                window.left.look_changed()
+                window.right.look_changed()
+
+        # another theme, or dark or light, while it is open
+        window.colours = Gio.File.new_for_path(tokens.colours_path()).monitor_file(
+            Gio.FileMonitorFlags.NONE, None
+        )
+        window.colours.connect("changed", changed)
+        window.present()
 
     app.connect("activate", activate)
     return app.run([sys.argv[0]])

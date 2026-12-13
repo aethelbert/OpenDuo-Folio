@@ -150,10 +150,13 @@ pub fn anchored(scroll: f64, old_top: f64, new_top: f64, max: f64) -> f64 {
     (scroll + new_top - old_top).clamp(0.0, max.max(0.0))
 }
 
-/// `r` cut to `clip` (nothing left: None).
+/// `r` cut to `clip` (less than a pixel of it left: None; a hairline is whole or not there).
 pub fn cut(r: Rect, clip: Rect) -> Option<Rect> {
     let top = r.y.max(clip.y);
     let bottom = (r.y + r.h).min(clip.y + clip.h);
+    if top == r.y && bottom == r.y + r.h {
+        return Some(r);
+    }
     (bottom - top >= 1.0).then(|| Rect::new(r.x, top, r.w, bottom - top))
 }
 
@@ -801,6 +804,8 @@ impl DuoWc {
                 r.mobile.data_on = !r.mobile.data_on;
                 r.mobile.data_on
             }
+            // the colours say what it is, and change when the tool has written them
+            shadeview::DARK => crate::look::palette().is_light(),
             "auto" => {
                 let on = r.auto_brightness != Some(true);
                 r.auto_brightness = Some(on);
@@ -953,6 +958,10 @@ mod tests {
         let clip = Rect::new(0.0, 100.0, 300.0, 200.0);
         assert_eq!(cut(Rect::new(10.0, 80.0, 280.0, 60.0), clip), Some(Rect::new(10.0, 100.0, 280.0, 40.0)));
         assert_eq!(cut(Rect::new(10.0, 20.0, 280.0, 60.0), clip), None);
+        // a hairline is one, however small the sheet still is; half of one at the edge is not
+        let line = Rect::new(10.0, 150.0, 280.0, 0.93);
+        assert_eq!(cut(line, clip), Some(line));
+        assert_eq!(cut(Rect::new(10.0, 99.6, 280.0, 1.0), clip), None);
         assert_eq!(cut(Rect::new(10.0, 280.0, 280.0, 60.0), clip), Some(Rect::new(10.0, 280.0, 280.0, 20.0)));
     }
 }

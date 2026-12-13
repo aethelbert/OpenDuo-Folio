@@ -70,7 +70,7 @@ def day_rows(pages: list[tuple[int, str]], today_iso: str) -> list[DayRow]:
             title = "Page %d" % number
         elif created.count(iso) > 1:
             title = "%s · page %d" % (title, number)
-        dow = WEEKDAYS[d.weekday()][:3].upper() if d else ""
+        dow = WEEKDAYS[d.weekday()][:3] if d else ""
         rows.append(DayRow(number, dow, str(d.day) if d else "", title))
     return rows
 

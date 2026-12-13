@@ -33,6 +33,7 @@ pub mod kbdlayout;
 pub mod laptop;
 pub mod layout;
 pub mod look;
+pub mod material;
 pub mod mirror;
 pub mod oskguard;
 pub mod oskleave;

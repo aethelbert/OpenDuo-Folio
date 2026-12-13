@@ -11,7 +11,7 @@ from duofolio.strokes import Point, Stroke
 
 
 def stroke(name, *points):
-    return Stroke(name, tokens.INK, 0.004, [Point(x, y) for x, y in points])
+    return Stroke(name, tokens.PEN_INK, 0.004, [Point(x, y) for x, y in points])
 
 
 SQUARE = [(0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0.4, 0.6)]

@@ -35,6 +35,8 @@ pub enum Glyph {
     Pen,
     /// Brightness.
     Sun,
+    /// The dark mode: a disc, half of it dark.
+    Dark,
     /// Dismiss.
     Cross,
     /// Play.
@@ -63,6 +65,7 @@ impl Glyph {
             Glyph::Rotate => "rotate".into(),
             Glyph::Pen => "pen".into(),
             Glyph::Sun => "sun".into(),
+            Glyph::Dark => "dark".into(),
             Glyph::Cross => "cross".into(),
             Glyph::Play => "play".into(),
             Glyph::Pause => "pause".into(),
@@ -113,6 +116,11 @@ pub fn svg(g: Glyph) -> String {
             r#"<path d="M5 12a7 7 0 0 1 12-5l2 2M19 5v4h-4M19 12a7 7 0 0 1-12 5l-2-2M5 19v-4h4"/>"#.to_owned()
         }
         Glyph::Pen => r#"<path d="M5 19l1-4L16.5 4.5l3 3L9 18z"/>"#.to_owned(),
+        Glyph::Dark => concat!(
+            r#"<circle cx="12" cy="12" r="7.6"/>"#,
+            r#"<path d="M12 4.4a7.6 7.6 0 0 1 0 15.2z" fill="black"/>"#
+        )
+        .to_owned(),
         Glyph::Sun => concat!(
             r#"<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>"#,
             r#"<path d="M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>"#
@@ -177,7 +185,7 @@ pub fn render(g: Glyph, px: u32, rgb: [u8; 3]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const ALL: [Glyph; 19] = [
+    const ALL: [Glyph; 20] = [
         Glyph::Launcher,
         Glyph::Tasks,
         Glyph::Wifi,
@@ -192,6 +200,7 @@ mod tests {
         Glyph::Rotate,
         Glyph::Pen,
         Glyph::Sun,
+        Glyph::Dark,
         Glyph::Cross,
         Glyph::Play,
         Glyph::Pause,

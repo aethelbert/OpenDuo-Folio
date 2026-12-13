@@ -38,6 +38,15 @@ pub fn plate_colours() -> ([u8; 3], [u8; 3]) {
     (bytes(p.raised), bytes(crate::look::mix(p.raised, p.text, 0.14)))
 }
 
+/// The plate's corner as a share of its side in `theme`: none on a theme of square corners.
+fn plate_corner(theme: crate::look::Theme) -> f32 {
+    if theme.corner() > 0.0 {
+        PLATE_CORNER
+    } else {
+        0.0
+    }
+}
+
 /// How a theme directory's icons fit a size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirKind {
@@ -326,7 +335,13 @@ fn plate_path(shape: Shape, side: f32) -> Option<tiny_skia::Path> {
         Shape::Circle => tiny_skia::PathBuilder::from_circle(side / 2.0, side / 2.0, side / 2.0),
         Shape::Squircle => {
             let inset = (side / 96.0).max(0.5); // the hairline inside the picture
-            rounded(inset, inset, side - 2.0 * inset, side - 2.0 * inset, side * PLATE_CORNER)
+            rounded(
+                inset,
+                inset,
+                side - 2.0 * inset,
+                side - 2.0 * inset,
+                side * plate_corner(crate::look::theme()),
+            )
         }
     }
 }
@@ -424,8 +439,12 @@ pub fn tint(pixels: &mut [u8], rgb: [u8; 3]) {
 /// an updated icon is drawn again).
 pub fn cache_name(path: &Path, mtime: Option<std::time::SystemTime>, size_px: u32, shape: Shape) -> String {
     let mut h = DefaultHasher::new();
-    // the plate's colours too: other interface colours, other plates
-    let plate = if shape == Shape::App { None } else { Some(plate_colours()) };
+    // the plate too: other interface colours or a theme of square corners, other plates
+    let plate = if shape == Shape::App {
+        None
+    } else {
+        Some((plate_colours(), plate_corner(crate::look::theme()).to_bits()))
+    };
     (path, mtime, size_px, shape, plate).hash(&mut h);
     format!("{:016x}-{size_px}.bgra", h.finish())
 }
@@ -679,6 +698,14 @@ mod tests {
         let corner = (32.0 - 64.0 * PLATE_SHARE / 2.0 + 2.0) as usize;
         assert_eq!(at(corner, corner)[2], 255);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_square_theme_has_square_plates() {
+        use crate::look::Theme;
+        assert_eq!(plate_corner(Theme::Fluent), PLATE_CORNER);
+        assert_eq!((plate_corner(Theme::Classic), plate_corner(Theme::Metro)), (0.0, 0.0));
+        assert!(rounded(1.0, 1.0, 30.0, 30.0, 0.0).is_some(), "a square is a path too");
     }
 
     #[test]

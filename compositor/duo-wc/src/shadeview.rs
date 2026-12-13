@@ -7,10 +7,11 @@
 use crate::dockview::cut;
 use crate::gesture::Edge;
 use crate::lineicons::Glyph;
-use crate::look::{mix, palette as pal, Rgb, CORNER};
+use crate::look::{mix, palette as pal, Rgb, Theme, CORNER};
+use crate::material::Skin;
 use crate::overview::Rect;
 use crate::paint::Item;
-use crate::shademodel::{self, Note, Readings};
+use crate::shademodel::{self, Note, Readings, Setting};
 
 /// The sheet's size beside a strip down the panel's side, and above one along its bottom.
 pub const SIZE_SIDE: (f64, f64) = (396.0, 522.0);
@@ -156,28 +157,45 @@ fn hairline(ground: Rgb) -> Rgb {
     mix(ground, pal().text, 0.09)
 }
 
-/// A raised box with a hairline (a button, a card).
-fn raised(rect: Rect, fill: Rgb, alpha: f32) -> Item {
-    Item::Box { rect, radius: CORNER, fill, alpha, edge: Some((1.0, hairline(fill))) }
+/// A box with a hairline: what it is, where, its colour, how much of it shows.
+fn raised(skin: Skin, rect: Rect, fill: Rgb, alpha: f32) -> Item {
+    Item::Box { rect, radius: CORNER, fill, alpha, edge: Some((1.0, hairline(fill))), skin }
+}
+
+/// The title bar of a sheet at `sheet` with its head `TARGET` high, for a theme whose windows have
+/// one, and how far below the sheet's top its head is.
+fn title_bar(theme: Theme, sheet: Rect) -> (Option<Rect>, f64) {
+    match theme {
+        Theme::Classic => (Some(Rect::new(sheet.x + 3.0, sheet.y + 3.0, sheet.w - 6.0, TARGET + 6.0)), 6.0),
+        _ => (None, 14.0),
+    }
 }
 
 /// The sheet at `sheet`, its list scrolled by `scroll`.
 pub fn view(input: Input, sheet: Rect, scroll: f64, keys: &Keys) -> View {
     let mut v = View::default();
     v.items.push(Item::Shadow { rect: sheet, radius: CORNER, soft: 22.0, alpha: 0.26 });
-    v.items.push(raised(sheet, pal().surface, 1.0));
+    v.items.push(raised(Skin::Sheet, sheet, pal().surface, 1.0));
     let inner = Rect::new(sheet.x + PAD, sheet.y, sheet.w - 2.0 * PAD, sheet.h);
     // the head: the date, Clear all
-    let top = sheet.y + 14.0;
+    let theme = crate::look::theme();
+    let (bar, down) = title_bar(theme, sheet);
+    let top = sheet.y + down;
+    let mut ink = pal().text;
+    if let Some(rect) = bar {
+        let (fill, on) = crate::material::title(theme, &pal());
+        ink = on;
+        v.items.push(Item::Box { rect, radius: 0.0, fill, alpha: 1.0, edge: None, skin: Skin::Plain });
+    }
     let clear = Rect::new(inner.x + inner.w - 88.0, top, 88.0, TARGET);
     v.items.push(Item::Heading {
         rect: Rect::new(inner.x, top, inner.w - clear.w - SPACE, TARGET),
         text: input.date.to_owned(),
         size: 24.0,
-        colour: pal().text,
+        colour: ink,
     });
     if !input.notes.is_empty() {
-        v.items.push(raised(clear, pal().raised, 1.0));
+        v.items.push(raised(Skin::Button, clear, pal().raised, 1.0));
         v.items.push(Item::Text { rect: clear, text: "Clear all".into(), size: 14.0, colour: pal().text });
         v.hits.push((clear, Hit::Clear));
     }
@@ -205,6 +223,7 @@ fn list(v: &mut View, input: Input, scroll: f64, keys: &Keys) {
         fill: hairline(pal().surface),
         alpha: 1.0,
         edge: None,
+        skin: Skin::Plain,
     };
     if input.notes.is_empty() {
         v.list.push(Item::Heading {
@@ -263,9 +282,9 @@ fn list(v: &mut View, input: Input, scroll: f64, keys: &Keys) {
         let track = Rect::new(row.x + TEXT_X, y + 43.0, w, 4.0);
         let done = Rect::new(track.x, track.y, track.w * p.progress.clamp(0.0, 1.0), track.h);
         for (rect, fill) in [(track, mix(pal().surface, pal().text, 0.16)), (done, pal().accent)] {
-            v.list.push(Item::Box { rect, radius: 2.0, fill, alpha: 1.0, edge: None });
+            v.list.push(Item::Box { rect, radius: 2.0, fill, alpha: 1.0, edge: None, skin: Skin::Plain });
         }
-        v.list.push(raised(play, pal().raised, 1.0));
+        v.list.push(raised(Skin::Button, play, pal().raised, 1.0));
         let glyph = if p.playing { Glyph::Pause } else { Glyph::Play };
         v.list.push(Item::Image { rect: centred(play, GLYPH), key: (keys.glyph)(glyph, pal().text) });
         hits.push((play, Hit::PlayPause));
@@ -276,10 +295,33 @@ fn list(v: &mut View, input: Input, scroll: f64, keys: &Keys) {
     v.hits.extend(hits.into_iter().filter_map(|(r, hit)| within(r, clip).map(|r| (r, hit))));
 }
 
-/// Brightness in `slider`, the switches in `row`.
-fn foot(v: &mut View, r: &Readings, slider: Rect, row: Rect, keys: &Keys) {
+/// The dark mode's switch: beside brightness, as the rest of the screen's light.
+pub const DARK: &str = "dark";
+
+/// A switch at `rect`: its ground and its picture.
+fn switch(v: &mut View, rect: Rect, s: &Setting, keys: &Keys) {
+    let fill = if s.on { pal().accent } else { pal().raised };
+    // on the accent: white or black, whichever reads
+    let colour = match (s.available, s.on) {
+        (false, _) => mix(pal().raised, pal().muted, 0.5),
+        (true, true) => crate::look::on(fill),
+        (true, false) => pal().text,
+    };
+    let skin = if s.on && s.available { Skin::On } else { Skin::Button };
+    v.items.push(raised(skin, rect, fill, if s.available { 1.0 } else { 0.45 }));
+    v.items.push(Item::Image { rect: centred(rect, GLYPH), key: (keys.glyph)(s.glyph, colour) });
+}
+
+/// Brightness and the dark mode in `light`, the switches in `row`.
+fn foot(v: &mut View, r: &Readings, light: Rect, row: Rect, keys: &Keys) {
+    let dark = Rect::new(light.x + light.w - TARGET, light.y, TARGET, light.h);
+    // what is drawn is dark or not: the tool that switches it changes the colours themselves
+    let is_dark = Setting { key: DARK, glyph: Glyph::Dark, on: !pal().is_light(), available: true };
+    switch(v, dark, &is_dark, keys);
+    v.hits.push((dark, Hit::Setting(DARK.into())));
+    let slider = Rect::new(light.x, light.y, light.w - TARGET - 6.0, light.h);
     let dim = if r.brightness.is_some() { 1.0 } else { 0.45 };
-    v.items.push(raised(slider, pal().raised, dim));
+    v.items.push(raised(Skin::Card, slider, pal().raised, dim));
     // the sun: in the accent while the light sensor sets the brightness
     let sun = Rect::new(slider.x, slider.y, TARGET, TARGET);
     let auto = if r.auto_brightness == Some(true) { pal().accent } else { pal().text };
@@ -292,10 +334,17 @@ fn foot(v: &mut View, r: &Readings, slider: Rect, row: Rect, keys: &Keys) {
     let share = r.brightness.unwrap_or(50).clamp(1, 100) as f64 / 100.0;
     let done = Rect::new(track.x, track.y, track.w * share, track.h);
     for (rect, fill) in [(track, mix(pal().raised, pal().text, 0.16)), (done, pal().accent)] {
-        v.items.push(Item::Box { rect, radius: 3.0, fill, alpha: dim, edge: None });
+        v.items.push(Item::Box { rect, radius: 3.0, fill, alpha: dim, edge: None, skin: Skin::Plain });
     }
     let knob = centred(Rect::new(track.x + done.w, track.y, 0.0, track.h), 16.0);
-    v.items.push(Item::Box { rect: knob, radius: 8.0, fill: pal().accent, alpha: dim, edge: None });
+    v.items.push(Item::Box {
+        rect: knob,
+        radius: 8.0,
+        fill: pal().accent,
+        alpha: dim,
+        edge: None,
+        skin: Skin::Knob,
+    });
     if r.brightness.is_some() {
         v.hits.push((Rect::new(track.x, slider.y, track.w, slider.h), Hit::Brightness));
     }
@@ -304,15 +353,7 @@ fn foot(v: &mut View, r: &Readings, slider: Rect, row: Rect, keys: &Keys) {
     let w = (row.w - (all.len() as f64 - 1.0) * gap) / all.len() as f64;
     for (i, s) in all.iter().enumerate() {
         let rect = Rect::new(row.x + i as f64 * (w + gap), row.y, w, row.h);
-        let fill = if s.on { pal().accent } else { pal().raised };
-        // on the accent: white or black, whichever reads
-        let colour = match (s.available, s.on) {
-            (false, _) => mix(pal().raised, pal().muted, 0.5),
-            (true, true) => crate::look::on(fill),
-            (true, false) => pal().text,
-        };
-        v.items.push(raised(rect, fill, if s.available { 1.0 } else { 0.45 }));
-        v.items.push(Item::Image { rect: centred(rect, GLYPH), key: (keys.glyph)(s.glyph, colour) });
+        switch(v, rect, s, keys);
         if s.available {
             // up to its neighbours and the sheet's foot: narrower than a finger otherwise
             let touch = Rect::new(rect.x - gap / 2.0, rect.y - 4.0, rect.w + gap, rect.h + 4.0 + PAD);
@@ -397,6 +438,37 @@ mod tests {
 
     fn at(v: &View, want: &Hit) -> Rect {
         v.hits.iter().find(|(_, h)| h == want).unwrap_or_else(|| panic!("{want:?} in {:?}", v.hits)).0
+    }
+
+    #[test]
+    fn only_a_window_of_the_nineties_has_a_title_bar() {
+        let sheet = Rect::new(10.0, 20.0, 400.0, 600.0);
+        for theme in Theme::ALL {
+            let (bar, down) = title_bar(theme, sheet);
+            assert_eq!(bar.is_some(), theme == Theme::Classic, "{theme:?}");
+            let head = Rect::new(sheet.x + PAD, sheet.y + down, 100.0, TARGET);
+            assert!(sheet.contains_rect(head));
+            // the head's middle is the bar's
+            if let Some(bar) = bar {
+                assert_eq!(bar.center().1, head.center().1);
+                assert!(sheet.inset(2.0).contains_rect(bar), "inside the slab's edges");
+            }
+        }
+    }
+
+    #[test]
+    fn dark_is_beside_brightness_on_a_button_of_its_own() {
+        for sheet in sheets() {
+            let v = draw(&full(), &[], sheet, 0.0);
+            let dark = at(&v, &Hit::Setting(DARK.into()));
+            let light = at(&v, &Hit::Brightness);
+            let wifi = at(&v, &Hit::Setting("wifi".into()));
+            assert!(dark.x >= light.x + light.w, "right of the slider");
+            assert!(dark.w >= TARGET && dark.h >= TARGET);
+            assert!(dark.y + dark.h <= wifi.y, "above the switches");
+            assert!(dark.x + dark.w <= sheet.x + sheet.w);
+            assert!(light.w > 200.0, "the slider keeps its length");
+        }
     }
 
     #[test]

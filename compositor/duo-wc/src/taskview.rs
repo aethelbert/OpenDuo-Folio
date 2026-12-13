@@ -295,12 +295,13 @@ fn drop_marks(
             &format!("{name}/preview"),
             crate::fx::RoundedBox {
                 rect: p.inset(4.0),
-                radius: crate::look::CORNER,
+                radius: crate::look::corner(),
                 fill: crate::fx::premul(accent, 0.20),
                 edge: crate::fx::premul(accent, 0.85),
                 border: 2.5,
                 soft: 0.0,
                 invert: false,
+                finish: Default::default(),
             },
             scale,
         );
@@ -344,14 +345,18 @@ pub fn folio() -> Look {
     } else {
         crate::look::mix(ui.background, ui.surface, 0.4)
     };
-    // a light palette (Mica) frosts the home screen instead of darkening it (premultiplied)
+    // a light theme frosts the home screen instead of darkening it (premultiplied)
     let alpha = if ui.is_light() { 0.38 } else { 0.36 };
     Look {
         background: [night[0] * alpha, night[1] * alpha, night[2] * alpha, alpha],
         placeholder: crate::look::rgba(ui.surface, 1.0),
         accent: crate::look::rgba(ui.accent, 1.0),
         radius: 0.0,
-        zone: crate::fx::ZONE_FOLIO,
+        zone: crate::fx::ZoneStyle {
+            radius: crate::look::corner(),
+            preview_radius: crate::look::corner(),
+            ..crate::fx::ZONE_FOLIO
+        },
     }
 }
 
@@ -434,6 +439,7 @@ pub fn elements(
                     border: f,
                     soft: 0.0,
                     invert: false,
+                    finish: Default::default(),
                 },
                 scale,
             ));
@@ -453,6 +459,7 @@ pub fn elements(
                     border: 0.0,
                     soft: 0.0,
                     invert: true,
+                    finish: Default::default(),
                 },
                 scale,
             ));

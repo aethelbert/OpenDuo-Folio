@@ -354,6 +354,34 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and shellcheck. Tried on the phone with Android's Settings, side by side
   and stacked (synthetic touches). Not tried: other apps, another keyboard
   chosen in Android, a layout other than US.
+- Themes, and dark for everything (the owner, 2026-12-13): one look
+  everywhere, Fluent by default, in place of the mixed type and the
+  interface-colour presets. Seven in Settings > Appearance, each a small
+  picture of itself: Fluent (Open Sans, as Segoe UI is not free to ship;
+  8 px corners, a little glass), Skeuomorphic, Neumorphic, Courier (the
+  warm paper and the serif of before), Classic 9x, Metro and Ink. A theme
+  is type, corners, colours and what buttons, wells and sheets are made of
+  (duo-wc `material.rs`, Folio `material.py`), each in light and dark;
+  duo-wc, Folio and Settings take one at once, other apps when they start
+  again. Colours of one's own go on top of a theme. A Dark button beside
+  the brightness in the notifications' sheet turns the whole phone dark or
+  light: the interface, the Journal's paper (ink written in navy is shown
+  light there; the pages keep their colours), GTK and KDE apps, Android's
+  when it runs. Folio also applies light or dark at its start: apps had
+  stayed dark beside a light interface.
+  Fixed on the way: the lines between notifications were missing until the
+  sheet was drawn again (springs now rest exactly at their target); a
+  notification's banner was as wide as its text, off the panel's edge, and
+  kept the height of the one before it, its buttons cut off; the taskbar's
+  clock was up to 5 s late at the minute.
+  Tested with host tests (duo-wc 664, Folio 188, Settings 220, shell 448),
+  rustfmt and clippy for the phone and the simulator, the GTK tests in
+  containers. Tried on the phone side by side with synthetic touches:
+  Fluent, Skeuomorphic and Neumorphic chosen in Settings, the Dark button
+  with Settings open, banners, typing in Neumorphic, multitasking in it
+  (none of its frames late). All seven seen in the simulator and, for apps,
+  in a GTK container. Not tried on the phone: the other four, a real
+  finger, stacked, Android apps and Automatic following, KDE apps.
 - Multitasking moves on springs and no longer takes one out of what one
   is doing (the owner, 2026-12-13): a light blur, the taskbar staying,
   every card with its app's icon and title, a flick, a throw or a catch

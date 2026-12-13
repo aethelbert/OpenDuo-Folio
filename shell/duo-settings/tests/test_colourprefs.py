@@ -1,31 +1,77 @@
-"""Folio's interface colours as Settings > Appearance reads and writes them (colourprefs.py).
+"""Folio's themes and colours as Settings > Appearance reads and writes them (colourprefs.py).
 
 cd shell/duo-settings && python3 -m unittest discover -s tests
 """
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
 from duosettings import colourprefs as cp
 
-
-def contrast(a, b):
-    """WCAG's contrast ratio of two #RRGGBB colours."""
-
-    def lum(c):
-        ch = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-        r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in ch)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
+LOOK_RS = os.path.join(HERE, "..", "..", "..", "compositor", "duo-wc", "src", "look.rs")
 
 
-class Colours(unittest.TestCase):
+class Themes(unittest.TestCase):
+    def test_seven_themes_fluent_first(self):
+        # the owner, 2026-12-13: "fluent design, skeumorphic, neumorphic, courier-like, Windows
+        # 9x inspired and 2 more that you have in mind", "defaulting to fluent"
+        self.assertEqual(
+            list(cp.THEMES),
+            ["fluent", "skeuomorphic", "neumorphic", "courier", "classic", "metro", "ink"],
+        )
+        self.assertEqual(cp.DEFAULT, "fluent")
+
+    def test_every_theme_has_every_role_light_and_dark(self):
+        for name, theme in cp.THEMES.items():
+            self.assertTrue(theme.title and theme.about, name)
+            for scheme, light in (("light", True), ("dark", False)):
+                colours = theme.colours[scheme]
+                self.assertEqual(sorted(colours), sorted(cp.ROLES), (name, scheme))
+                for role, value in colours.items():
+                    self.assertRegex(value, r"^#[0-9A-F]{6}$", (name, scheme, role))
+                self.assertEqual(cp.is_light(colours), light, (name, scheme))
+
+    def test_every_theme_reads(self):
+        for name, theme in cp.THEMES.items():
+            for scheme, c in theme.colours.items():
+                for ground in ("background", "surface", "raised"):
+                    where = (name, scheme, ground)
+                    self.assertGreaterEqual(cp.contrast(c["text"], c[ground]), 7.0, where)
+                    self.assertGreaterEqual(cp.contrast(c["muted"], c[ground]), 4.5, where)
+                # a switch that is on, the dot under the app in use
+                for role in ("accent", "attention"):
+                    self.assertGreaterEqual(
+                        cp.contrast(c[role], c["surface"]), 3.0, (name, scheme, role)
+                    )
+
+    def test_duo_wc_knows_the_same_themes_and_the_same_default(self):
+        with open(LOOK_RS) as f:
+            rust = f.read()
+        names = re.findall(r'Theme::\w+ => "(\w+)"', rust)
+        self.assertEqual(names, list(cp.THEMES))
+        for const, scheme in (("FLUENT", "light"), ("FLUENT_DARK", "dark")):
+            body = re.search(r"const %s: Palette = Palette \{(.*?)\};" % const, rust, re.S).group(1)
+            found = {r: "#" + v for r, v in re.findall(r"(\w+): rgb\(0x([0-9A-F]{6})\)", body)}
+            self.assertEqual(found, cp.THEMES["fluent"].colours[scheme])
+
+    def test_the_corners_are_duo_wcs(self):
+        with open(LOOK_RS) as f:
+            rust = f.read()
+        body = re.search(r"pub fn corner\(self\) -> f64 \{(.*?)\n    \}", rust, re.S).group(1)
+        corners = {}
+        for names, value in re.findall(r"((?:Theme::\w+(?: \| )?)+) => ([\w.]+)", body):
+            for name in re.findall(r"Theme::(\w+)", names):
+                corners[name.lower()] = 8 if value == "CORNER" else int(float(value))
+        self.assertEqual(corners, {name: t.corner for name, t in cp.THEMES.items()})
+
+
+class File(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
@@ -34,131 +80,129 @@ class Colours(unittest.TestCase):
     def write(self, data):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with open(self.path, "w") as f:
-            json.dump(data, f)
+            f.write(data if isinstance(data, str) else json.dumps(data))
 
-    def test_no_file_is_mica_the_design_chosen(self):
-        # the owner, 2026-12-12: "apply this new design" (Fluent x modern paper)
-        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
-        self.assertEqual(cp.preset_of(cp.load(self.path)), "mica")
-        self.assertEqual(list(cp.PRESETS)[0], "mica")
-        self.assertEqual(cp.DEFAULT, "mica")
-
-    def test_light_and_dark_presets(self):
-        self.assertTrue(cp.is_light(cp.PRESETS["mica"][1]))
-        self.assertTrue(cp.is_light(cp.PRESETS["paper"][1]))
-        self.assertFalse(cp.is_light(cp.PRESETS["mica-dark"][1]))
-        self.assertFalse(cp.is_light(cp.PRESETS["night"][1]))
-        self.assertFalse(cp.is_light(cp.PRESETS["ink"][1]))
-
-    def test_every_preset_names_every_role_in_hex(self):
-        for name, (label, colours) in cp.PRESETS.items():
-            self.assertTrue(label, name)
-            self.assertEqual(sorted(colours), sorted(cp.ROLES), name)
-            for role, value in colours.items():
-                self.assertRegex(value, r"^#[0-9A-F]{6}$", (name, role))
-        # Mica, Mica dark and Night are duo-wc's own (compositor/duo-wc/src/look.rs
-        # Palette::MICA, ::MICA_DARK, ::NIGHT)
-        self.assertEqual(cp.PRESETS["mica"][1]["background"], "#EEEAE6")
-        self.assertEqual(cp.PRESETS["mica-dark"][1]["background"], "#202020")
-        self.assertEqual(cp.PRESETS["night"][1]["accent"], "#2E7D74")
-        self.assertEqual(cp.PRESETS["night"][1]["surface"], "#1B2440")
-
-    def test_save_and_load(self):
-        colours = dict(cp.PRESETS["plum"][1])
-        cp.save(colours, self.path)
+    def data(self):
         with open(self.path) as f:
-            data = json.load(f)
-        self.assertEqual(data["preset"], "plum")
-        self.assertEqual(cp.load(self.path), colours)
-        # one colour changed: no preset any more, the rest kept
-        colours["accent"] = "#123456"
-        cp.save(colours, self.path)
-        self.assertEqual(cp.load(self.path)["accent"], "#123456")
-        self.assertIsNone(cp.preset_of(cp.load(self.path)))
-        with open(self.path) as f:
-            self.assertEqual(json.load(f)["preset"], "custom")
-        # nothing left behind but the file
+            return json.load(f)
+
+    def test_no_file_is_fluent_light(self):
+        look = cp.load(self.path)
+        self.assertEqual((look.theme, look.scheme, look.own), ("fluent", "light", {}))
+        self.assertEqual(look.colours(), cp.THEMES["fluent"].colours["light"])
+
+    def test_a_theme_is_written_with_its_colours_spelled_out(self):
+        # duo-wc and Folio's screens read the colours as they are: the table is only here
+        look = cp.load(self.path)
+        look.theme, look.scheme = "metro", "dark"
+        cp.save(look, self.path)
+        data = self.data()
+        self.assertEqual((data["theme"], data["scheme"]), ("metro", "dark"))
+        for role, value in cp.THEMES["metro"].colours["dark"].items():
+            self.assertEqual(data[role], value)
+        self.assertEqual(cp.load(self.path), look)
         self.assertEqual(os.listdir(os.path.dirname(self.path)), ["colours.json"])
 
-    def test_wrong_values_read_as_the_default(self):
-        os.makedirs(os.path.dirname(self.path))
-        with open(self.path, "w") as f:
-            json.dump({"accent": "teal", "text": 3, "raised": "#abcdef"}, f)
-        c = cp.load(self.path)
-        self.assertEqual(c["accent"], "#005FB8")
-        self.assertEqual(c["text"], cp.PRESETS["mica"][1]["text"])
-        self.assertEqual(c["raised"], "#ABCDEF")
-        with open(self.path, "w") as f:
-            f.write("not json")
-        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
+    def test_the_file_says_all_a_reader_needs(self):
+        # Folio's screens and the apps' stylesheets have no table of themes either
+        look = cp.Look("courier")
+        look.set("accent", "#7A1FA2")
+        cp.save(look, self.path)
+        data = self.data()
+        for scheme in cp.SCHEMES:
+            self.assertEqual(
+                data["schemes"][scheme], cp.Look("courier", scheme, look.own).colours()
+            )
+        self.assertEqual((data["font"], data["display"]), ("Inter", "EB Garamond"))
+        self.assertEqual(data["corner"], 5)
+        cp.save(cp.Look(), self.path)
+        data = self.data()
+        self.assertEqual((data["font"], data["display"]), ("Open Sans", "Open Sans"))
+        self.assertEqual(data["display_weight"], 600)
 
-    def test_mica_is_blue(self):
-        # the owner, 2026-12-12: "It's default to red, it should be that blue we discussed"
-        # (the Fluent board's accent, Windows 11's light accent)
-        self.assertEqual(cp.PRESETS["mica"][1]["accent"], "#005FB8")
-        self.assertEqual(cp.load(self.path)["accent"], "#005FB8")
+    def test_dark_and_light_switch_every_theme(self):
+        for name in cp.THEMES:
+            look = cp.Look(theme=name)
+            cp.save(look, self.path)
+            self.assertEqual(cp.follow("dark", self.path).scheme, "dark")
+            self.assertEqual(
+                self.data()["background"], cp.THEMES[name].colours["dark"]["background"]
+            )
+            self.assertIsNone(cp.follow("dark", self.path), "already: nothing written")
+            self.assertEqual(cp.follow("light", self.path).theme, name)
 
-    def test_the_old_red_default_reads_as_the_blue(self):
-        # a file Settings wrote with Mica before it was blue: the owner never chose the red
-        old = dict(cp.PRESETS["mica"][1], accent="#C43D18")
-        self.write(dict(old, preset="mica"))
-        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
-        self.assertEqual(cp.preset_of(cp.load(self.path)), "mica")
-        # the red chosen by hand, or another preset's file: as it is
-        self.write(dict(old, preset="custom"))
-        self.assertEqual(cp.load(self.path)["accent"], "#C43D18")
-        self.write(dict(cp.PRESETS["ember"][1], accent="#C43D18", preset="ember"))
-        self.assertEqual(cp.load(self.path)["accent"], "#C43D18")
-
-    def test_mica_dark_is_micas_dark_theme(self):
-        name, colours = cp.PRESETS["mica-dark"]
-        self.assertEqual(name, "Mica dark")
-        self.assertEqual(list(cp.PRESETS)[:2], ["mica", "mica-dark"])
-        self.assertFalse(cp.is_light(colours))
-        self.assertEqual(colours["accent"], "#60CDFF")  # Fluent's dark accent
-        # text, secondary text, the accent and attention read on every ground (WCAG 4.5)
-        for ground in ("background", "surface", "raised"):
-            for role in ("text", "muted", "accent", "attention"):
-                self.assertGreaterEqual(
-                    contrast(colours[role], colours[ground]), 4.5, (role, ground)
-                )
-
-    def test_light_and_dark_pairs(self):
-        self.assertEqual(cp.LIGHT_DARK, {"mica": "mica-dark"})
-        for light, dark in cp.LIGHT_DARK.items():
-            self.assertTrue(cp.is_light(cp.PRESETS[light][1]), light)
-            self.assertFalse(cp.is_light(cp.PRESETS[dark][1]), dark)
-        self.assertEqual(cp.counterpart("mica", "dark"), "mica-dark")
-        self.assertEqual(cp.counterpart("mica", "light"), "mica")
-        self.assertEqual(cp.counterpart("mica-dark", "light"), "mica")
-        self.assertEqual(cp.counterpart("mica-dark", "dark"), "mica-dark")
-        # a preset without a pair, or colours changed by hand: none
-        self.assertIsNone(cp.counterpart("plum", "light"))
-        self.assertIsNone(cp.counterpart("paper", "dark"))
-        self.assertIsNone(cp.counterpart(None, "dark"))
-
-    def test_dark_and_light_bring_the_interface_along(self):
-        # no file (Mica): Dark writes Mica dark, Light Mica again
-        self.assertEqual(cp.follow("dark", self.path), cp.PRESETS["mica-dark"][1])
-        self.assertEqual(cp.load(self.path), cp.PRESETS["mica-dark"][1])
-        with open(self.path) as f:
-            self.assertEqual(json.load(f)["preset"], "mica-dark")
-        self.assertIsNone(cp.follow("dark", self.path))  # already: nothing written
-        self.assertEqual(cp.follow("light", self.path), cp.PRESETS["mica"][1])
-        self.assertEqual(cp.load(self.path), cp.PRESETS["mica"][1])
-
-    def test_custom_colours_are_never_overwritten(self):
-        custom = dict(cp.PRESETS["mica"][1], accent="#123456")
-        cp.save(custom, self.path)
-        for scheme in ("dark", "light", "dark"):
-            self.assertIsNone(cp.follow(scheme, self.path))
-            self.assertEqual(cp.load(self.path), custom)
-        with open(self.path) as f:
-            self.assertEqual(json.load(f)["preset"], "custom")
-        # a preset without a pair stays as well
-        cp.save(cp.PRESETS["plum"][1], self.path)
+    def test_light_without_a_file_writes_none(self):
         self.assertIsNone(cp.follow("light", self.path))
-        self.assertEqual(cp.load(self.path), cp.PRESETS["plum"][1])
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_colour_of_ones_own_stays_with_its_theme(self):
+        look = cp.load(self.path)
+        look.set("surface", "#ABCDEF")
+        cp.save(look, self.path)
+        self.assertEqual(self.data()["surface"], "#ABCDEF")
+        # dark has its own surfaces, and light has this one again
+        cp.follow("dark", self.path)
+        self.assertEqual(self.data()["surface"], cp.THEMES["fluent"].colours["dark"]["surface"])
+        cp.follow("light", self.path)
+        self.assertEqual(self.data()["surface"], "#ABCDEF")
+        # another theme is as it was drawn; back again, so is the colour
+        look = cp.load(self.path)
+        look.theme = "courier"
+        self.assertEqual(look.colours(), cp.THEMES["courier"].colours["light"])
+        self.assertFalse(look.customised())
+        look.theme = "fluent"
+        self.assertEqual(look.colours()["surface"], "#ABCDEF")
+        self.assertTrue(look.customised())
+
+    def test_an_accent_of_ones_own_is_the_accent_day_and_night(self):
+        look = cp.Look()
+        look.set("accent", "#7A1FA2")
+        look.scheme = "dark"
+        night = look.colours()
+        # the same colour, as light as it has to be to show on the dark ground
+        self.assertGreaterEqual(cp.contrast(night["accent"], night["surface"]), 3.0)
+        self.assertNotEqual(night["accent"], cp.THEMES["fluent"].colours["dark"]["accent"])
+        look.scheme = "light"
+        self.assertEqual(look.colours()["accent"], "#7A1FA2")
+
+    def test_back_to_the_themes_own(self):
+        look = cp.Look()
+        look.set("accent", "#7A1FA2")
+        look.set("text", "#000000")
+        look.reset()
+        self.assertEqual(look, cp.Look())
+        # a colour put back by hand is no colour of one's own
+        look.set("text", "#000000")
+        look.set("text", cp.THEMES["fluent"].colours["light"]["text"])
+        self.assertFalse(look.customised())
+
+    def test_wrong_values_read_as_the_themes(self):
+        self.write(
+            {"theme": "metro", "own": {"metro": {"light": {"accent": "teal", "x": "#123456"}}}}
+        )
+        self.assertEqual(cp.load(self.path), cp.Look(theme="metro"))
+        for wrong in ("not json", "[1, 2]", {"theme": "vaporwave", "scheme": "dusk", "own": [3]}):
+            self.write(wrong)
+            self.assertEqual(cp.load(self.path), cp.Look())
+
+    def test_a_file_from_before_the_themes(self):
+        mica = {"background": "#EEEAE6", "surface": "#FAF8F4", "raised": "#FFFDFA",
+                "text": "#141414", "muted": "#6B665E", "accent": "#005FB8",
+                "attention": "#B7791F"}  # fmt: skip
+        # Mica was the default, never chosen: the default now, light or dark
+        self.write(dict(mica, preset="mica", accent="#C43D18"))
+        self.assertEqual(cp.load(self.path), cp.Look())
+        self.write(dict(mica, preset="mica-dark"))
+        self.assertEqual(cp.load(self.path), cp.Look(scheme="dark"))
+        # a colour changed by hand was: it stays, whatever it is
+        self.write(dict(mica, preset="custom", accent="#C43D18"))
+        look = cp.load(self.path)
+        self.assertEqual((look.theme, look.scheme), ("fluent", "light"))
+        self.assertEqual(look.colours()["accent"], "#C43D18")
+        # and so does a dark palette of the old list, in the dark
+        self.write({"preset": "plum", "background": "#0B0610", "accent": "#9C6ADE"})
+        look = cp.load(self.path)
+        self.assertEqual((look.scheme, look.colours()["background"]), ("dark", "#0B0610"))
 
     def test_hex_from_rgba(self):
         self.assertEqual(cp.hex_of(0.0, 0.5, 1.0), "#0080FF")

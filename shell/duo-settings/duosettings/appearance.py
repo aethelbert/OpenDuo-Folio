@@ -13,10 +13,9 @@ tests/test_settings.py). The choice is ~/.config/duo2/appearance.conf;
   notifyChange, as Plasma does);
 - Android (Waydroid): its night mode (`cmd uimode night`), through the root
   helper duo2-android-task, while Android runs (and at its next start).
-Light by default, as Folio's default colours (Mica, colourprefs.py) are: choosing
-colours in Settings brings the apps along ([`mode_for_colours`]: a light palette
-makes them light, a dark one dark), so an Android app such as Outlook looks like
-the interface round it.
+- the interface itself: its theme's light or dark colours (colourprefs.py).
+Light by default, as Folio's default theme (Fluent) is, so an Android app such as
+Outlook looks like the interface round it.
 """
 
 import os
@@ -25,14 +24,6 @@ MODES = ("dark", "light", "auto")
 DEFAULT = {"mode": "light", "light_from": 7 * 60, "dark_from": 19 * 60}
 MARK = "# duo2-appearance:"
 KDE_LIGHT = "/usr/share/color-schemes/BreezeLight.colors"
-
-
-def mode_for_colours(mode, light):
-    """The apps' style once interface colours were chosen: light with a light
-    palette, dark with a dark one; automatic is left to the time of day."""
-    if mode == "auto":
-        return mode
-    return "light" if light else "dark"
 
 
 def config_path():
@@ -108,6 +99,31 @@ def scheme_for(prefs, minutes_now):
     if lo < hi:
         return "light" if lo <= minutes_now < hi else "dark"
     return "dark" if hi <= minutes_now < lo else "light"
+
+
+def scheme_now(prefs, minutes_now, hold=None):
+    """'dark' or 'light' now: the setting's, or what the notifications' Dark
+    button made it (`hold`, [`hold_text`]) until Automatic's next switch."""
+    if hold and hold_stands(prefs, minutes_now, hold):
+        return hold.split()[0]
+    return scheme_for(prefs, minutes_now)
+
+
+def hold_stands(prefs, minutes_now, hold):
+    """Whether Automatic has not switched since the Dark button was pressed."""
+    wanted, _, against = hold.strip().partition(" against ")
+    return (
+        prefs["mode"] == "auto"
+        and wanted in ("dark", "light")
+        and against == scheme_for(prefs, minutes_now)
+    )
+
+
+def hold_text(prefs, minutes_now, scheme):
+    """What to keep so [`scheme_now`] is `scheme` until Automatic's next
+    switch; None: the time of day says so already."""
+    scheduled = scheme_for(prefs, minutes_now)
+    return None if scheme == scheduled else "%s against %s\n" % (scheme, scheduled)
 
 
 def gsettings_for(scheme):

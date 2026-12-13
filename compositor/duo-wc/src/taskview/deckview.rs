@@ -23,6 +23,7 @@ use tracing::info;
 use super::{CardTouch, Gfx, Look, Plan, PlannedCard, FRAME};
 use crate::deck::{self, Deck, Place};
 use crate::icons::Icon;
+use crate::material::Skin;
 use crate::overview::{self, Card, Drag, FolioMode, Hit, Rect, LABEL};
 use crate::paint::{Item, Painter};
 use crate::render::Element;
@@ -133,7 +134,8 @@ pub(super) fn elements(
 ) -> Vec<Element> {
     let scale = output.current_scale().fractional_scale();
     let name = output.name();
-    let ui = crate::look::palette();
+    let (ui, theme) = (crate::look::palette(), crate::look::theme());
+    let (ground, ink) = crate::material::title(theme, &ui);
     let mut out = Vec::new();
     // where the carried card ends: what it would go to is behind it, over the others
     let mut behind_carried = None;
@@ -155,7 +157,14 @@ pub(super) fn elements(
             let at = band.x + ICON + 14.0;
             let text = Rect::new(at, band.y, (band.x + band.w - at - 8.0).max(0.0), band.h);
             let items = [
-                Item::Box { rect: band, radius: 0.0, fill: ui.surface, alpha: 1.0, edge: None },
+                Item::Box {
+                    rect: band,
+                    radius: 0.0,
+                    fill: ground,
+                    alpha: 1.0,
+                    edge: None,
+                    skin: Skin::Plain,
+                },
                 Item::Image {
                     rect: Rect::new(band.x + 7.0, band.y + (band.h - ICON) / 2.0, ICON, ICON),
                     key: icon.clone(),
@@ -164,7 +173,7 @@ pub(super) fn elements(
                     rect: text,
                     text: crate::dockview::cut(title, text.w, TITLE),
                     size: TITLE,
-                    colour: ui.text,
+                    colour: ink,
                 },
             ];
             out.extend(painter.elements_alpha(
@@ -188,6 +197,7 @@ pub(super) fn elements(
                     border: FRAME,
                     soft: 0.0,
                     invert: false,
+                    finish: Default::default(),
                 },
                 scale,
             ));
@@ -202,9 +212,30 @@ pub(super) fn elements(
         out.push(gfx.fx.rounded(
             renderer,
             &format!("{name}/shadow/{id}"),
-            crate::fx::RoundedBox::shadow(card, 0.0, 18.0, 0.22 * planned.alpha * veil.share),
+            crate::fx::RoundedBox::shadow(
+                card,
+                0.0,
+                18.0,
+                0.22 * planned.alpha * veil.share * crate::material::shadow(theme),
+            ),
             scale,
         ));
+        // a theme without shadows has an edge of its own round a card
+        if crate::material::shadow(theme) <= 0.0 {
+            let frame = crate::material::make(
+                theme,
+                &ui,
+                crate::material::Described {
+                    skin: Skin::Sheet,
+                    rect: card.inset(-2.0),
+                    radius: 0.0,
+                    fill: ui.surface,
+                    alpha: planned.alpha * veil.share,
+                    edge: None,
+                },
+            );
+            out.push(gfx.fx.rounded(renderer, &format!("{name}/edge/{id}"), frame.face, scale));
+        }
     }
     let at = behind_carried.unwrap_or(out.len());
     super::drop_marks(renderer, gfx, (plan, look), &name, scale, &mut out, at);

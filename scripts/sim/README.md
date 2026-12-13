@@ -93,6 +93,7 @@ has been tried on a phone.
 | WiFi, Bluetooth, battery | the host computer's, as the shell reads them |
 | Android apps (Waydroid) | none |
 | Rotation animation, laptop mode's keyboard panel, screenshots and screen capture | none |
+| The themes' type | what duo-wc draws looks for the fonts where Debian has them; without them one face stands in for all. `DUO_SIM_FONTS=DIR` puts DIR in front of those paths (the `fonts-*` packages of `rootfs/Dockerfile`, unpacked there) |
 | GPU buffers (linux-dmabuf) | none: clients draw in shared memory; GTK uses its software renderer (`GSK_RENDERER=cairo`) |
 
 ## Where things go

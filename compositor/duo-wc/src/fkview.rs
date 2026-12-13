@@ -18,6 +18,7 @@
 
 use crate::fkmodel::{self, Key, Kind, Laid, Latch, Modifier, Page, BAR_H};
 use crate::fkplace::{parse_colour, Mode, Part, Preset, Surface, Theme, GRAB_H};
+use crate::material::Skin;
 use crate::overview::Rect;
 
 /// Straight RGB.
@@ -63,6 +64,15 @@ mod tokens {
     pub const WHITE: Rgb = rgb(0xFFFFFF);
 }
 
+/// The preset drawn where the interface's theme has `glass` or not: without it Glass is the
+/// interface's own ground and keys.
+fn drawn(preset: Preset, glass: bool) -> Preset {
+    match preset {
+        Preset::Glass if !glass => Preset::Night,
+        other => other,
+    }
+}
+
 /// The colours of `theme`: its preset's (Night and Glass in the interface's colours,
 /// [`crate::look`]; Paper keeps the paper's, with the interface's accent), its own key and
 /// accent colours, its keys' opacity; over a blur the background as see-through as its tint.
@@ -76,7 +86,8 @@ pub fn palette(theme: &Theme) -> Palette {
     } else {
         crate::look::mix(ui.accent, WHITE, 0.35)
     };
-    let mut p = match theme.preset {
+    let glass = crate::look::theme().glass();
+    let mut p = match drawn(theme.preset, glass) {
         Preset::Night => Palette {
             ground: ui.background,
             ground_alpha: 1.0,
@@ -119,7 +130,7 @@ pub fn palette(theme: &Theme) -> Palette {
         p.accent_light = c;
     }
     p.key_alpha = (p.key_alpha * theme.key_alpha as f32).clamp(0.05, 1.0);
-    if theme.blur {
+    if theme.blur && glass {
         p.ground_alpha = p.ground_alpha.min(theme.tint as f32);
     }
     p
@@ -324,6 +335,7 @@ pub fn view(
         fill: p.ground,
         alpha: p.ground_alpha,
         edge: None,
+        skin: if s.floating { Skin::Sheet } else { Skin::Bar },
     });
     let grab = if s.floating { GRAB_H } else { 0.0 };
     let keys_top = y0 + BAR_H;
@@ -365,10 +377,24 @@ pub fn view(
         };
         let linux = matches!(key.kind, Kind::Mod(_) | Kind::Fn | Kind::Plain);
         if pressed || latch == Latch::Locked {
-            v.items.push(Item::Box { rect: cap, radius: RADIUS, fill: p.accent, alpha: 1.0, edge: None });
+            v.items.push(Item::Box {
+                rect: cap,
+                radius: RADIUS,
+                fill: p.accent,
+                alpha: 1.0,
+                edge: None,
+                skin: Skin::On,
+            });
         } else if !key.bare {
             let fill = if linux { p.special } else { p.key };
-            v.items.push(Item::Box { rect: cap, radius: RADIUS, fill, alpha: p.key_alpha, edge: None });
+            v.items.push(Item::Box {
+                rect: cap,
+                radius: RADIUS,
+                fill,
+                alpha: p.key_alpha,
+                edge: None,
+                skin: Skin::Button,
+            });
         }
         let text = key_label(key, st);
         if !text.is_empty() {
@@ -470,6 +496,7 @@ pub fn view(
             fill: p.ground,
             alpha: 0.88,
             edge: None,
+            skin: Skin::Plain,
         });
     }
     for (r, b) in &bar {
@@ -480,7 +507,8 @@ pub fn view(
         let fill = if on { p.accent } else { p.special };
         // as see-through as the keys (Glass: white at a fifth, the text readable on it)
         let alpha = if on { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
-        v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None });
+        let skin = if on { Skin::On } else { Skin::Button };
+        v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None, skin });
         let text = match b {
             Button::Hide => "⌄".to_string(),
             Button::Menu => "⋯".into(),
@@ -514,6 +542,7 @@ pub fn view(
             fill: p.dim,
             alpha: 1.0,
             edge: None,
+            skin: Skin::Plain,
         });
         if st.adjust == Adjust::No {
             v.hits.push((g, Hit::Handle("move")));
@@ -523,13 +552,21 @@ pub fn view(
     // -- resizing, moving: over the keys' area --
     if st.adjust != Adjust::No {
         v.hits.clear();
-        v.items.push(Item::Box { rect: whole, radius: 0.0, fill: p.ground, alpha: 0.72, edge: None });
+        v.items.push(Item::Box {
+            rect: whole,
+            radius: 0.0,
+            fill: p.ground,
+            alpha: 0.72,
+            edge: None,
+            skin: Skin::Plain,
+        });
         v.items.push(Item::Box {
             rect: c.inset(2.0),
             radius: RADIUS,
             fill: p.ground,
             alpha: 0.0,
             edge: Some((2.0, p.accent_light)),
+            skin: Skin::Plain,
         });
         let by = c.y + c.h / 2.0 - BAR_H / 2.0;
         let bw = CHIP_W.min((w - 24.0) / 2.0);
@@ -556,7 +593,8 @@ pub fn view(
         for (r, b) in &buttons {
             let fill = if *b == Button::Done { p.accent } else { p.special };
             let alpha = if *b == Button::Done { 1.0 } else { (p.key_alpha * 1.6).min(1.0) };
-            v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None });
+            let skin = if *b == Button::Done { Skin::On } else { Skin::Button };
+            v.items.push(Item::Box { rect: *r, radius: RADIUS, fill, alpha, edge: None, skin });
             let text = match (b, moving) {
                 (Button::Done, true) => "Done",
                 (Button::Done, false) => "OK",
@@ -576,6 +614,7 @@ pub fn view(
                     fill: p.accent_light,
                     alpha: 1.0,
                     edge: None,
+                    skin: Skin::Plain,
                 });
                 v.hits.push((r, Hit::Handle(name)));
             }
@@ -711,6 +750,13 @@ mod tests {
     }
 
     #[test]
+    fn no_glass_where_the_theme_has_none() {
+        assert_eq!(drawn(Preset::Glass, false), Preset::Night);
+        assert_eq!(drawn(Preset::Glass, true), Preset::Glass);
+        assert_eq!(drawn(Preset::Paper, false), Preset::Paper, "chosen for itself");
+    }
+
+    #[test]
     fn the_split_keyboard_its_keys_and_its_hints() {
         let s = wide_split(base());
         let theme = Theme::default();
@@ -810,7 +856,7 @@ mod tests {
 
     #[test]
     fn text_on_the_accent_follows_its_lightness() {
-        // a light accent (Mica dark's) takes dark text, a deep one (Mica's) white
+        // a light accent (Fluent dark's) takes dark text, a deep one (Fluent's) white
         let s = wide_split(base());
         for (accent, want) in [("#60CDFF", crate::look::BLACK), ("#005FB8", crate::look::WHITE)] {
             let theme = Theme { accent: Some(accent.into()), ..Theme::default() };
@@ -836,7 +882,7 @@ mod tests {
 
     #[test]
     fn themes() {
-        // the default theme is the interface's colours (Mica's light ground now), Paper paper's
+        // the default theme is the interface's colours (Fluent's light ground at first), Paper paper's
         let night = palette(&Theme::default());
         let paper = palette(&Theme { preset: Preset::Paper, ..Theme::default() });
         assert_eq!(night.ground, crate::look::palette().background);

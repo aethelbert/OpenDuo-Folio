@@ -1,7 +1,8 @@
 """The Appearance page under GTK 4 + libadwaita (tests/run-gtk.sh
 tests/gtk_appearance_page.py): laid out at one panel's size, its text
 checked, the choices sent to duo-appearance (a stand-in: nothing is applied),
-the two times shown only for Automatic. Pictures to $OUT."""
+the two times shown only for Automatic; the themes and the colours of
+one's own written to colours.json. Pictures to $OUT."""
 
 import os
 import sys
@@ -17,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 from gtk_battery_page import render, spin, texts  # noqa: E402
 
 OUT = os.environ.get("OUT", "/tmp")
@@ -38,8 +39,19 @@ def hex_of(button):
     return "#" + "".join("%02X" % round(v * 255) for v in (c.red, c.green, c.blue))
 
 
+def chosen(page):
+    return [name for name, tile in page.tiles.items() if tile.has_css_class("selected")]
+
+
+def look_light(light):
+    """The page itself as the phone shows it (duo-appearance is a stand-in here)."""
+    scheme = Adw.ColorScheme.FORCE_LIGHT if light else Adw.ColorScheme.FORCE_DARK
+    Adw.StyleManager.get_default().set_color_scheme(scheme)
+    spin(300)
+
+
 def to_colours(page):
-    """Scroll the page to its last group, the interface's colours."""
+    """Scroll the page to its last group, the colours of one's own."""
     todo = [page.prefs]
     while todo:
         w = todo.pop(0)
@@ -56,11 +68,28 @@ def to_colours(page):
 
 def main():
     os.environ["HOME"] = tempfile.mkdtemp()
+    from duosettings import appearance as ap
     from duosettings import appearancepage
+    from duosettings import colourprefs as cp
     from duosettings import main as dmain
 
     calls = []
-    appearancepage.run_async = lambda argv, done=None: calls.append(argv)
+
+    def tool(argv, done=None):
+        """duo-appearance: it saves what it was told, a moment later."""
+
+        def run():
+            prefs = ap.load()
+            prefs["mode"] = argv[2]
+            prefs["light_from"], prefs["dark_from"] = (ap.parse_hhmm(argv[i]) for i in (4, 6))
+            ap.save(prefs)
+            done(True, "")
+            return False
+
+        calls.append(argv)
+        GLib.timeout_add(60, run)
+
+    appearancepage.run_async = tool
     appearancepage.now_minutes = lambda: 12 * 60  # midday: Automatic is light
     app = Adw.Application(
         application_id="org.duo2os.SettingsTest", flags=Gio.ApplicationFlags.NON_UNIQUE
@@ -89,115 +118,136 @@ def main():
     page = win.current
     spin(600)
     t = texts(win)
-    for want in ("Appearance", "Style", "Dark", "Dark makes it Mica dark", "Android apps"):
+    for want in ("Appearance", "Theme", "Style", "Dark", "Android apps", "Colours of your own"):
         if not any(want in (s or "") for s in t):
             failures.append("missing: " + want)
+    for theme in cp.THEMES.values():
+        if theme.title not in t or theme.about not in t:
+            failures.append("the picker lacks " + theme.title)
+    # no file: Fluent, light
+    if chosen(page) != ["fluent"] or page.style.get_selected() != 1:
+        failures.append("at first: %s, style %d" % (chosen(page), page.style.get_selected()))
+    if hex_of(page.colour_buttons["accent"]) != "#005FB8":
+        failures.append("Fluent's accent is %s" % hex_of(page.colour_buttons["accent"]))
     if page.light.get_visible() or page.dark.get_visible():
-        failures.append("the times show for Dark")
+        failures.append("the times show for Light")
+    if page.reset.get_sensitive():
+        failures.append("nothing of one's own, and the reset can be tapped")
+    look_light(True)
+    render(win, os.path.join(OUT, "appearance-light.png"))
+
+    # a theme: written at once, light as it was; nothing else changes
+    page.tiles["classic"].emit("clicked")
+    spin(200)
+    data = read_json(cp.PATH)
+    if (data.get("theme"), data.get("scheme"), data.get("font")) != (
+        "classic",
+        "light",
+        "DejaVu Sans Condensed",
+    ):
+        failures.append("Classic wrote %r" % data)
+    if chosen(page) != ["classic"] or hex_of(page.colour_buttons["accent"]) != "#000080":
+        failures.append("Classic: %s" % chosen(page))
+    if calls:
+        failures.append("a theme changed the style: %r" % calls)
+
+    # Dark: the theme's dark colours at once, the apps through duo-appearance
+    page.style.set_selected(0)
+    spin(200)
+    data = read_json(cp.PATH)
+    if (data.get("theme"), data.get("scheme")) != ("classic", "dark"):
+        failures.append("Dark wrote %r" % data)
+    if not calls or calls[-1][:3] != ["duo-appearance", "set", "dark"]:
+        failures.append("Dark sent %r" % calls[-1:])
+    look_light(False)
     render(win, os.path.join(OUT, "appearance-dark.png"))
+    page.tiles["fluent"].emit("clicked")
+    spin(200)
+    if hex_of(page.colour_buttons["accent"]) != "#60CDFF":
+        failures.append("Fluent dark's accent %s" % hex_of(page.colour_buttons["accent"]))
+
     page.style.set_selected(2)
     spin(300)
     if not (page.light.get_visible() and page.dark.get_visible()):
         failures.append("the times do not show for Automatic")
-    if not calls or calls[-1] != [
-        "duo-appearance",
-        "set",
-        "auto",
-        "--light-from",
-        "07:00",
-        "--dark-from",
-        "19:00",
-    ]:
+    want = ["duo-appearance", "set", "auto", "--light-from", "07:00", "--dark-from", "19:00"]
+    if calls[-1] != want:
         failures.append("Automatic sent %r" % (calls[-1:],))
+    if read_json(cp.PATH).get("scheme") != "light":
+        failures.append("Automatic at midday is not light")
     page.dark.set_selected(4)  # 20:00
     spin(200)
     if calls[-1][-1] != "20:00":
         failures.append("Dark from sent %r" % calls[-1])
-    render(win, os.path.join(OUT, "appearance-auto.png"))
     page.style.set_selected(1)
     spin(200)
     if calls[-1][2] != "light" or page.light.get_visible():
         failures.append("Light: %r, times visible %s" % (calls[-1], page.light.get_visible()))
-    # the interface's colours: a preset writes them all, a colour changed by hand is Custom
-    import json
 
-    from duosettings import colourprefs as cp
-
-    t = texts(win)
-    for want in ("Interface colours", "change any colour", "Accent", "Surfaces", "Secondary text"):
-        if not any(want in (s or "") for s in t):
-            failures.append("missing: " + want)
-    if page.preset.get_selected() != page.colour_presets.index("mica"):
-        failures.append("no file: not Mica (%d)" % page.preset.get_selected())
-    if hex_of(page.colour_buttons["accent"]) != "#005FB8":
-        failures.append("Mica's accent is %s, not the blue" % hex_of(page.colour_buttons["accent"]))
-    # pictures as the owner sees them: the page itself is light with Light, dark with Dark
-    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
-    spin(200)
-    to_colours(page)
-    render(win, os.path.join(OUT, "appearance-mica.png"))
-    # Dark brings the interface along: Mica dark; Light Mica again
-    page.style.set_selected(0)
-    spin(200)
-    data = read_json(cp.PATH)
-    if data.get("preset") != "mica-dark" or data.get("background") != "#202020":
-        failures.append("Dark wrote %r" % data)
-    if page.preset.get_selected() != page.colour_presets.index("mica-dark"):
-        failures.append("Dark: the row shows %d, not Mica dark" % page.preset.get_selected())
-    if hex_of(page.colour_buttons["accent"]) != "#60CDFF":
-        failures.append("Dark: the accent button %s" % hex_of(page.colour_buttons["accent"]))
-    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-    spin(200)
-    to_colours(page)
-    render(win, os.path.join(OUT, "appearance-mica-dark.png"))
-    page.style.set_selected(1)
-    spin(200)
-    if read_json(cp.PATH).get("preset") != "mica":
-        failures.append("Light wrote %r" % read_json(cp.PATH))
-    if page.preset.get_selected() != page.colour_presets.index("mica"):
-        failures.append("Light: the row shows %d, not Mica" % page.preset.get_selected())
-    # Mica dark chosen as a preset: the apps' style comes along (Dark)
-    page.preset.set_selected(page.colour_presets.index("mica-dark"))
-    spin(200)
-    if page.style.get_selected() != 0:
-        failures.append("Mica dark left the apps' style at %d" % page.style.get_selected())
-    page.style.set_selected(1)
-    spin(200)
-    page.preset.set_selected(page.colour_presets.index("plum"))
-    spin(200)
-    # a dark palette: the apps' style comes along (light by default, dark now)
-    if page.style.get_selected() != 0:
-        failures.append("Plum left the apps' style at %d" % page.style.get_selected())
-    try:
-        with open(cp.PATH) as f:
-            data = json.load(f)
-    except OSError:
-        data = {}
-    if data.get("preset") != "plum" or data.get("accent") != cp.PRESETS["plum"][1]["accent"]:
-        failures.append("Plum wrote %r" % data)
+    # a colour of one's own: kept with its theme, through Dark and Light and other themes
     rgba = Gdk.RGBA()
-    rgba.parse("#123456")
+    rgba.parse("#8A2BE2")
     page.colour_buttons["accent"].set_rgba(rgba)
     spin(200)
-    with open(cp.PATH) as f:
-        data = json.load(f)
-    if data.get("accent") != "#123456" or data.get("preset") != "custom":
+    data = read_json(cp.PATH)
+    if data.get("accent") != "#8A2BE2" or data.get("surface") != "#F9F9F9":
         failures.append("a colour by hand wrote %r" % data)
-    if page.preset.get_selected() != len(page.colour_presets):
-        failures.append("a colour by hand: not Custom")
-    if data.get("surface") != cp.PRESETS["plum"][1]["surface"]:
-        failures.append("the other colours were not kept: %r" % data)
-    # colours of one's own stay as they are through Light and Dark
-    custom = dict(data)
-    for style in (1, 0):
-        page.style.set_selected(style)
-        spin(200)
-        if read_json(cp.PATH) != custom:
-            failures.append("style %d changed the custom colours: %r" % (style, read_json(cp.PATH)))
-        if page.preset.get_selected() != len(page.colour_presets):
-            failures.append("style %d: the row is not Custom" % style)
+    if not page.reset.get_sensitive():
+        failures.append("a colour of one's own cannot be taken back")
+    page.tiles["metro"].emit("clicked")
+    spin(200)
+    if read_json(cp.PATH).get("accent") != "#0050EF" or page.reset.get_sensitive():
+        failures.append("Metro took Fluent's own accent")
+    page.style.set_selected(0)
+    spin(200)
+    page.tiles["fluent"].emit("clicked")
+    spin(200)
+    dark = read_json(cp.PATH)
+    if dark.get("background") != "#202020" or dark.get("accent") in ("#60CDFF", "#0050EF"):
+        failures.append("Fluent dark with one's own accent: %r" % dark)
+    look_light(False)
     to_colours(page)
     render(win, os.path.join(OUT, "appearance-colours.png"))
+    page.reset.emit("activated")
+    spin(200)
+    data = read_json(cp.PATH)
+    if data.get("accent") != "#60CDFF" or "own" in data:
+        failures.append("the theme's own colours again: %r" % data)
+    if hex_of(page.colour_buttons["accent"]) != "#60CDFF" or page.reset.get_sensitive():
+        failures.append("the rows after the reset")
+
+    # the apps' look is written again (duo-folio-theme): this window takes it at once
+    sheet = os.path.join(os.environ["HOME"], ".config", "gtk-4.0", "gtk.css")
+    os.makedirs(os.path.dirname(sheet))
+    watch = dmain.follow_look()
+    with open(sheet + ".tmp", "w") as f:
+        f.write(":root { --accent-bg-color: #010203; } .heading { color: var(--accent-bg-color); }")
+    os.replace(sheet + ".tmp", sheet)
+    spin(1500)
+    heading = page.tiles["fluent"].get_child().get_first_child().get_next_sibling()
+    c = heading.get_color()
+    if [round(v * 255) for v in (c.red, c.green, c.blue)] != [1, 2, 3]:
+        failures.append("the window did not take the new look: %s" % c.to_string())
+    del watch
+
+    # the sheet's Dark button switches it while the page is open: it says so
+    prefs = ap.load()
+    for mode in ("light", "dark"):
+        prefs["mode"] = mode
+        ap.save(prefs)
+        cp.follow(mode)
+        spin(1500)
+        if page.style.get_selected() != ("dark", "light").index(mode):
+            failures.append("the button made it %s, the page did not follow" % mode)
+        if hex_of(page.colour_buttons["background"]) != cp.load().colours()["background"]:
+            failures.append("the colours did not follow the button to %s" % mode)
+
+    # or while another page is: it shows it when it is opened
+    cp.save(cp.Look("ink", "light"))
+    page.shown()
+    spin(100)
+    if chosen(page) != ["ink"]:
+        failures.append("shown again: %s" % chosen(page))
     for f in failures:
         print("FAIL", f)
     print("appearance page: %s" % ("ok" if not failures else "%d failures" % len(failures)))

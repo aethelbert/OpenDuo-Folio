@@ -60,7 +60,7 @@ class InkCanvas(Gtk.Widget):
         self.set_overflow(Gtk.Overflow.HIDDEN)
         self.tool = "pen"  # "pen" | "eraser" | "lasso"
         self._eraser_end = False  # the Surface Pen's eraser end is the one down
-        self.color = tokens.INK
+        self.color = tokens.PEN_INK
         self.finger_writes = False  # only the pen writes unless the setting says so
         self.selection: list[str] = []
         self.page = page
@@ -400,9 +400,9 @@ def _rounded(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float
 
 
 def _text(cr: cairo.Context, text: str, size_px: int, weight, colour: str, width: float) -> float:
-    """One line of Inter at `size_px`, cut with an ellipsis at `width`; its height."""
+    """One line of the theme's type at `size_px`, cut with an ellipsis at `width`; its height."""
     layout = PangoCairo.create_layout(cr)
-    font = Pango.FontDescription.from_string("Inter, sans-serif")
+    font = Pango.FontDescription.from_string("%s, sans-serif" % tokens.LOOK.font)
     font.set_absolute_size(size_px * Pango.SCALE)
     font.set_weight(weight)
     layout.set_font_description(font)
@@ -424,11 +424,11 @@ def draw_cards(cr: cairo.Context, cards: list[Card], w: float) -> None:
         cr.translate(card.x * w + cw / 2, card.y * w + ch / 2)
         cr.rotate(-0.025)
         cr.translate(-cw / 2, -ch / 2)
-        _rounded(cr, 0, 2, cw, ch, 8)
+        _rounded(cr, 0, 2, cw, ch, tokens.LOOK.corner)
         cr.set_source_rgba(0, 0, 0, 0.07)
         cr.fill()
-        _rounded(cr, 0, 0, cw, ch, 8)
-        cr.set_source_rgb(*inkdraw.rgb(tokens.mix(tokens.WRITING, "#FFFFFF", 0.7)))
+        _rounded(cr, 0, 0, cw, ch, tokens.LOOK.corner)
+        cr.set_source_rgb(*inkdraw.rgb(tokens.RAISED))
         cr.fill_preserve()
         cr.set_source_rgba(*inkdraw.rgb(tokens.INK), 0.14)
         cr.set_line_width(1)

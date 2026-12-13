@@ -269,7 +269,7 @@ def _build_class():
             self._css = Gtk.CssProvider()
             self._css.load_from_data(style.css().encode())
             Gtk.StyleContext.add_provider_for_display(
-                Gdk.Display.get_default(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
+                Gdk.Display.get_default(), self._css, style.PRIORITY
             )
             colours = Gio.File.new_for_path(tokens.colours_path())
             self._colours_monitor = colours.monitor_file(Gio.FileMonitorFlags.NONE, None)
@@ -290,24 +290,31 @@ def _build_class():
                 if not tokens.apply_colours():
                     return
                 self._css.load_from_data(style.css().encode())
-                theme.rewrite(pathlib.Path.home())
-                self.journal.canvas.invalidate()  # the page's cards take the accent
-                for view in (self.journal, self.today):
-                    view.queue_draw()
+                self.journal.look_changed()
+                self.clips_changed()  # Today's pictures of ink
+                self.refresh_days()
+                self._look_tool("refresh")
             except Exception:
                 traceback.print_exc()
 
         def _first_look(self) -> None:
-            """The Folio look for every app, once per home: the image cannot write it (it needs
-            the user's session for gsettings), so Folio does at its first start."""
-            if theme.applied(pathlib.Path.home()):
-                return
-            tool = os.path.join(os.path.dirname(os.path.dirname(__file__)), "duo-folio-theme")
+            """The Folio look for every app: the image cannot write it (it needs the user's
+            session for gsettings), so Folio does at its first start in a home; at later ones it
+            is written again if the theme or Folio is another. And dark or light for all of them
+            as Settings has it: an image's apps are dark until it was said, Folio is not."""
+            first = not theme.applied(pathlib.Path.home())
+            self._look_tool("apply" if first else "refresh")
+            self._run(["duo-appearance"])
+
+        def _look_tool(self, what: str) -> None:
+            here = os.path.dirname(os.path.dirname(__file__))
+            self._run([os.path.join(here, "duo-folio-theme"), what])
+
+        def _run(self, argv: list[str]) -> None:
             try:
-                Gio.Subprocess.new([tool, "apply"], Gio.SubprocessFlags.NONE)
-                log("the Folio look for every app: applied")
+                Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE)
             except GLib.Error as e:
-                log("the Folio look: %s" % e.message)
+                log("the apps' look: %s" % e.message)
 
         # -- the panels ---------------------------------------------------------------
 

@@ -12,6 +12,8 @@ use smithay::backend::renderer::element::Kind as ElementKind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
+use crate::look::Theme;
+use crate::material::{Described, Skin};
 use crate::overview::Rect;
 use crate::render::Element;
 
@@ -21,17 +23,18 @@ pub type Rgb = [f32; 3];
 /// Something to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    /// A rounded box; `edge`: a border of that width and colour.
-    Box { rect: Rect, radius: f64, fill: Rgb, alpha: f32, edge: Option<(f64, Rgb)> },
+    /// A rounded box; `edge`: a border of that width and colour; `skin`: what it is, which the
+    /// theme makes its own ([`crate::material`]).
+    Box { rect: Rect, radius: f64, fill: Rgb, alpha: f32, edge: Option<(f64, Rgb)>, skin: Skin },
     /// Text centred in `rect`, `size` px high.
     Text { rect: Rect, text: String, size: f64, colour: Rgb },
     /// An image given with [`Painter::set_image`], drawn into `rect`.
     Image { rect: Rect, key: String },
     /// Text from the left edge of `rect`, centred on its height, `size` px high.
     Label { rect: Rect, text: String, size: f64, colour: Rgb },
-    /// A [`Item::Label`] in the display serif ([`crate::glyphs::SERIF`]).
+    /// A [`Item::Label`] in the theme's display type ([`crate::glyphs::display`]).
     Heading { rect: Rect, text: String, size: f64, colour: Rgb },
-    /// Text in the display serif centred in `rect`.
+    /// Text in the theme's display type centred in `rect`.
     Title { rect: Rect, text: String, size: f64, colour: Rgb },
     /// A soft shadow under a box at `rect` with corners of `radius`, `soft` px wide.
     Shadow { rect: Rect, radius: f64, soft: f64, alpha: f32 },
@@ -80,15 +83,15 @@ pub fn grown(r: Rect, centre: (f64, f64), s: f64) -> Rect {
     Rect::new(centre.0 + (r.x - centre.0) * s, centre.1 + (r.y - centre.1) * s, r.w * s, r.h * s)
 }
 
-/// A label drawn: its text, its height (physical px), its colour, in the serif or not.
+/// A label drawn: its text, its height (physical px), its colour, in the display type or not.
 type TextKey = (String, u32, [u8; 3], bool);
 
 /// The painter: the box shader and the caches.
 #[derive(Default)]
 pub struct Painter {
     gfx: crate::fx::Gfx,
-    fonts: Option<crate::glyphs::Fonts>,
-    serif: Option<crate::glyphs::Fonts>,
+    /// The type loaded: the theme's, its text and its display face.
+    fonts: Option<(Theme, crate::glyphs::Type, crate::glyphs::Type)>,
     texts: HashMap<TextKey, (MemoryRenderBuffer, (i32, i32))>,
     images: HashMap<String, (MemoryRenderBuffer, (i32, i32))>,
 }
@@ -116,7 +119,7 @@ impl Painter {
 
     /// How many font faces are loaded (0 before the first text).
     pub fn faces(&self) -> usize {
-        self.fonts.as_ref().map(|f| f.faces()).unwrap_or(0)
+        self.fonts.as_ref().map(|(_, text, _)| text.fonts.faces()).unwrap_or(0)
     }
 
     /// The render elements for `items` at `scale`, front first; text and images only inside
@@ -144,82 +147,91 @@ impl Painter {
         fade: f32,
     ) -> Vec<Element> {
         let fade = fade.clamp(0.0, 1.0);
-        if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. } | Item::Label { .. })) {
-            self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
-        }
-        if self.serif.is_none()
-            && items.iter().any(|i| matches!(i, Item::Heading { .. } | Item::Title { .. }))
-        {
-            self.serif = Some(crate::glyphs::Fonts::load(&crate::glyphs::SERIF));
+        let (theme, ui) = (crate::look::theme(), crate::look::palette());
+        let written = |i: &Item| {
+            matches!(i, Item::Text { .. } | Item::Label { .. } | Item::Heading { .. } | Item::Title { .. })
+        };
+        if self.fonts.as_ref().is_none_or(|(t, ..)| *t != theme) && items.iter().any(written) {
+            self.texts.clear();
+            self.fonts = Some((theme, crate::glyphs::text(theme), crate::glyphs::display(theme)));
         }
         let mut out = Vec::new();
         for (n, item) in items.iter().enumerate() {
             match item {
-                Item::Box { rect, radius, fill, alpha, edge } => {
-                    let colour = [fill[0], fill[1], fill[2], 1.0];
-                    let (edge_c, border) = match edge {
-                        Some((w, c)) => (crate::fx::premul([c[0], c[1], c[2], 1.0], fade), *w),
-                        None => ([0.0; 4], 0.0),
-                    };
-                    out.push(self.gfx.rounded(
-                        renderer,
-                        &format!("{prefix}/{n}"),
-                        crate::fx::RoundedBox {
-                            rect: *rect,
-                            radius: *radius,
-                            fill: crate::fx::premul(colour, *alpha * fade),
-                            edge: edge_c,
-                            border,
-                            soft: 0.0,
-                            invert: false,
-                        },
-                        scale,
-                    ));
+                Item::Box { rect, radius, fill, alpha, edge, skin } => {
+                    let (rect, radius, fill, edge, skin) = (*rect, *radius, *fill, *edge, *skin);
+                    let alpha = *alpha * fade;
+                    let mut made = crate::material::make(
+                        theme,
+                        &ui,
+                        Described { skin, rect, radius, fill, alpha, edge },
+                    );
+                    made.face.edge = made.face.edge.map(|c| c * fade);
+                    for (u, under) in made.under.into_iter().enumerate() {
+                        // a list's rows end at its clip, and what they throw would not
+                        if clip.is_some_and(|c| !c.contains_rect(under.rect)) {
+                            continue;
+                        }
+                        out.push(self.gfx.rounded(renderer, &format!("{prefix}/{n}/{u}"), under, scale));
+                    }
+                    out.push(self.gfx.rounded(renderer, &format!("{prefix}/{n}"), made.face, scale));
                 }
                 Item::Shadow { rect, radius, soft, alpha } => {
-                    let shadow = crate::fx::RoundedBox::shadow(*rect, *radius, *soft, *alpha * fade);
+                    let share = crate::material::shadow(theme);
+                    if share <= 0.0 {
+                        continue;
+                    }
+                    let radius = crate::look::round(theme, *radius);
+                    let opacity = (*alpha * share).min(0.6) * fade;
+                    let shadow = crate::fx::RoundedBox::shadow(*rect, radius, *soft, opacity);
                     out.push(self.gfx.rounded(renderer, &format!("{prefix}/{n}"), shadow, scale));
                 }
                 Item::Text { rect, text, size, colour }
                 | Item::Label { rect, text, size, colour }
                 | Item::Heading { rect, text, size, colour }
                 | Item::Title { rect, text, size, colour } => {
-                    let px = (size * scale).round().max(1.0) as u32;
-                    let c8 =
-                        [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
-                    let serif = matches!(item, Item::Heading { .. } | Item::Title { .. });
-                    let key = (text.clone(), px, c8, serif);
-                    if !self.texts.contains_key(&key) {
-                        if self.texts.len() > 800 {
-                            self.texts.clear();
-                        }
-                        let fonts = if serif { &self.serif } else { &self.fonts };
-                        let Some((pixels, w, h)) =
-                            fonts.as_ref().and_then(|f| f.render(text, px as f32, *colour))
-                        else {
-                            continue;
-                        };
-                        let buffer = MemoryRenderBuffer::from_slice(
-                            &pixels,
-                            Fourcc::Argb8888,
-                            (w, h),
-                            1,
-                            Transform::Normal,
-                            None,
-                        );
-                        self.texts.insert(key.clone(), (buffer, (w, h)));
-                    }
-                    let Some((buffer, size_px)) = self.texts.get(&key) else {
+                    let display = matches!(item, Item::Heading { .. } | Item::Title { .. });
+                    let Some((_, body, large)) = self.fonts.as_ref() else {
                         continue;
                     };
-                    let (cx, cy) = rect.center();
+                    let face = if display { large } else { body };
+                    let px = (size * face.size * scale).round().max(1.0) as u32;
                     // a label from the rect's left edge, other text centred
                     let left = matches!(item, Item::Label { .. } | Item::Heading { .. });
-                    let x = if left { rect.x * scale } else { cx * scale - size_px.0 as f64 / 2.0 };
-                    let at = (x.round(), (cy * scale - size_px.1 as f64 / 2.0).round());
-                    let drawn = (at.0, at.1, size_px.0 as f64, size_px.1 as f64);
-                    if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip, fade) {
-                        out.push(e);
+                    // engraved, the light in its cut first: what is drawn later lies over it
+                    let cut = crate::material::engraved(theme, *colour);
+                    let passes = cut.into_iter().chain([(0.0, *colour, 1.0)]);
+                    for (by, colour, share) in passes {
+                        let c8 = colour.map(|c| (c * 255.0) as u8);
+                        let key = (text.clone(), px, c8, display);
+                        if !self.texts.contains_key(&key) {
+                            if self.texts.len() > 800 {
+                                self.texts.clear();
+                            }
+                            let Some((pixels, w, h)) = face.fonts.render(text, px as f32, colour) else {
+                                continue;
+                            };
+                            let buffer = MemoryRenderBuffer::from_slice(
+                                &pixels,
+                                Fourcc::Argb8888,
+                                (w, h),
+                                1,
+                                Transform::Normal,
+                                None,
+                            );
+                            self.texts.insert(key.clone(), (buffer, (w, h)));
+                        }
+                        let Some((buffer, size_px)) = self.texts.get(&key) else {
+                            continue;
+                        };
+                        let (cx, cy) = rect.center();
+                        let x = if left { rect.x * scale } else { cx * scale - size_px.0 as f64 / 2.0 };
+                        let y = cy * scale - size_px.1 as f64 / 2.0 + by * scale / 2.0;
+                        let drawn = (x.round(), y.round(), size_px.0 as f64, size_px.1 as f64);
+                        if let Some(e) = bitmap(renderer, buffer, *size_px, drawn, scale, clip, fade * share)
+                        {
+                            out.push(e);
+                        }
                     }
                 }
                 Item::Image { rect, key } => {
@@ -297,6 +309,7 @@ mod tests {
             fill: [0.0; 3],
             alpha: 1.0,
             edge: Some((2.0, [0.0; 3])),
+            skin: Skin::Plain,
         };
         b.scale(at, 0.5);
         let Item::Box { rect, radius, edge, .. } = b else { unreachable!() };

@@ -29,7 +29,9 @@ from duofolio.todaymodel import (
 
 
 def clip(name, done=False):
-    return Clip(name, 1, "2026-11-19", [Stroke("s", tokens.INK, 0.004, [Point(0.1, 0.1)])], done)
+    return Clip(
+        name, 1, "2026-11-19", [Stroke("s", tokens.PEN_INK, 0.004, [Point(0.1, 0.1)])], done
+    )
 
 
 class Text(unittest.TestCase):
@@ -48,9 +50,9 @@ class Days(unittest.TestCase):
     def test_newest_first_with_today_named(self):
         rows = day_rows([(1, "2026-12-10"), (2, "2026-12-11"), (3, "2026-12-12")], "2026-12-12")
         self.assertEqual([r.number for r in rows], [3, 2, 1])
-        self.assertEqual((rows[0].dow, rows[0].num, rows[0].title), ("SAT", "12", "Today"))
+        self.assertEqual((rows[0].dow, rows[0].num, rows[0].title), ("Sat", "12", "Today"))
         self.assertEqual(rows[1].title, "Yesterday")
-        self.assertEqual((rows[2].dow, rows[2].title), ("THU", "Page 1"))
+        self.assertEqual((rows[2].dow, rows[2].title), ("Thu", "Page 1"))
 
     def test_two_pages_today_are_told_apart_and_an_odd_date_is_shown_bare(self):
         rows = day_rows([(4, "2026-12-12"), (5, "2026-12-12"), (6, "someday")], "2026-12-12")

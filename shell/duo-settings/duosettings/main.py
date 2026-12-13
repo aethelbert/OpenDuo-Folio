@@ -2,6 +2,7 @@
 by side when spanned) and the widgets the pages share."""
 
 import gettext
+import os
 import sys
 
 import gi
@@ -455,6 +456,26 @@ class Window(Adw.ApplicationWindow):
         return False
 
 
+def follow_look():
+    """The apps' look (~/.config/gtk-4.0/gtk.css, shell/duo-folio duofolio/theme.py) as it is
+    written again: GTK reads it once, at the start, and the theme is chosen in this very window.
+    Keep what is returned for as long as it is to follow."""
+    home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    path = os.path.join(home, "gtk-4.0", "gtk.css")
+    css = Gtk.CssProvider()
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
+    )
+    monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+
+    def changed(*_args):
+        if os.path.exists(path):
+            css.load_from_path(path)
+
+    monitor.connect("changed", changed)
+    return monitor
+
+
 class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -469,6 +490,7 @@ class App(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+        self.look = follow_look()
 
     def do_command_line(self, cmd):
         args = cmd.get_arguments()[1:]
@@ -492,8 +514,11 @@ CSS = """
 .navigation-sidebar row { min-height: 52px; }
 .wp-frame { border-radius: 14px; border: 2px solid transparent; }
 .wp-default { background-image: radial-gradient(ellipse at 50% -10%, rgba(53, 132, 228, 0.55) 0%, rgba(53, 132, 228, 0.12) 45%, transparent 75%); background-color: #0d0f14; }
-.wp-tile.selected .wp-frame { border-color: @accent_bg_color; }
+.wp-tile.selected .wp-frame { border-color: var(--accent-bg-color); }
 .wp-tile { padding: 4px; }
+button.theme-tile { padding: 8px; border: 2px solid transparent; font-weight: normal; }
+.touch-layout button.theme-tile:hover:not(:active) { background-color: transparent; }
+button.theme-tile.selected { border-color: var(--accent-bg-color); }
 .big-status { font-size: 1.6em; font-weight: 800; }
 .code-label { font-size: 2.2em; font-weight: 800; letter-spacing: 4px; }
 """

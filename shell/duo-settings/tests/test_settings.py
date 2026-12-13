@@ -959,18 +959,9 @@ class Appearance(unittest.TestCase):
     def test_light_by_default_as_the_interface_is(self):
         from duosettings import appearance as ap
 
-        # the default colours (Mica) are light: so are the apps, Outlook on Android included
+        # the default theme (Fluent) is light: so are the apps, Outlook on Android included
         self.assertEqual(ap.DEFAULT["mode"], "light")
         self.assertEqual(ap.load("/nonexistent/appearance.conf")["mode"], "light")
-
-    def test_the_apps_follow_the_interface_colours(self):
-        from duosettings import appearance as ap
-
-        # a light palette chosen: the apps light; a dark one: dark; automatic stays automatic
-        self.assertEqual(ap.mode_for_colours("dark", light=True), "light")
-        self.assertEqual(ap.mode_for_colours("light", light=False), "dark")
-        self.assertEqual(ap.mode_for_colours("light", light=True), "light")
-        self.assertEqual(ap.mode_for_colours("auto", light=False), "auto")
 
     def test_file_round_trip_and_defaults(self):
         from duosettings import appearance as ap
@@ -1040,47 +1031,93 @@ class Appearance(unittest.TestCase):
         )
         tool.timer = lambda on: calls.append(("timer", on))
         tool.COLOURS = os.path.join(d, "duo-folio", "colours.json")
-        tool.INTERFACE_STATE = os.path.join(d, "state", "appearance-interface")
+        tool.HOLD = os.path.join(d, "state", "appearance-now")
         return tool
 
     def test_the_interface_follows_dark_and_light(self):
-        """Dark and Light bring Mica's dark or light colours along; Automatic at its switch."""
+        """Dark and Light switch the interface in any theme, Automatic at its switch."""
         from duosettings import appearance as ap
         from duosettings import colourprefs as cp
 
-        mica, mica_dark = cp.PRESETS["mica"][1], cp.PRESETS["mica-dark"][1]
         calls = []
         with tempfile.TemporaryDirectory() as d:
             tool = self.tool(d, calls)
             conf = os.path.join(d, "appearance.conf")
             real = ap.config_path
             ap.config_path = lambda: conf
+
+            def scheme():
+                return cp.load(tool.COLOURS).scheme
+
             try:
-                self.assertEqual(tool.main(["set", "dark"]), 0)
-                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
-                self.assertEqual(tool.main(["set", "light"]), 0)
-                self.assertEqual(cp.load(tool.COLOURS), mica)
-                # Automatic: at the switch (dark from 19:00); a palette chosen by hand in
-                # between stays until the next switch
+                for theme in ("fluent", "classic"):
+                    look = cp.load(tool.COLOURS)
+                    look.theme = theme
+                    cp.save(look, tool.COLOURS)
+                    self.assertEqual(tool.main(["set", "dark"]), 0)
+                    self.assertEqual(cp.load(tool.COLOURS), cp.Look(theme, "dark"))
+                    self.assertEqual(tool.main(["set", "light"]), 0)
+                    self.assertEqual(cp.load(tool.COLOURS), cp.Look(theme, "light"))
+                # Automatic: at the switch (dark from 19:00)
                 tool.now_minutes = lambda: 20 * 60
                 self.assertEqual(tool.main(["set", "auto"]), 0)
-                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
-                cp.save(mica, tool.COLOURS)
-                self.assertEqual(tool.main([]), 0)  # the timer, still evening
-                self.assertEqual(cp.load(tool.COLOURS), mica)
-                tool.now_minutes = lambda: 8 * 60
-                self.assertEqual(tool.main([]), 0)  # morning: light, Mica already
-                self.assertEqual(cp.load(tool.COLOURS), mica)
-                tool.now_minutes = lambda: 19 * 60 + 15
-                self.assertEqual(tool.main([]), 0)  # evening again
-                self.assertEqual(cp.load(tool.COLOURS), mica_dark)
-                # colours changed by hand are never overwritten
-                custom = dict(mica, accent="#123456")
-                cp.save(custom, tool.COLOURS)
+                self.assertEqual(scheme(), "dark")
                 tool.now_minutes = lambda: 8 * 60
                 self.assertEqual(tool.main([]), 0)
-                self.assertEqual(tool.main(["set", "dark"]), 0)
-                self.assertEqual(cp.load(tool.COLOURS), custom)
+                self.assertEqual(scheme(), "light")
+                # colours changed by hand come along: the accent is one's own day and night
+                look = cp.load(tool.COLOURS)
+                look.set("accent", "#7A1FA2")
+                cp.save(look, tool.COLOURS)
+                tool.now_minutes = lambda: 19 * 60 + 15
+                self.assertEqual(tool.main([]), 0)
+                self.assertEqual(scheme(), "dark")
+                self.assertTrue(cp.load(tool.COLOURS).customised())
+            finally:
+                ap.config_path = real
+
+    def test_the_quick_switch_holds_until_the_next_one_of_automatic(self):
+        """The notifications' Dark button: the choice itself, or with Automatic only until the
+        time of day says so too."""
+        from duosettings import appearance as ap
+        from duosettings import colourprefs as cp
+
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            tool = self.tool(d, calls)
+            conf = os.path.join(d, "appearance.conf")
+            real = ap.config_path
+            ap.config_path = lambda: conf
+
+            def now(minutes):
+                tool.now_minutes = lambda: minutes
+                calls.clear()
+                self.assertEqual(tool.main([]), 0)  # the timer
+                return cp.load(tool.COLOURS).scheme, dict(calls).get("gtk")
+
+            try:
+                # not Automatic: the same as choosing it in Settings
+                self.assertEqual(tool.main(["now", "dark"]), 0)
+                self.assertEqual(ap.load(conf)["mode"], "dark")
+                # Automatic, at noon: dark, and still Automatic
+                tool.now_minutes = lambda: 12 * 60
+                self.assertEqual(tool.main(["set", "auto"]), 0)
+                self.assertEqual(tool.main(["now", "dark"]), 0)
+                self.assertEqual(ap.load(conf)["mode"], "auto")
+                self.assertEqual(now(12 * 60 + 15), ("dark", "dark"))
+                # evening: dark anyway; the morning after: light, as ever
+                self.assertEqual(now(19 * 60), ("dark", "dark"))
+                self.assertEqual(now(7 * 60), ("light", "light"))
+                # pressed twice: as it was
+                self.assertEqual(tool.main(["now", "dark"]), 0)
+                self.assertEqual(tool.main(["now", "light"]), 0)
+                self.assertEqual(now(8 * 60), ("light", "light"))
+                self.assertEqual(now(19 * 60), ("dark", "dark"))
+                # a choice in Settings ends it
+                self.assertEqual(tool.main(["now", "light"]), 0)
+                self.assertEqual(tool.main(["set", "auto"]), 0)
+                self.assertEqual(now(20 * 60), ("dark", "dark"))
+                self.assertEqual(tool.main(["now", "purple"]), 2)
             finally:
                 ap.config_path = real
 

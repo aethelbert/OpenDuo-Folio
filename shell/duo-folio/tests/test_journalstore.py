@@ -17,7 +17,9 @@ TODAY = "2026-11-19"
 
 
 def inked(number):
-    return Page(number, TODAY, [new_stroke(tokens.INK, 0.004, [Point(0.1, 0.1), Point(0.5, 0.5)])])
+    return Page(
+        number, TODAY, [new_stroke(tokens.PEN_INK, 0.004, [Point(0.1, 0.1), Point(0.5, 0.5)])]
+    )
 
 
 class StoreTests(unittest.TestCase):

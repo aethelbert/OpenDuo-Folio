@@ -156,8 +156,9 @@ class JournalView(Gtk.Box):
         self.glance.set_margin_start(MOCK(16))
         self.glance.set_margin_end(MOCK(16))
         self.glance.set_margin_top(MOCK(8))
-        self.next_card, self.next_value = self._glance_card("NEXT", "next", self._open_next)
-        self.todo_card, self.todo_value = self._glance_card("TO DO", "todo", self._open_todo)
+        self._glance_shows: tuple | None = None
+        self.next_card, self.next_value = self._glance_card("Next", "next", self._open_next)
+        self.todo_card, self.todo_value = self._glance_card("To do", "todo", self._open_todo)
         self.glance.append(self.next_card)
         self.glance.append(self.todo_card)
         self.glance.set_visible(self._glance)
@@ -455,6 +456,7 @@ class JournalView(Gtk.Box):
     def set_glance(self, event: str | None, next_task: Clip | None, todo: Clip | None) -> None:
         """Next: the next event's line, else a task's ink; To do: the task after it
         (todaymodel.next_and_todo). A task's card opens its page."""
+        self._glance_shows = (event, next_task, todo)
         clear(self.next_value)
         clear(self.todo_value)
         self._next_page = next_task.page if next_task is not None else None
@@ -512,6 +514,15 @@ class JournalView(Gtk.Box):
 
     def _colour_key(self) -> str:
         return next((k for k, v in PEN_COLORS.items() if v == self.canvas.color), "ink")
+
+    def look_changed(self) -> None:
+        """Another theme, or dark or light: what is not the stylesheet's is drawn again."""
+        for name in ("eraser", "lasso"):
+            self.tool_buttons[name].set_child(svg_image(name, MOCK(18), tokens.INK))
+        self.canvas.invalidate()
+        self.refresh_hinge()
+        if self._glance_shows is not None:
+            self.set_glance(*self._glance_shows)
 
     # -- pages --------------------------------------------------------------------
 

@@ -1,30 +1,98 @@
 //! Text, for Folio's on-screen keyboard ([`crate::fkstate`]): a line of text
 //! rasterised with the phone's own TrueType fonts (fontdue, pure Rust) into
 //! a premultiplied ARGB8888 picture, at the panel's physical pixel size.
-//! Inter (Folio's face since design E, 2026-12-12; Manrope before it, kept
-//! as the next choice) first; a character it has not got (⇧ ⌫ ⏎ ⌄ ⋯ ✕ ✥)
-//! from DejaVu Sans. Without the fonts there is no text, and nothing else is
+//! The theme's face first ([`text`], [`display`]); a character it has not
+//! got (⇧ ⌫ ⏎ ⌄ ⋯ ✕ ✥) from Inter or DejaVu Sans. Without the fonts there is no text, and nothing else is
 //! lost (the keys still type).
 
 use std::sync::{Arc, Mutex};
 
 use fontdue::{Font, FontSettings};
 
-/// The faces, in order of preference (Debian's fonts-inter, fonts-manrope,
-/// fonts-dejavu-core); one that is not there is left out.
-pub const FACES: [&str; 3] = [
-    "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
-    "/usr/share/fonts/truetype/manrope/Manrope-Medium.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-];
+use crate::look::Theme;
 
-/// The display serif (the date on the shade's sheet, as Folio's screens set theirs), then
-/// [`FACES`] for what it lacks (Debian's fonts-ebgaramond).
-pub const SERIF: [&str; 3] = [
-    "/usr/share/fonts/opentype/ebgaramond/EBGaramond12-Regular.otf",
-    "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-];
+/// The files of a theme's text (its first), then what has the characters it lacks: Inter, and
+/// DejaVu Sans for the keyboard's signs.
+fn text_files(theme: Theme) -> [&'static str; 3] {
+    [
+        match theme {
+            // Segoe UI, Fluent's own, is Microsoft's and cannot come along: Open Sans, by the
+            // same designer, is the nearest there is in Debian
+            Theme::Fluent | Theme::Metro => OPEN_SANS,
+            Theme::Skeuomorphic => "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            Theme::Neumorphic => "/usr/share/fonts/truetype/manrope/Manrope-Medium.ttf",
+            Theme::Courier => INTER,
+            Theme::Classic => "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf",
+            Theme::Ink => "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
+        },
+        INTER,
+        DEJAVU,
+    ]
+}
+
+/// The files of a theme's display type (the date, "No open apps"): the text's family, heavier or
+/// lighter; only the Courier booklet has a book face for it (the owner, 2026-12-13, of the serif
+/// everywhere: "nice, but a bit jarring").
+fn display_files(theme: Theme) -> [&'static str; 3] {
+    [
+        match theme {
+            Theme::Fluent => "/usr/share/fonts/truetype/open-sans/OpenSans-Semibold.ttf",
+            Theme::Skeuomorphic => "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            Theme::Neumorphic => "/usr/share/fonts/truetype/manrope/Manrope-Bold.ttf",
+            Theme::Courier => "/usr/share/fonts/opentype/ebgaramond/EBGaramond12-Regular.otf",
+            Theme::Classic => "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+            Theme::Metro => "/usr/share/fonts/truetype/open-sans/OpenSans-Light.ttf",
+            Theme::Ink => "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf",
+        },
+        INTER,
+        DEJAVU,
+    ]
+}
+
+const OPEN_SANS: &str = "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf";
+const INTER: &str = "/usr/share/fonts/opentype/inter/Inter-Medium.otf";
+const DEJAVU: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+
+/// A type, loaded.
+pub struct Type {
+    /// Its faces.
+    pub fonts: Fonts,
+    /// How large it is set where the design says 1: the faces differ in how large they look.
+    pub size: f64,
+}
+
+/// The theme's text.
+pub fn text(theme: Theme) -> Type {
+    let size = match theme {
+        Theme::Ink => 0.92, // wide: a fixed pitch
+        Theme::Classic => 0.95,
+        _ => 1.0,
+    };
+    Type { fonts: Fonts::load(&text_files(theme)), size }
+}
+
+/// The theme's display type.
+pub fn display(theme: Theme) -> Type {
+    let size = match theme {
+        Theme::Courier => 1.0, // a book face looks small for its size; the sizes are its own
+        Theme::Metro => 1.0,   // large and light
+        Theme::Ink => 0.72,
+        Theme::Classic => 0.78,
+        _ => 0.82,
+    };
+    Type { fonts: Fonts::load(&display_files(theme)), size }
+}
+
+/// How wide `text` is in the theme's text at `size` logical px; None without fonts.
+pub fn width(text: &str, size: f64) -> Option<f64> {
+    let face = self::text(crate::look::theme());
+    let px = (size * face.size) as f32;
+    let mut w = 0.0;
+    for c in text.chars() {
+        w += face.fonts.face_for(c)?.metrics(c, px).advance_width as f64;
+    }
+    Some(w)
+}
 
 /// What was read for each path, kept: whoever asks first reads it, the others wait for it.
 struct Kept<T> {
@@ -50,16 +118,21 @@ impl<T> Kept<T> {
 static READ: Kept<Font> = Kept::new();
 
 fn read(path: &str) -> Option<Font> {
+    // the simulator on another distribution: Debian's font packages unpacked somewhere
+    #[cfg(feature = "windowed")]
+    let path = &format!("{}{path}", std::env::var("DUO_SIM_FONTS").unwrap_or_default());
     Font::from_bytes(std::fs::read(path).ok()?, FontSettings::default()).ok()
 }
 
 /// Read every face off the main thread as duo-wc starts: each took up to 90 ms at the first text
 /// that wanted it, in the middle of a drawer or of multitasking coming in.
 pub fn read_ahead() {
+    crate::look::refresh(std::time::Instant::now());
     let _ = std::thread::Builder::new().name("duo-wc-fonts".into()).spawn(|| {
         let started = std::time::Instant::now();
-        Fonts::load(&FACES);
-        Fonts::load(&SERIF);
+        let theme = crate::look::theme();
+        text(theme);
+        display(theme);
         tracing::info!(ms = started.elapsed().as_millis() as u64, "the fonts are ready");
     });
 }

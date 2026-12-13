@@ -315,6 +315,7 @@ pub fn elements(
                 border: look.zone.preview_border,
                 soft: 0.0,
                 invert: false,
+                finish: Default::default(),
             },
             scale_f,
         ));

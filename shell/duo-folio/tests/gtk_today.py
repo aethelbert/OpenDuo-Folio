@@ -52,7 +52,7 @@ def labels(widget):
 
 def squiggle(name, x0, y0, page=1, created="2026-12-12"):
     pts = [Point(x0 + i * 0.012, y0 + 0.02 * math.sin(i / 2.0)) for i in range(30)]
-    return Clip(name, page, created, [Stroke("s" + name, tokens.INK, 0.006, pts)])
+    return Clip(name, page, created, [Stroke("s" + name, tokens.PEN_INK, 0.006, pts)])
 
 
 PORTRAIT = (tokens.px(432), tokens.px(608))  # a panel upright
@@ -134,7 +134,7 @@ check("Saturday 12 December · 21° clear" in texts, "the day line")
 check("Design review at 14:00" in texts, "the next calendar event")
 check(view.event_row.get_visible(), "the event row shows")
 check(view.tab() == "days", "Days is the first tab")
-check({"Today", "Yesterday", "Page 1", "SAT", "12"} <= set(texts), "the days: %r" % texts)
+check({"Today", "Yesterday", "Page 1", "Sat", "12"} <= set(texts), "the days: %r" % texts)
 check(list(view.day_rows) == [3, 2, 1], "the days newest first: %r" % list(view.day_rows))
 check(view.day_rows[3].has_css_class("selected"), "the page shown is the selected day")
 view.day_rows[2].emit("clicked")
@@ -157,7 +157,7 @@ view.set_tab("agenda")
 spin(300)
 check(view.tab() == "agenda" and view.tabs["agenda"].get_active(), "the Agenda tab")
 texts = labels(view)
-for want in ("All day", "09:30", "Stand-up", "14:00", "Design review", "TASKS"):
+for want in ("All day", "09:30", "Stand-up", "14:00", "Design review", "Tasks"):
     check(want in texts, "agenda: %s in %r" % (want, texts))
 check(len(view.task_rows) == 2, "two task rows: %d" % len(view.task_rows))
 view.task_rows[0][1].emit("clicked")
@@ -223,7 +223,6 @@ empty_picture = os.path.join(OUT, "today-empty.png")
 picture_of(empty, empty_picture)
 check(len(colours(empty_picture)) > 4, "the empty picture has colours")
 check(not empty.event_row.get_visible(), "no event row without an event")
-check(not has_colour(empty_picture, tokens.TIDE), "no accent dot without an event")
 window2.close()
 
 # On its side (the panel stacked, 757 x 538): the clock in a column beside the tabs, and

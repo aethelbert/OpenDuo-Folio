@@ -11,7 +11,8 @@
 //!   back to the event loop through a calloop channel.
 //! - **Switches** go where the shell's went: the root helper (`sudo -n duo-shell-helper ...`:
 //!   Wi-Fi, Bluetooth, mobile data, airplane mode, auto-rotate, brightness, auto-brightness),
-//!   the torch's LED directly (the video group's), `gsettings set` for Do not disturb, `busctl
+//!   the torch's LED directly (the video group's), `gsettings set` for Do not disturb,
+//!   `duo-appearance` for the dark mode (Settings' own tool, everything's), `busctl
 //!   call` for play/pause; never on the event loop.
 //!
 //! The parsers are pure (tests); the network's name is shown, never logged.
@@ -329,6 +330,12 @@ pub fn switch_command(s: &Switch) -> Option<Vec<String>> {
             "airplane" => Some(helper(&["airplane", &onoff(*on)])),
             "rotate" => Some(helper(&["auto-rotate", &onoff(*on)])),
             "auto" => Some(helper(&["auto-brightness", &onoff(*on)])),
+            // everything's: the interface, the apps, Android's (Settings' own tool)
+            "dark" => Some(vec![
+                "duo-appearance".to_owned(),
+                "now".to_owned(),
+                if *on { "dark" } else { "light" }.to_owned(),
+            ]),
             // Do not disturb on = no banners
             "dnd" => Some(
                 [
@@ -721,5 +728,11 @@ mod tests {
         assert_eq!(switch_command(&Switch::Brightness(250)).unwrap().last().map(String::as_str), Some("100"));
         assert!(switch_command(&Switch::Toggle("torch".into(), true)).is_none(), "the LED directly");
         assert!(switch_command(&Switch::Toggle("pen".into(), true)).is_none(), "Folio's own");
+        // dark for everything, as Settings does it
+        let dark = |on| switch_command(&Switch::Toggle("dark".into(), on)).unwrap().join(" ");
+        assert_eq!(
+            (dark(true), dark(false)),
+            ("duo-appearance now dark".into(), "duo-appearance now light".into())
+        );
     }
 }

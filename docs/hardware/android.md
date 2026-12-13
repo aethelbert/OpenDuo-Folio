@@ -89,9 +89,9 @@ duo-wc draws Folio's in its place.
 For mail and the calendar in Outlook for Android, the rest of the phone
 meets it half-way:
 
-- Android's light or dark follows Settings > Appearance, which is light by
-  default and follows the interface colours chosen (Folio's Mica is light), so
-  Outlook looks like the interface round it.
+- Android's light or dark follows Settings > Appearance and the Dark button
+  beside the brightness in the notifications (light by default), so Outlook
+  looks like the interface round it.
 - Mail links (`mailto:`) in Linux apps open a new message in Android's mail
   app: `duo2-android-mailto` (installed by `android/install-files.sh`, the
   system's handler in `/etc/xdg/mimeapps.list` unless one is named there; a

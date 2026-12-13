@@ -42,8 +42,18 @@ pub fn premul(c: [f32; 4], alpha: f32) -> [f32; 4] {
 /// `scale` (ours) turns it into physical px, the unit of `radius`, `border` and `soft` (and of
 /// the one-pixel edge smoothing). Until 2026-11-21 the shader took `size` for physical px: every
 /// radius, border and shadow came out `scale` times too large (2.5 x on the phone).
+///
+/// Its light ([`crate::material::Finish`]), in the order it is laid on: `shade` from the top to
+/// the bottom, a band of `gloss` over the upper half, `grain` (a weave or a paper's), and the
+/// rims: what lies outside the box moved away from the light is the rim towards it (`hi`), and
+/// the other way round (`lo`), so they follow the corners. `rim` is their width in physical px,
+/// `lean` where the light comes from, `melts` how they end.
 const ROUNDED_SRC: &str = r#"
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 v_coords;
 uniform vec2 size;
 uniform float alpha;
@@ -54,6 +64,15 @@ uniform float border;
 uniform float soft;
 uniform float invert;
 uniform float scale;
+uniform vec2 shade;
+uniform float gloss;
+uniform float grain;
+uniform vec4 hi;
+uniform vec4 lo;
+uniform float rim;
+uniform vec2 lean;
+uniform float melts;
+uniform float steps;
 #if defined(DEBUG_FLAGS)
 uniform float tint;
 #endif
@@ -61,6 +80,42 @@ uniform float tint;
 float box(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+// How much of the rim on the side `by` points away from is at `p`.
+float side(vec2 p, vec2 by, vec2 b, float r) {
+    float d = box(p - by * rim, b, r);
+    if (melts > 0.5) {
+        return smoothstep(-rim, rim, d);
+    }
+    float whole = clamp(d + 0.5, 0.0, 1.0);
+    if (steps > 0.5) {
+        return 0.45 * whole + 0.55 * clamp(box(p - by * rim * 0.5, b, r) + 0.5, 0.0, 1.0);
+    }
+    return whole;
+}
+
+vec4 lit(vec4 c, vec2 p, vec2 px, vec2 b, float r) {
+    float add = mix(shade.x, shade.y, v_coords.y);
+    add += gloss * (1.0 - smoothstep(0.48, 0.52, v_coords.y)) * (1.0 - 0.6 * v_coords.y);
+    if (grain > 0.0) {
+        // linen: threads both ways, each a px wide and a few long
+        vec2 at = floor(v_coords * px / max(scale * 0.5, 1.0));
+        add += grain * (hash(vec2(floor(at.x / 9.0), at.y)) + hash(vec2(at.x, floor(at.y / 9.0) + 7.0)) - 1.0);
+    } else if (grain < 0.0) {
+        vec2 at = floor(v_coords * px / max(scale * 0.5, 1.0));
+        add -= grain * (hash(at) + hash(floor(at / 3.0) + 5.0) - 1.0);
+    }
+    c.rgb = clamp(c.rgb + vec3(add * c.a), 0.0, c.a);
+    if (rim > 0.0) {
+        c.rgb = mix(c.rgb, hi.rgb * c.a, hi.a * side(p, lean, b, r));
+        c.rgb = mix(c.rgb, lo.rgb * c.a, lo.a * side(p, -lean, b, r));
+    }
+    return c;
 }
 
 void main() {
@@ -74,8 +129,13 @@ void main() {
         gl_FragColor = fill * (1.0 - cover) * alpha;
         return;
     }
+    vec4 f = fill;
+    if (soft <= 0.5) {
+        // the light falls inside the border
+        f = lit(fill, p, px, px * 0.5 - vec2(border), max(r - border, 0.0));
+    }
     float inner = clamp(0.5 - (d + border), 0.0, 1.0);
-    vec4 c = border > 0.0 ? mix(edge, fill, inner) : fill;
+    vec4 c = border > 0.0 ? mix(edge, f, inner) : f;
     gl_FragColor = c * cover * alpha;
 }
 "#;
@@ -98,6 +158,8 @@ pub struct RoundedBox {
     /// Fill only OUTSIDE the rounded box, inside its rectangle (a corner
     /// mask in a background colour, rounding what is under it).
     pub invert: bool,
+    /// The light on it ([`crate::material`]).
+    pub finish: crate::material::Finish,
 }
 
 impl RoundedBox {
@@ -116,6 +178,7 @@ impl RoundedBox {
             border: 0.0,
             soft,
             invert: false,
+            finish: Default::default(),
         }
     }
 }
@@ -142,6 +205,15 @@ pub fn rounded_program(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> 
                 UniformName::new("soft", UniformType::_1f),
                 UniformName::new("invert", UniformType::_1f),
                 UniformName::new("scale", UniformType::_1f),
+                UniformName::new("shade", UniformType::_2f),
+                UniformName::new("gloss", UniformType::_1f),
+                UniformName::new("grain", UniformType::_1f),
+                UniformName::new("hi", UniformType::_4f),
+                UniformName::new("lo", UniformType::_4f),
+                UniformName::new("rim", UniformType::_1f),
+                UniformName::new("lean", UniformType::_2f),
+                UniformName::new("melts", UniformType::_1f),
+                UniformName::new("steps", UniformType::_1f),
             ],
         )
         .inspect_err(|err| {
@@ -187,6 +259,8 @@ impl Gfx {
             (b.rect.x.round() as i32, b.rect.y.round() as i32).into(),
             (b.rect.w.round().max(1.0) as i32, b.rect.h.round().max(1.0) as i32).into(),
         );
+        let light = b.finish;
+        let flag = |on: bool| if on { 1.0f32 } else { 0.0 };
         let uniforms = || {
             vec![
                 Uniform::new("fill", (b.fill[0], b.fill[1], b.fill[2], b.fill[3])),
@@ -194,8 +268,17 @@ impl Gfx {
                 Uniform::new("radius", (b.radius * scale) as f32),
                 Uniform::new("border", (b.border * scale) as f32),
                 Uniform::new("soft", (b.soft * scale) as f32),
-                Uniform::new("invert", if b.invert { 1.0f32 } else { 0.0 }),
+                Uniform::new("invert", flag(b.invert)),
                 Uniform::new("scale", scale as f32),
+                Uniform::new("shade", (light.shade[0], light.shade[1])),
+                Uniform::new("gloss", light.gloss),
+                Uniform::new("grain", light.grain),
+                Uniform::new("hi", (light.hi[0], light.hi[1], light.hi[2], light.hi[3])),
+                Uniform::new("lo", (light.lo[0], light.lo[1], light.lo[2], light.lo[3])),
+                Uniform::new("rim", (light.rim * scale) as f32),
+                Uniform::new("lean", (flag(light.slanted), 1.0f32)),
+                Uniform::new("melts", flag(light.melts)),
+                Uniform::new("steps", flag(light.steps)),
             ]
         };
         match self.boxes.get_mut(key) {
@@ -420,6 +503,7 @@ pub fn span_pad_elements(
             border: style.border,
             soft: 0.0,
             invert: false,
+            finish: Default::default(),
         },
         scale,
     ));
@@ -437,6 +521,7 @@ pub fn span_pad_elements(
                 border: 0.0,
                 soft: 10.0,
                 invert: false,
+                finish: Default::default(),
             },
             scale,
         ));
@@ -465,12 +550,13 @@ pub fn back_arrow_elements(
         &format!("{}/back", arrow.output),
         RoundedBox {
             rect: ring,
-            radius: crate::look::CORNER,
+            radius: crate::look::corner(),
             fill,
             edge: premul([1.0, 1.0, 1.0, 1.0], 0.25 * alpha),
             border: if arrow.armed { 0.0 } else { 1.5 },
             soft: 0.0,
             invert: false,
+            finish: Default::default(),
         },
         scale,
     ));

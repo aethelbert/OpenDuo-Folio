@@ -92,6 +92,7 @@ def card(n, on_dismiss, on_tap, on_action, up=False, css="notification"):
     head.append(app)
     head.append(when)
     text.append(head)
+    room = []
     if n.summary:
         summary = Gtk.Label(label=n.summary, xalign=0)
         summary.add_css_class("summary")
@@ -99,6 +100,7 @@ def card(n, on_dismiss, on_tap, on_action, up=False, css="notification"):
         summary.set_lines(2)
         summary.set_ellipsize(Pango.EllipsizeMode.END)
         text.append(summary)
+        room.append(summary)
     if n.body:
         body = Gtk.Label(label=n.body, xalign=0)
         body.add_css_class("body")
@@ -106,6 +108,7 @@ def card(n, on_dismiss, on_tap, on_action, up=False, css="notification"):
         body.set_lines(3)
         body.set_ellipsize(Pango.EllipsizeMode.END)
         text.append(body)
+        room.append(body)
     row.append(text)
     box.append(row)
     buttons = [(k, label) for k, label in n.actions if k != "default"][:3]
@@ -115,9 +118,16 @@ def card(n, on_dismiss, on_tap, on_action, up=False, css="notification"):
         for key, label in buttons:
             b = Gtk.Button(label=label)
             b.set_can_focus(False)
+            b.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            b.get_child().set_max_width_chars(12)
             b.connect("clicked", lambda _b, k=key: on_action(k))
             actions.append(b)
         box.append(actions)
+    for label in (app, *room):
+        # a label's natural width is its whole text on one line, and that is what the banner's
+        # surface asked for, wider than the panel: a small one, and the panel's width decides
+        label.set_max_width_chars(20)
+        label.set_hexpand(True)
     return box
 
 
@@ -135,6 +145,9 @@ def banners_wanted():
         return _notify_settings.get_boolean("show-banners")
     except Exception:
         return True
+
+
+SIDE = 8  # a banner's margin at the panel's sides, px
 
 
 class Banner(Gtk.Window):
@@ -155,8 +168,8 @@ class Banner(Gtk.Window):
         for edge in (LayerShell.Edge.TOP, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
             LayerShell.set_anchor(self, edge, True)
         LayerShell.set_margin(self, LayerShell.Edge.TOP, 52)
-        LayerShell.set_margin(self, LayerShell.Edge.LEFT, 8)
-        LayerShell.set_margin(self, LayerShell.Edge.RIGHT, 8)
+        LayerShell.set_margin(self, LayerShell.Edge.LEFT, SIDE)
+        LayerShell.set_margin(self, LayerShell.Edge.RIGHT, SIDE)
         LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
         LayerShell.set_exclusive_zone(self, -1)
 
@@ -172,6 +185,9 @@ class Banner(Gtk.Window):
                 css="banner-card",
             )
         )
+        # as wide as the panel, and as tall as this one needs there: GTK keeps a window's last
+        # size, the banner's before
+        self.set_default_size(self.monitor.get_geometry().width - 2 * SIDE, -1)
         self.present()
         if self.timer is not None:
             GLib.source_remove(self.timer)

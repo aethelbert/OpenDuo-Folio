@@ -58,15 +58,23 @@ pub fn frame(state: &mut DuoWc) {
         } else {
             state.lock.locked.then(|| state.lock_surface(output))
         };
+        let taskbar = state.taskbar_plan(&name);
+        let size = state.space.output_geometry(output).map(|g| g.size);
         let Some(sim) = state.sim.as_mut() else {
             return;
         };
         let renderer = sim.backend.renderer();
-        let osk = state.osk.elements(renderer, output);
+        // what Folio draws, in the phone's order (crate::backend)
+        let scale = output.current_scale().fractional_scale();
+        let mut osk = crate::taskbar::elements(&mut state.dock.painter, renderer, &name, &taskbar, scale);
+        osk.extend(state.osk.elements(renderer, output));
+        osk.extend(state.dock.elements(renderer, output));
+        let cards_glass = plan.as_ref().and_then(|p| p.glass());
         let overview = plan.as_ref().map(|plan| (&mut state.taskview.gfx, &mut state.dock.painter, plan));
         let split = split.as_ref().map(|plan| (&mut state.split_gfx, plan));
         let carry = carry.as_ref().map(|plan| (&mut state.carry.gfx, plan));
-        let elements = crate::render::elements(
+        let mut behind = crate::render::Behind::default();
+        let mut elements = crate::render::elements(
             renderer,
             &state.space,
             output,
@@ -78,8 +86,25 @@ pub fn frame(state: &mut DuoWc) {
             None,
             &x11_popups,
             osk,
-            &mut crate::render::Behind::default(),
+            &mut behind,
         );
+        let osk_glass = state.osk.blur_area(&name).map(|(r, s)| crate::blur::Glass::plain(r, s));
+        let dock_glass = state.dock.blur_area(&name);
+        crate::render::put_glass(
+            renderer,
+            output,
+            size,
+            &mut elements,
+            behind,
+            [
+                (&mut state.taskview.gfx.blur, cards_glass),
+                (&mut state.osk.blur, osk_glass),
+                (&mut state.dock.blur, dock_glass),
+            ],
+        );
+        if !state.lock.locked && ambient == Ambient::Off {
+            state.shade.put_in_front(renderer, output, &mut elements);
+        }
         tracing::debug!(output = name, elements = elements.len(), geometry = ?state.space.output_geometry(output), "simulator: panel picture");
         let clear = if ambient == Ambient::Off { crate::backend::BACKGROUND } else { [0.0, 0.0, 0.0, 1.0] };
         match picture(renderer, sim.pictures[index].take(), output, &elements, clear) {

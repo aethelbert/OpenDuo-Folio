@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -sE
 """duo-folio-journal: the Journal as a notebook, two facing pages (duofolio/notebook.py).
 
-  duo-folio-journal [--page N]
+duo-folio-journal [--page N]
 """
 
 import os

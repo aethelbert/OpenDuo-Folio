@@ -1,44 +1,61 @@
-"""Folio's visual tokens: colours and the mockup-to-logical size scale.
+"""Folio's visual tokens: the theme's colours and type, and the mockup-to-logical size scale.
 
-The interface's colours start as Mica's, the design the owner chose on 2026-12-12
-(Fluent's structure in modern paper's colours: warm mica, paper glass, ink, the
-Fluent board's blue accent, #005FB8; it was vermilion at first, and a file that
-says Mica with the vermilion reads as the blue); the token names are older
-(Night's, the first design: NIGHT is the glance surfaces' colour whatever it is
-now, TIDE the accent, AMBER the attention colour). Paper is the Journal's, for
-ink. Sizes in the mockups were drawn at 432x608 per panel; a panel is 538x757
+The theme is the owner's to choose (Settings > Appearance writes
+~/.config/duo-folio/colours.json, shell/duo-settings duosettings/colourprefs.py;
+duo-wc reads the same file, compositor/duo-wc/src/look.rs): `apply_colours` puts its colours
+in the tokens below and its type and corners in `LOOK`, and what is built from them
+afterwards (the stylesheet, material.py; the apps' look, theme.py) follows. Without a file
+it is Fluent, light, as the tokens start.
+
+The names are older than the themes: NIGHT is the glance surfaces' colour whatever it is
+now, TIDE the accent, AMBER the attention colour. The Journal's paper is the theme's too,
+dark in the dark; ink keeps the colour it was written in and is only shown lighter there
+(`ink_shown`). Sizes in the mockups were drawn at 432x608 per panel; a panel is 538x757
 logical px, so a mockup px is 1.245 logical px.
-
-The interface's colours are the owner's to choose (Settings > Appearance writes
-~/.config/duo-folio/colours.json; duo-wc reads the same file,
-compositor/duo-wc/src/look.rs): `apply_colours` puts them in the tokens below,
-and what is built from the tokens afterwards (the stylesheet, the apps' look)
-follows. The Journal's paper keeps its own colours.
 """
 
 import json
 import os
+import re
+from dataclasses import dataclass
 
-NIGHT = "#F3F0EC"  # glance surfaces (between the background and the surfaces)
-SLAB = "#FAF8F4"  # tiles, the surfaces
-RAISED = "#FFFDFA"  # cards, raised keys and buttons
-OFF = "#EEEAE6"  # behind everything
-PAPER = "#F3EFE6"  # the Journal's sheet
-WRITING = "#F7F4EC"  # the Journal's dotted writing area
-DOTS = "#D9D1BF"  # its dots
-INK = "#1E2B4F"  # text and the default pen
-AMBER = "#B7791F"  # needs you (fills)
-AMBER_TEXT = "#926119"  # its glyphs and text
+NIGHT = "#F5F5F5"  # glance surfaces (between the background and the surfaces)
+SLAB = "#F9F9F9"  # tiles, the surfaces
+RAISED = "#FFFFFF"  # cards, raised keys and buttons
+OFF = "#F3F3F3"  # behind everything
+PAPER = "#F9F9F9"  # the Journal's sheet
+WRITING = "#FDFDFD"  # the Journal's dotted writing area
+DOTS = "#D9D9D9"  # its dots
+INK = "#1A1A1A"  # text on it
+AMBER = "#9D5D00"  # needs you (fills)
+ON_AMBER = "#FFFFFF"  # text and glyphs on it
+AMBER_TEXT = "#7E4A00"  # its glyphs and text
 TIDE = "#005FB8"  # the accent: in progress, chosen (fills)
 TIDE_LIGHT = "#005FB8"  # the accent as text and glyphs
 ON_TIDE = "#FFFFFF"  # text and glyphs on the accent's fills
-PAPER_TIDE = "#005FB8"  # the accent on the Journal's paper (which stays light)
-MIST = "#6B665E"  # secondary text
-DIM = "#807C74"  # labels
-PAPER_DIM = "#8C8573"  # labels on paper
-TEXT = "#141414"  # text
-INK_AMBER = "#E0A33A"  # the amber pen (ink: not the interface's colours)
+PAPER_TIDE = "#005FB8"  # the accent on the Journal's paper
+MIST = "#5D5D5D"  # secondary text
+DIM = "#747474"  # labels
+PAPER_DIM = "#5D5D5D"  # labels on paper
+TEXT = "#1A1A1A"  # text
+PEN_INK = "#1E2B4F"  # the ink pen (as it is kept in the page, whatever the theme)
+INK_AMBER = "#E0A33A"  # the amber pen
 INK_TIDE = "#2E7D74"  # the tide pen
+
+
+@dataclass(frozen=True)
+class Look:
+    """The theme's name and what of it is not a colour."""
+
+    theme: str = "fluent"
+    corner: int = 8  # px, where the design says 8
+    font: str = "Open Sans"  # the text's family
+    display: str = "Open Sans"  # the date's and the clock's
+    display_weight: int = 600
+    display_scale: float = 0.82  # their size next to a book face's, which the sizes were set for
+
+
+LOOK = Look()
 
 BAR_HEIGHT = 48  # the shell's bar (exclusive zone); the mockup's smaller bar is drawing scale
 MOCKUP_TO_LOGICAL = 1.245
@@ -61,21 +78,8 @@ ROLES = {
     "accent": "TIDE",
     "attention": "AMBER",
 }
-# The default's (Mica's), as the tokens above start.
-_DEFAULT = {token: globals()[token] for token in ROLES.values()}
-# Mica's accent before it was blue (a file Settings wrote then still says it).
-_OLD_MICA_ACCENT = "#C43D18"
-# Night's, the first design's (a preset now), and its own shades of them.
-_NIGHT = {
-    "OFF": "#050810",
-    "SLAB": "#1B2440",
-    "RAISED": "#263152",
-    "TEXT": "#EEF1F7",
-    "MIST": "#A3ADC2",
-    "TIDE": "#2E7D74",
-    "AMBER": "#E0A33A",
-}
-_SHADES = {"NIGHT": "#0F1526", "DIM": "#7D879C", "TIDE_LIGHT": "#4FC3B5", "AMBER_TEXT": "#F2B54A"}
+# The default's, as the tokens above start.
+_DEFAULT = {role: globals()[token] for role, token in ROLES.items()}
 
 
 def colours_path() -> str:
@@ -106,7 +110,7 @@ def _luma(colour: str) -> float:
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
-def _luminance(colour: str) -> float:
+def luminance(colour: str) -> float:
     """WCAG's relative luminance."""
     ch = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in ch)
@@ -115,7 +119,7 @@ def _luminance(colour: str) -> float:
 
 def contrast(a: str, b: str) -> float:
     """WCAG's contrast ratio of two colours (1 to 21)."""
-    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
 
 
@@ -125,73 +129,144 @@ def on(fill: str) -> str:
     return "#FFFFFF" if contrast(fill, "#FFFFFF") >= contrast(fill, "#000000") else "#000000"
 
 
-def on_paper(colour: str) -> str:
-    """`colour` as it reads on the Journal's paper: as it is, or towards the ink until it
-    does (3:1; a light accent of a dark palette would vanish on the paper)."""
-    for step in range(11):
-        c = mix(colour, INK, step / 10)
-        if contrast(c, PAPER) >= 3.0:
+def towards(colour: str, end: str, ground: str, ratio: float) -> str:
+    """`colour` as it reads on `ground`: as it is, or towards `end` until its contrast is
+    `ratio`."""
+    for step in range(21):
+        c = mix(colour, end, step / 20)
+        if contrast(c, ground) >= ratio:
             return c
-    return INK
+    return end
+
+
+def ink_shown(colour: str) -> str:
+    """How ink of `colour` is drawn on the Journal's paper: as it is by day; on dark paper light
+    enough to read, the darkest ink as the paper's own text."""
+    if is_light():
+        return colour
+    if luminance(colour) < 0.06:
+        return INK
+    return towards(colour, "#FFFFFF", WRITING, 3.5)
+
+
+def is_light_ground(colour: str) -> bool:
+    """Whether `colour` is a light ground (dark text on it)."""
+    return _luma(colour) > 0.5
 
 
 def is_light() -> bool:
-    """Whether the interface's colours are light (dark text on a light ground)."""
-    return _luma(OFF) > 0.5
+    """Whether the interface's colours are light."""
+    return is_light_ground(OFF)
 
 
-def shades(roles: dict) -> dict:
-    """The tokens that follow from the roles' tokens: Night's own shades where they are
-    Night's; on a light ground the accent reads as it is and the attention colour darker, on
-    a dark one both lighter."""
-    same = {token: roles[token] == _NIGHT[token] for token in roles}
-    out = {
-        "NIGHT": _SHADES["NIGHT"]
-        if same["OFF"] and same["SLAB"]
-        else mix(roles["OFF"], roles["SLAB"], 0.4),
-        "ON_TIDE": on(roles["TIDE"]),
-        "PAPER_TIDE": on_paper(roles["TIDE"]),
-    }
-    if _luma(roles["OFF"]) > 0.5:
-        out["DIM"] = mix(roles["MIST"], roles["SLAB"], 0.15)
-        out["TIDE_LIGHT"] = roles["TIDE"]
-        out["AMBER_TEXT"] = mix(roles["AMBER"], "#000000", 0.2)
-        return out
-    out["DIM"] = (
-        _SHADES["DIM"] if same["MIST"] and same["SLAB"] else mix(roles["MIST"], roles["SLAB"], 0.3)
-    )
-    out["TIDE_LIGHT"] = (
-        _SHADES["TIDE_LIGHT"] if same["TIDE"] else mix(roles["TIDE"], "#FFFFFF", 0.35)
-    )
-    out["AMBER_TEXT"] = (
-        _SHADES["AMBER_TEXT"] if same["AMBER"] else mix(roles["AMBER"], "#FFFFFF", 0.15)
-    )
-    return out
+def all_tokens(roles: dict, theme: str = "fluent") -> dict:
+    """Every token from the roles' colours ({role: "#RRGGBB"}): the paper is the theme's surface,
+    its writing area a little nearer its cards (Classic's is a well one writes on white in,
+    Metro's the plain ground); the accent and the attention colour as text are
+    lighter or darker where they would not read on the grounds."""
+    t = {token: roles[role] for role, token in ROLES.items()}
+    light = is_light_ground(t["OFF"])
+    end = "#000000" if light else "#FFFFFF"
+    t["NIGHT"] = mix(t["OFF"], t["SLAB"], 0.4)
+    t["PAPER"] = t["SLAB"]
+    t["WRITING"] = mix(t["SLAB"], t["RAISED"], 0.6)
+    if theme == "classic":
+        t["WRITING"] = "#FFFFFF" if light else mix(t["SLAB"], "#000000", 0.5)
+    elif theme == "metro":
+        t["WRITING"] = t["OFF"]
+    t["DOTS"] = mix(t["WRITING"], t["TEXT"], 0.16)
+    t["INK"] = t["TEXT"]
+    t["PAPER_DIM"] = t["MIST"]
+    t["DIM"] = mix(t["MIST"], t["SLAB"], 0.15)
+    t["ON_TIDE"] = on(t["TIDE"])
+    t["ON_AMBER"] = on(t["AMBER"])
+    t["TIDE_LIGHT"] = towards(t["TIDE"], end, t["RAISED"], 4.5)
+    t["PAPER_TIDE"] = t["TIDE_LIGHT"]
+    t["AMBER_TEXT"] = towards(mix(t["AMBER"], end, 0.2), end, t["RAISED"], 4.5)
+    return t
 
 
-def read_colours(path: str | None = None) -> dict:
-    """{role: "#RRGGBB"} from the file; a missing or wrong role (or file): the default's."""
-    out = {role: _DEFAULT[token] for role, token in ROLES.items()}
+def _read(path: str | None) -> dict:
     try:
         with open(path or colours_path()) as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return out
-    if isinstance(data, dict):
-        for role in ROLES:
-            value = _hex(data.get(role))
-            if value:
-                out[role] = value
-        if data.get("preset") == "mica" and out["accent"] == _OLD_MICA_ACCENT:
-            out["accent"] = _DEFAULT["TIDE"]
-    return out
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _roles(data) -> dict:
+    """{role: "#RRGGBB"}; a missing or wrong one: the default's."""
+    data = data if isinstance(data, dict) else {}
+    return {role: _hex(data.get(role)) or _DEFAULT[role] for role in ROLES}
+
+
+def read_look(data: dict) -> Look:
+    """The theme and its type; a missing or wrong value: the default's."""
+    d = Look()
+
+    def family(key: str, default: str) -> str:
+        name = data.get(key)  # it goes into stylesheets: a name and nothing else
+        good = isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9 ]{1,60}", name)
+        return name if good else default
+
+    def number(key: str, lo: float, hi: float, default):
+        v = data.get(key)
+        good = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+        return type(default)(v) if good else default
+
+    theme = data.get("theme")
+    return Look(
+        theme=theme if isinstance(theme, str) and theme else d.theme,
+        corner=number("corner", 0, 40, d.corner),
+        font=family("font", d.font),
+        display=family("display", d.display),
+        display_weight=number("display_weight", 100, 900, d.display_weight),
+        display_scale=number("display_scale", 0.5, 1.5, d.display_scale),
+    )
+
+
+def read_schemes(data: dict) -> dict:
+    """The theme's tokens light and dark ({"light": {token: colour}, "dark": ...})."""
+    both = data.get("schemes")
+    both = both if isinstance(both, dict) else {}
+    theme = read_look(data).theme
+    now = all_tokens(_roles(data), theme)
+    out = {}
+    for scheme in ("light", "dark"):
+        given = both.get(scheme)
+        if isinstance(given, dict):
+            out[scheme] = all_tokens(_roles(given), theme)
+    if not out:  # no file, or one from before: what it says, and Fluent's other one
+        light = is_light_ground(now["OFF"])
+        out = {"light": now, "dark": now}
+        out["dark" if light else "light"] = all_tokens(_FLUENT_DARK if light else _DEFAULT)
+    return {s: out.get(s, now) for s in ("light", "dark")}
+
+
+# Fluent's dark colours, for a file that names only the light ones (or no file).
+_FLUENT_DARK = {
+    "background": "#202020",
+    "surface": "#2C2C2C",
+    "raised": "#3A3A3A",
+    "text": "#FFFFFF",
+    "muted": "#C5C5C5",
+    "accent": "#60CDFF",
+    "attention": "#FCE100",
+}
+
+
+# Both schemes' tokens, for what changes with the one or the other by itself (the apps'
+# stylesheet, theme.py).
+SCHEMES = read_schemes({})
 
 
 def apply_colours(path: str | None = None) -> bool:
-    """The owner's colours into the tokens; whether any token changed."""
-    c = read_colours(path)
-    new = {token: c[role] for role, token in ROLES.items()}
-    new.update(shades(new))
+    """The owner's theme into the tokens, `LOOK` and `SCHEMES`; whether anything changed."""
+    data = _read(path)
+    look = read_look(data)
+    new: dict = all_tokens(_roles(data), look.theme)
+    new.update(LOOK=look, SCHEMES=read_schemes(data))
     tokens = globals()
     changed = any(tokens[k] != v for k, v in new.items())
     tokens.update(new)

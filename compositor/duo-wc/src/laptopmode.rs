@@ -49,7 +49,7 @@ use tracing::{debug, info, warn};
 
 use crate::fx::{premul, RoundedBox};
 use crate::laptop::{self, AutoStep, Board, Ev, Kind, Layout, Menu, Mods, Origin};
-use crate::look::CORNER;
+use crate::look::corner;
 use crate::render::Element;
 use crate::state::{window_data, DuoWc, Placement};
 use crate::trackpad::{Out, Pad};
@@ -1037,12 +1037,13 @@ fn key_elements(
                 &format!("lt/menu/{i}"),
                 RoundedBox {
                     rect: item.cap,
-                    radius: CORNER,
+                    radius: corner(),
                     fill,
                     edge,
                     border: 1.0,
                     soft: 0.0,
                     invert: false,
+                    finish: Default::default(),
                 },
                 scale,
             ));
@@ -1052,12 +1053,13 @@ fn key_elements(
             "lt/menu",
             RoundedBox {
                 rect: menu.rect,
-                radius: CORNER,
+                radius: corner(),
                 fill: [0.045, 0.05, 0.065, 1.0],
                 edge: premul(crate::look::accent(), 0.6),
                 border: 1.5,
                 soft: 0.0,
                 invert: false,
+                finish: Default::default(),
             },
             scale,
         ));
@@ -1084,7 +1086,16 @@ fn key_elements(
         out.push(laptop.gfx.rounded(
             renderer,
             &format!("lt/{i}"),
-            RoundedBox { rect: key.cap, radius: CORNER, fill, edge, border, soft: 0.0, invert: false },
+            RoundedBox {
+                rect: key.cap,
+                radius: corner(),
+                fill,
+                edge,
+                border,
+                soft: 0.0,
+                invert: false,
+                finish: Default::default(),
+            },
             scale,
         ));
     }
@@ -1094,12 +1105,13 @@ fn key_elements(
         "lt/pad",
         RoundedBox {
             rect: layout.touchpad,
-            radius: CORNER,
+            radius: corner(),
             fill,
             edge,
             border: 1.0,
             soft: 0.0,
             invert: false,
+            finish: Default::default(),
         },
         scale,
     ));

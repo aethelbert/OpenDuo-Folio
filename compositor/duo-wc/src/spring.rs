@@ -105,8 +105,11 @@ impl Spring {
         now.saturating_duration_since(self.start).as_secs_f64()
     }
 
-    /// Where it is at `now`.
+    /// Where it is at `now`: at rest exactly at its target, as nothing draws after that.
     pub fn value(&self, now: Instant) -> f64 {
+        if self.done(now) {
+            return self.to;
+        }
         self.eval(self.since(now)).0
     }
 
@@ -122,7 +125,7 @@ impl Spring {
         if (to - self.to).abs() < f64::EPSILON {
             return;
         }
-        let (x, v) = self.eval(self.since(now));
+        let (x, v) = (self.value(now), self.eval(self.since(now)).1);
         *self = Spring { from: x, velocity: v, to, start: now, params: self.params };
     }
 
@@ -231,6 +234,17 @@ mod tests {
         s.retarget(0.0, at(t0, 50));
         let rest = (50..2000).find(|ms| s.done(at(t0, *ms))).unwrap();
         assert!(s.value(at(t0, rest)).abs() < 0.001);
+    }
+
+    #[test]
+    fn at_rest_it_is_exactly_there() {
+        // the last frame is the first one at rest: what it draws stays on the screen
+        let t0 = Instant::now();
+        for params in [Params::SNAPPY, Params::SMOOTH, Params::SNAPPY.shares()] {
+            let s = Spring::new(0.0, 1.0, t0, params);
+            let rest = (0..2000).find(|ms| s.done(at(t0, *ms))).unwrap();
+            assert_eq!(s.value(at(t0, rest)), 1.0, "{params:?}");
+        }
     }
 
     #[test]
