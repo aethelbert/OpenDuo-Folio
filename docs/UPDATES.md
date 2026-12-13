@@ -75,7 +75,7 @@ OpenDuo's own parts are Debian packages built from this repository
 |---|---|
 | `openduo-duo-wc` | the dual-screen compositor (arm64) |
 | `openduo-duo-shell` | the shell's services: notifications, lock screen, calls, SIM PIN |
-| `openduo-duo-folio` | Folio, the shell: the Journal, Today, the status bar |
+| `openduo-duo-folio` | Folio, the shell: the Journal, Today, the apps' look |
 | `openduo-duo-apps` | how the preinstalled apps fit the phone |
 | `openduo-duo-settings` | Duo Settings |
 | `openduo-duo-screencast` | screen sharing and screenshots through the portal |
@@ -243,7 +243,7 @@ say `Origin: OpenDuo`.
 ```
 # /etc/apt/sources.list.d/openduo.sources
 Types: deb
-URIs: https://<owner>.github.io/OpenDuo/apt
+URIs: https://<owner>.github.io/<repository>/apt
 Suites: stable
 Components: main
 Architectures: arm64
@@ -396,7 +396,7 @@ published, serve a repository from the build machine:
    `sudo apt update`.
 
 How this differs from the public repository: the URL (the LAN address instead
-of `https://<owner>.github.io/OpenDuo/apt`) and the two extra files, which are
+of `https://<owner>.github.io/<repository>/apt`) and the two extra files, which are
 removed afterwards. The key, the suites and the pins are the same.
 
 When the test is over, do not leave the LAN source enabled: with the server
@@ -564,7 +564,9 @@ The steps, with the phone on the charger and an ssh session open:
 ## Open points
 
 - The first phone (2026-11-17) went over from its hand-installed files to the
-  packages with the steps above, from a LAN test repository. The public repository is not published yet.
+  packages with the steps above, from a LAN test repository. OpenDuo publishes its own package
+  repository; OpenDuo-Folio has none yet, so a phone's updates come from OpenDuo's
+  (`shell/duo-folio/install.sh keep` keeps Folio through them).
 - The published image is installed from the packages
   (`scripts/build-release.sh`: `build-images.sh` with `INSTALL_FROM=packages`,
   the kernel package's entry blessed on the ESP). A developer's image

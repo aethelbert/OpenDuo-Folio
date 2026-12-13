@@ -1,6 +1,6 @@
 # Folio keyboard: edges, Linux row, themes, blur (short design)
 
-Approved by the owner on 2026-11-21 ("Do it"). The keyboard is duo-wc's own
+Approved by the owner on 2026-11-21. The keyboard is duo-wc's own
 (compositor/duo-wc/src/fk*.rs, Rust), since f440b74.
 
 ## Why

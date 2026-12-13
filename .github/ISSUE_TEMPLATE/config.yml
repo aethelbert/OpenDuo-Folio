@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Hardware, calls, sound, camera, installing
+    url: https://github.com/Andy1210/OpenDuo/issues
+    about: The system underneath is OpenDuo's. If it also happens without Folio, report it there.

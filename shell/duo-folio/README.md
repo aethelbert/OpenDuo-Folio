@@ -1,17 +1,16 @@
 # duo-folio
 
 Folio: a dual-screen shell for OpenDuo with an ink-first home: a Journal you
-write on (left panel), a Today panel (right panel), and one status bar over
-both panels. Designed in
+write on (left panel), a Today panel (right panel), and duo-wc's taskbar along
+the bottom of both. First designed in
 `docs/superpowers/specs/2026-11-19-folio-slice1-home-design.md` (slice 1 of
 five). GTK 4 and gtk4-layer-shell, in Python, like duo-shell.
 
 **Status:** the only shell in OpenDuo-Folio's image (package `openduo-duo-folio`); no release
 yet. Runs on one Surface Duo 2. Tried on
 one phone, 19 November 2026: Folio starts as the shell on both panels, and writing and erasing
-with the Surface Pen on the Journal work (the owner's report). Not tried on the phone yet: the
-Folio lock screen, a call, the SIM PIN dialog, landscape, the journal home with the hinge
-(below).
+with the Surface Pen on the Journal work (the owner's report). Not tried with Folio yet: a
+real call, the SIM PIN dialog, a ringing alarm.
 
 Swipes: down from the top edge (or a tap on the taskbar's clock) brings the notification shade;
 swipe up and hold is the task overview. The shade and the app drawer are duo-wc's own (Rust; see
@@ -98,7 +97,11 @@ scripts/sim/duo-sim --shell folio     # the desktop simulator with this shell
 Only the pen writes in the Journal by default; "Finger writes" (in the bar's menu) lets a
 finger write too. In the simulator the mouse is a finger and there is no pen, so turn it on there.
 
-## What slice 1 has
+## What slice 1 had
+
+The first version (November 2026), kept for the record: the status bar has since given way to
+duo-wc's taskbar, and the app drawer, the shade, multitasking, the window handle, the keyboard and
+calendar events are built (above, and in the changelog).
 
 - **Status bar** over both panels: the clock, Wi-Fi and battery on the left
   panel only; on the right panel a pill with the name of the front window
@@ -184,7 +187,7 @@ the pen on the hinge and the tray.
 Known limit: only the phone's two panels (DSI-1, DSI-2) are laid out; with an external display
 connected the bar and Today are not placed correctly (not handled in slice 1).
 
-Not in slice 1 (the spec's non-goals): the phone itself (no lock screen,
+Not in slice 1 (the spec's non-goals then): the phone itself (no lock screen,
 calls, SIM PIN), the real app menu, open-apps view, shade, window handle,
 spanning by drag, keyboard, single-screen layouts, postures, laptop mode,
 handwriting recognition, calendar data, export or sync of the Journal.

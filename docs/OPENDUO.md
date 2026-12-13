@@ -1,5 +1,10 @@
 # OpenDuo
 
+> This is [OpenDuo](https://github.com/Andy1210/OpenDuo)'s own README, kept here
+> for the system underneath. What it says about the shell (the home screen, the
+> bars, the dock, the quick menu) is not how OpenDuo-Folio looks: that is in
+> [this repository's README](../README.md).
+
 OpenDuo is a Linux system for the **Microsoft Surface Duo 2** (Snapdragon 888,
 SM8350, codename `zeta`): Debian 13 "trixie" (arm64) on a **mainline Linux
 kernel** (7.3.4 plus the patches in [`kernel/patches`](../kernel/patches/SERIES.md)),
@@ -156,7 +161,7 @@ Android.
   device-specific parts apart, so another device (the original Surface Duo)
   can be added.
 - [docs/TODO.md](TODO.md): planned software work.
-- [CHANGELOG.md](../CHANGELOG.md) and [VERSION](VERSION).
+- [CHANGELOG.md](../CHANGELOG.md) and [VERSION](../VERSION).
 - [kernel/patches/SERIES.md](../kernel/patches/SERIES.md): the kernel patch series, patch by patch.
 - [docs/SCREENCAST.md](SCREENCAST.md): screen sharing, recording and screenshots.
 - [docs/STOCK-KERNEL-GAPS.md](STOCK-KERNEL-GAPS.md): what Microsoft's own

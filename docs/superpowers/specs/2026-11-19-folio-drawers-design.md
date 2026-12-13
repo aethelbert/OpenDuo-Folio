@@ -1,7 +1,7 @@
 # Folio drawers: fluid swipe-up app menu and swipe-down shade (design)
 
-Status: approved in chat ("Proceed with your recommendation", approach A). Owner's words: "the
-key thing needs to be gestures feel fluid and seamless without lag"; the menus are Folio's own,
+Status: approved (approach A). What matters most: gestures that feel fluid, seamless and without
+lag; the menus are Folio's own,
 built from scratch, not the classic app grid / quick menu.
 
 ## Why the swipes feel clunky today

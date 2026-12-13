@@ -16,8 +16,8 @@
 # the image from its own packages (packaging/build-packages.sh, the kernel's
 # included), so dpkg owns every file and Settings > Updates works from the
 # first boot, against the repository the keyring package names
-# (OPENDUO_APT_URL; default https://<git user.name>.github.io/OpenDuo/apt, the
-# release workflow's default for the GitHub repository).
+# (OPENDUO_APT_URL; default https://<owner>.github.io/<repository>/apt, from the
+# `origin` remote on GitHub: the release workflow's default).
 #
 # The image carries nothing that may not be redistributed and nothing
 # personal, and this script checks it before it compresses anything:
@@ -70,9 +70,10 @@ else
     name=openduo-$version-g$hash-surface-duo2
 fi
 if [ -z "${OPENDUO_APT_URL:-}" ]; then
-    owner=$($g config user.name || true)
-    [ -n "$owner" ] || { echo "build-release: set OPENDUO_APT_URL (no git user.name to derive it from)" >&2; exit 2; }
-    OPENDUO_APT_URL=https://$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]').github.io/OpenDuo/apt
+    origin=$($g remote get-url origin 2>/dev/null | sed -nE 's#^(https://|git@)github\.com[/:]([^/]+)/([^/]+)$#\2 \3#p')
+    [ -n "$origin" ] || { echo "build-release: set OPENDUO_APT_URL (no GitHub origin to derive it from)" >&2; exit 2; }
+    owner=${origin% *} repo=${origin#* }
+    OPENDUO_APT_URL=https://$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]').github.io/${repo%.git}/apt
 fi
 case $OPENDUO_APT_URL in https://*) ;; *) echo "build-release: OPENDUO_APT_URL must be https://" >&2; exit 2 ;; esac
 [ -f "$KROOT/$KOUT/include/config/kernel.release" ] ||

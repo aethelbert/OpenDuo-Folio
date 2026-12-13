@@ -30,7 +30,8 @@ OpenDuo-Folio is its own repository, a fork that keeps OpenDuo's history
 | Path | What | Language |
 |---|---|---|
 | `compositor/duo-wc/` | the Wayland compositor (Smithay): two panels, spanning, postures, laptop mode, XWayland | Rust (MIT) |
-| `shell/duo-shell/` | the shell: bars, home, app grid, quick menu, lock screen, notifications | Python, GTK 4 |
+| `shell/duo-folio/` | Folio, the shell you see: the Journal, Today, the apps' look, the keyboard's glue | Python, GTK 4 |
+| `shell/duo-shell/` | the services under it: notifications, lock screen, calls, SIM PIN | Python, GTK 4 |
 | `shell/duo-settings/` | Duo Settings and its root helpers | Python, GTK 4, libadwaita |
 | `shell/duo-screencast/`, `shell/duo-apps/` | screen-cast portal glue; app set-up and fixes | Python, shell |
 | `touch/` | `duo2-touchd`: Microsoft's heat-map library driven on Android's runtime, the pen | C++ (Apache-2.0), Python tools |
@@ -62,7 +63,8 @@ From the repository root. Host tests need no phone and no root.
 # Python components (each has tests/ and its own ruff.toml)
 cd <component> && python3 -m unittest discover -s tests
 #   components: android battery devmode homecrypt hotspot maint power scripts
-#               telephony shell/duo-settings shell/duo-shell shell/duo-screencast
+#               telephony shell/duo-settings shell/duo-shell shell/duo-folio
+#               shell/duo-screencast
 cd sensors/duo-posed && python3 -m unittest discover -p 'test_*.py'        # also sensors/duo-brightness
 touch/tests/run.sh                          # C++ host tests + Python tests of the touch tools
 

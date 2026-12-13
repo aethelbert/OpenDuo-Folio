@@ -106,12 +106,13 @@ meets it half-way:
   review at 14:00", "... until 15:00" while it is on, "... tomorrow at
   09:00"; all-day events are left out. Every 5 minutes Folio runs
   `sudo -n duo2-android-task events FROM TO` (today and tomorrow, epoch
-  ms), which reads Android's calendar provider as root inside Android
+  ms; with the shell's grant on standard input: no other app gets them),
+  which reads Android's calendar provider as root inside Android
   (`content query` on `content://com.android.calendar/instances/when/FROM/TO`,
   visible calendars only) and prints one tab-separated line per event.
   So Today shows what Outlook syncs into Android's calendar: in Outlook,
   Settings > the account > **Sync calendars** must be on. When Android
-  does not run (it stops 5 minutes after its last window), the events read
+  does not run (it stops an hour after its last window), the events read
   last stay and ended ones drop out; after Folio restarts, nothing shows
   until Android has run once.
 

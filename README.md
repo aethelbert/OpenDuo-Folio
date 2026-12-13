@@ -33,11 +33,13 @@ a page is already waiting for the pen.
 > not have it, and there is no release yet. "On the phone" below means one
 > Surface Duo 2, mostly with synthetic touches; what has and has not been tried
 > is written down part by part in the [changelog](CHANGELOG.md) and the
-> components' READMEs.
+> components' READMEs. **Do not rely on it as your only phone:** a real call,
+> the SIM PIN dialog and a ringing alarm have not been tried with Folio.
 
-OpenDuo-Folio is not affiliated with, endorsed by or sponsored by Microsoft.
-"Surface" and "Surface Duo" are trademarks of the Microsoft group of
-companies; they are used here only to say which device this runs on.
+OpenDuo-Folio is not affiliated with, endorsed by or sponsored by Microsoft,
+Google, Samsung, Apple or the OpenDuo project. "Surface" and "Surface Duo" are
+trademarks of the Microsoft group of companies; they are used here only to say
+which device this runs on.
 
 ## A word on the names
 
@@ -48,6 +50,7 @@ will recognise anyway:
 | Here | After |
 |---|---|
 | **Affluent** | a design system that flows |
+| **Micah** | the window material your wallpaper shows through |
 | **Doors 95**, Doors 10X and Doors 11 | a desktop you look out of |
 | **Metronome** | the phones with the live tiles |
 | **Currier** | a two-page booklet that never shipped |
@@ -135,17 +138,21 @@ The written designs and build plans are in
 
 Folio needs a Surface Duo 2 running OpenDuo first: follow
 [OpenDuo's install guide](docs/INSTALL.md) (it wipes the phone; Android can be
-put back with [docs/RESTORE.md](docs/RESTORE.md)). Then, from a Linux computer
-with this repository and a `local.env` pointing at the phone
-(`local.env.example`):
+put back with [docs/RESTORE.md](docs/RESTORE.md)), with the files from
+[OpenDuo's releases](https://github.com/Andy1210/OpenDuo/releases); this
+repository has none of its own yet. Then, from a Linux computer with Docker,
+this repository and a `local.env` pointing at the phone (`local.env.example`):
 
 ```sh
-compositor/duo-wc/install.sh
+compositor/duo-wc/build-aarch64.sh    # the compositor, built in a container
+compositor/duo-wc/install.sh          # restarts the session: save your work first
 shell/duo-shell/install.sh
 shell/duo-settings/install.sh
 shell/duo-folio/install.sh
 shell/duo-folio/install.sh enable     # the Folio look for the apps now, the shell restarted
+shell/duo-folio/install.sh keep       # OpenDuo's night update leaves Folio in place
 shell/duo-apps/install.sh             # the browsers' phone and desktop pages
+android/install.sh                    # Folio's keyboard, mail links and the calendar for Android apps
 ```
 
 Folio is the only shell: OpenDuo's classic status bars, home screen, app grid,

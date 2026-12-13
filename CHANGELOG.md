@@ -10,6 +10,21 @@ and git short hash, for example `20261116.71fc19a`.
 
 Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
+### Security
+- An audit before the source was published (2026-12-14; docs/hardware/security.md).
+  Host tests only: none of it has been on a phone yet.
+  - With a PIN the phone comes up locked after every restart. Without home
+    encryption, restarting a locked phone opened it.
+  - duo-wc no longer logs where the panels are touched.
+  - `duoctl` and the stock on-screen keyboard load no code from the user's
+    directories.
+  - A notification's picture can no longer end duo-wc by claiming a huge size.
+  - `duo-lock-helper` moves an old PIN out of the user's `lock.conf` without
+    following the path a second time.
+  - `duo2-android-task events` reads Android's calendar only for the shell.
+  Install duo-wc, duo-shell, duo-folio and android together: an older `duoctl`
+  knows no `redeem`, and Today then shows no calendar events.
+
 ### Development
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window
   on a Linux desktop, both panels and the hinge, the mouse as a finger, a
@@ -26,12 +41,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   directories and profile are now per checkout. Tried only in the desktop
   simulator on CachyOS with KDE Plasma (both panels, a seeded Journal,
   a notification, a terminal named in the bar, a clean stop). On the phone it
-  runs as an opt-in shell on top of duo-shell's services (lock screen, calls,
+  runs on top of duo-shell's services (lock screen, calls,
   SIM PIN, notifications), with a Folio look for duo-lock and the pen routed
   to the Journal by duo-wc. Tried on one Surface Duo 2: Folio starts on both
   panels; writing and erasing with the Surface Pen work. Not tried there yet:
-  calls, the SIM PIN dialog, landscape. Not in the phone's image
-  (shell/duo-folio/README.md). Folio's lock screen is one display over both
+  calls and the SIM PIN dialog. It started as an opt-in shell and is the
+  only one now (below; shell/duo-folio/README.md). Folio's lock screen is one display over both
   panels: the clock and the date once (the upper panel stacked, the left
   one side by side), the way to unlock once on the other panel, and the
   notifications (the app and the summary, never the body; with a PIN the

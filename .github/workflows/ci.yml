@@ -88,6 +88,7 @@ jobs:
               ("duo-apps", "shell/duo-apps", "tests", "test*.py", ()),
               ("duo-settings", "shell/duo-settings", "tests", "test*.py", ()),
               ("duo-shell", "shell/duo-shell", "tests", "test*.py", ("homecrypt/",)),
+              ("duo-folio", "shell/duo-folio", "tests", "test*.py", ("shell/duo-shell/",)),
               ("duo-screencast", "shell/duo-screencast", "tests", "test*.py", ()),
               ("duo-posed", "sensors/duo-posed", ".", "test_*.py", ()),
               ("duo-brightness", "sensors/duo-brightness", ".", "test_*.py", ()),
@@ -104,7 +105,7 @@ jobs:
               for c in ("power", "telephony", "hotspot", "sensors", "android", "maint", "battery",
                         "camera", "video", "devmode", "firewall", "homecrypt", "rootfs", "scripts",
                         "shell/duo-settings", "touch", "shell/duo-shell", "shell/duo-screencast",
-                        "shell/duo-apps", "compositor/duo-wc", "apps/nibfair")
+                        "shell/duo-apps", "shell/duo-folio", "compositor/duo-wc", "apps/nibfair")
           ]
           lint = [
               {"component": c, "advisory": a}

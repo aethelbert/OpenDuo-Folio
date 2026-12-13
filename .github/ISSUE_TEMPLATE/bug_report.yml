@@ -1,5 +1,5 @@
 name: Bug report
-description: Something on OpenDuo does not work as it should.
+description: Something in Folio (the taskbar, the drawer, the Journal, the keyboard...) does not work as it should.
 labels: ["bug"]
 body:
   - type: markdown

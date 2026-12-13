@@ -1,6 +1,6 @@
 # Folio's notification shade in Rust (short design)
 
-Approved by the owner on 2026-11-21 ("yes, build it"), after they reported that the stacked
+Approved by the owner on 2026-11-21, after they reported that the stacked
 shade lags and asked for it to drag down as one unified screen.
 
 ## Why

@@ -1,6 +1,6 @@
 # Folio on the phone (slice 1b): design
 
-Status: approved by the owner in chat ("Proceed", full permission, lock screen with clock and
+Status: approved by the owner (full permission, lock screen with clock and
 date, calls and SIM PIN handled, pen input a must). Builds on
 `2026-11-19-folio-slice1-home-design.md` (the Journal, Today and the bar, simulator only).
 

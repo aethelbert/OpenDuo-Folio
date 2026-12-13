@@ -124,9 +124,7 @@ The owner picked 1.
 
 ## Decisions
 
-- **Where the work lives:** a fork of `Andy1210/OpenDuo`. Locally now, on a
-  branch of the existing clone; the GitHub fork is
-  made by the owner when they want to publish. Upstream's `main` is merged in
+- **Where the work lives:** a fork of `Andy1210/OpenDuo`. Upstream's `main` is merged in
   from time to time.
 - **The window:** one host window holding both panels and the hinge gap,
   scaled to fit, drawn like the device (a dark bezel around the two panels is

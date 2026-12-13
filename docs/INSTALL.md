@@ -18,7 +18,9 @@ read [RESTORE.md](RESTORE.md) as well, before you start.
 >   fastboot 37), the first start with the firmware import, and back to
 >   Android ([RESTORE.md](RESTORE.md)). Other computers and other Android
 >   releases are untested. If anything looks different from what is
->   described here, stop and ask (open an issue) before you go on.
+>   described here, stop and ask
+>   ([OpenDuo's issues](https://github.com/Andy1210/OpenDuo/issues)) before
+>   you go on.
 
 The Surface Duo 2 only. The original Surface Duo (SM8150) is a different
 phone and is not supported.
@@ -45,8 +47,9 @@ phone and is not supported.
 - on Linux, USB access to the phone for your user (below, "USB permissions
   on Linux": one helper script, run once with `sudo`).
 
-**OpenDuo's release files**, from the repository's Releases page, in one
-directory:
+**OpenDuo's release files**, from
+[OpenDuo's Releases page](https://github.com/Andy1210/OpenDuo/releases)
+(OpenDuo-Folio has none of its own yet), in one directory:
 
 ```
 openduo-VERSION-surface-duo2-rootfs.img.xz   the root file system

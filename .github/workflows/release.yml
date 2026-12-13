@@ -55,6 +55,9 @@ env:
 
 jobs:
   release:
+    # OpenDuo's own: its name, key and package repository. A fork that wants
+    # releases needs its own (docs/UPDATES.md) and changes this line.
+    if: github.repository == 'Andy1210/OpenDuo'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     # The signing key is a secret of this environment only: its protection rules

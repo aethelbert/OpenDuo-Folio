@@ -1,6 +1,6 @@
 # Folio handle at the hardware bottom, Affluent drop zones (short design)
 
-Approved by the owner on 2026-11-21 ("build it").
+Approved by the owner on 2026-11-21.
 
 - The handle and the home swipe sit at the device's hardware bottom: the
   bottom edge when the phone is held side by side (both panels upright).

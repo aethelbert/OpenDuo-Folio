@@ -386,8 +386,7 @@ data, depending on its route metrics).
 | `install.sh`, `install-files.sh` | | hostapd + the files on the phone / in the image; the `regulatory.db` alternative to the upstream-signed file |
 | `tests/` | | `python3 -m unittest discover -s tests` (84); `unshare -rn python3 tests/netns_check.py` (19 checks, no root) |
 
-Elsewhere: `shell/duo-shell/duoshell/hotspot.py`, `hotspotmodel.py` (the
-quick menu tile), `shell/duo-settings/duosettings/hotspot.py`,
+Elsewhere: `shell/duo-settings/duosettings/hotspot.py`,
 `hotspotpage.py` (Settings > Hotspot), `telephony/duo2-wwan` (smart 5G),
 `android/firewall.nft` (the mark).
 
