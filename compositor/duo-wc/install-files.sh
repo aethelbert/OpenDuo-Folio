@@ -8,7 +8,8 @@
 #                             scripts/lib/stage-components.sh duo-wc)
 #
 #   /usr/local/bin/duo-wc, /usr/local/bin/duoctl
-#   /usr/local/lib/duo-wc/{session,osk,hello,duo-wc-launch}, tools/, xwayland/Xwayland
+#   /usr/local/lib/duo-wc/{session,osk,hello,duo-wc-launch}, osk-config/, tools/,
+#                                xwayland/Xwayland
 #   /etc/duo-wc/duo-wc.conf      only when absent (the owner's edits stay);
 #                                the shipped one is always duo-wc.conf.dist
 #   /etc/systemd/system/duo-wc.service (for USER)
@@ -25,6 +26,11 @@ mv -f /usr/local/bin/duo-wc.new /usr/local/bin/duo-wc
 install -m 0755 duoctl /usr/local/bin/duoctl
 install -d /usr/local/lib/duo-wc/tools /etc/duo-wc
 install -m 0755 session osk hello duo-wc-launch /usr/local/lib/duo-wc/
+# the on-screen keyboard's settings directory, root's (see osk)
+home=$(getent passwd "$U" | cut -d: -f6)
+install -d -m 0755 /usr/local/lib/duo-wc/osk-config/gtk-3.0
+ln -sfn "$home/.config/dconf" /usr/local/lib/duo-wc/osk-config/dconf
+ln -sfn "$home/.config/gtk-3.0/gtk.css" /usr/local/lib/duo-wc/osk-config/gtk-3.0/gtk.css
 install -m 0755 touch.py key.py toplevels.py /usr/local/lib/duo-wc/tools/
 install -D -m 0755 xwayland-wrapper /usr/local/lib/duo-wc/xwayland/Xwayland
 [ -e /etc/duo-wc/duo-wc.conf ] || install -m 0644 duo-wc.conf /etc/duo-wc/duo-wc.conf

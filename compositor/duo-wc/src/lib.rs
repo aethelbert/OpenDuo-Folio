@@ -237,7 +237,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         .context("failed to add a keyboard")?;
     seat.add_touch();
 
-    let lock = lock::Lock::new(config.session_lock, stored_lock);
+    let lock = lock::Lock::new(config.session_lock, stored_lock, lock::policy_has_pin());
     let mut state = DuoWc {
         running: Arc::new(AtomicBool::new(true)),
         display_handle: display_handle.clone(),

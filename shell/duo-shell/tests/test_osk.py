@@ -55,6 +55,21 @@ class OskChoice(unittest.TestCase):
         self.install("phosh-osk-stub")
         self.assertEqual(self.run_osk("phosh-osk")[0], STEVIA)
 
+    def test_it_reads_root_s_settings_directory(self):
+        """GTK 3 loads the modules ~/.config/gtk-3.0/settings.ini names, into a process duo-wc
+        trusts; any app can write there. Installed, the keyboard has a directory of root's."""
+        self.install("phosh-osk-stub")
+        self.choose("squeekboard")  # the choice stays in the user's own
+        installed = os.path.join(self.tmp, "lib")
+        os.makedirs(os.path.join(installed, "osk-config"))
+        osk = shutil.copy(OSK, installed)
+        env = {"PATH": self.bin + ":/usr/bin:/bin", "XDG_CONFIG_HOME": self.config, "HOME": "/"}
+        done = subprocess.run(["sh", osk, "--print"], env=env, capture_output=True, text=True)
+        self.assertEqual(
+            done.stdout.strip(),
+            SQUEEKBOARD.replace("env ", "env XDG_CONFIG_HOME=%s/osk-config " % installed),
+        )
+
     def test_an_older_duo_wc_gets_squeekboard(self):
         # No DUO_WC_FEATURES: phosh-osk-stub would wait for ever.
         self.install("phosh-osk-stub")

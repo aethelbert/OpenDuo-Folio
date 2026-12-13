@@ -227,26 +227,52 @@ pub fn locate_symbolic(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Pat
 /// no swap).
 const MAX_ICON_BYTES: u64 = 4 << 20;
 
-/// A file's bytes when it is at most `cap` long.
-fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+/// Nor is a picture of more pixels than this unpacked: a few bytes can claim any size, and
+/// memory that is not there ends duo-wc.
+const MAX_ICON_PIXELS: u64 = 2048 * 2048;
+
+/// Whether a `w` x `h` picture is more than [`MAX_ICON_PIXELS`].
+fn too_big(w: u32, h: u32) -> bool {
+    w as u64 * h as u64 > MAX_ICON_PIXELS
+}
+
+/// A file's bytes when it is at most `cap` long, and whether the file is root's (installed
+/// with the system, not an app's).
+fn read_capped(path: &Path, cap: u64) -> Option<(Vec<u8>, bool)> {
     use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
     let file = std::fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > cap {
+    let meta = file.metadata().ok()?;
+    if meta.len() > cap {
         return None;
     }
     let mut bytes = Vec::new();
     file.take(cap + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= cap).then_some(bytes)
+    (bytes.len() as u64 <= cap).then_some((bytes, meta.uid() == 0))
 }
 
 /// The icon in `path` at `size_px` square in `shape`: premultiplied BGRA, or None when the
 /// file cannot be read or drawn.
 pub fn rasterise(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
-    let bytes = read_capped(path, MAX_ICON_BYTES)?;
+    rasterise_from(path, size_px, shape, false)
+}
+
+/// [`rasterise`] for a file that a notification names. Any app may send one, a sandboxed one
+/// too, and an SVG can ask for as much memory as it likes (a pattern of any size): only
+/// root's are drawn.
+pub fn rasterise_outside(path: &Path, size_px: u32, shape: Shape) -> Option<Vec<u8>> {
+    rasterise_from(path, size_px, shape, true)
+}
+
+fn rasterise_from(path: &Path, size_px: u32, shape: Shape, outside: bool) -> Option<Vec<u8>> {
+    let (bytes, roots) = read_capped(path, MAX_ICON_BYTES)?;
     let side = size_px.max(1);
     let mut canvas = tiny_skia::Pixmap::new(side, side)?;
     let inner = if shape == Shape::App { side as f32 } else { side as f32 * PLATE_SHARE as f32 };
     let is_svg = path.extension().and_then(|e| e.to_str()) == Some("svg") || bytes.first() == Some(&b'<');
+    if is_svg && outside && !roots {
+        return None;
+    }
     // the icon, drawn first so it can be put on the plate whole
     let mut icon = tiny_skia::Pixmap::new(side, side)?;
     if is_svg {
@@ -302,6 +328,9 @@ fn decode_png(bytes: &[u8]) -> Option<tiny_skia::Pixmap> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
+    if too_big(reader.info().width, reader.info().height) {
+        return None;
+    }
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     let (w, h) = (info.width, info.height);
@@ -453,6 +482,8 @@ pub fn cache_name(path: &Path, mtime: Option<std::time::SystemTime>, size_px: u3
 struct Job {
     key: IconKey,
     icon: Option<String>,
+    /// From a notification: a file it names is an app's choice ([`rasterise_outside`]).
+    outside: bool,
 }
 
 /// The icon thread: icons asked for with [`IconWorker::request`] come back to the event loop,
@@ -499,7 +530,13 @@ impl IconWorker {
 
     /// Ask for an icon: the app's `Icon=` value (None: the generic one).
     pub fn request(&self, key: IconKey, icon: Option<String>) {
-        let _ = self.jobs.send(Job { key, icon });
+        let _ = self.jobs.send(Job { key, icon, outside: false });
+    }
+
+    /// Ask for a notification's icon: a name, or a file the app chose.
+    pub fn request_outside(&self, key: IconKey, icon: String) {
+        let outside = icon.starts_with('/');
+        let _ = self.jobs.send(Job { key, icon: Some(icon), outside });
     }
 }
 
@@ -541,7 +578,9 @@ fn draw_plain(job: &Job, path: Option<PathBuf>, cache: Option<&Path>) -> Vec<u8>
     {
         return bytes;
     }
-    match rasterise(&path, size, shape) {
+    let drawn =
+        if job.outside { rasterise_outside(&path, size, shape) } else { rasterise(&path, size, shape) };
+    match drawn {
         Some(pixels) => {
             if let Some(file) = cached {
                 let _ = std::fs::write(file, &pixels);
@@ -642,7 +681,7 @@ mod tests {
         let pix = base.join("pixmaps");
         let pixel = |name: &str| {
             let key = IconKey { app: name.into(), size_px: 16, shape: Shape::App, tint: Some([1, 2, 3]) };
-            let drawn = draw(&Job { key, icon: Some(name.into()) }, &themes, &pix, None);
+            let drawn = draw(&Job { key, icon: Some(name.into()), outside: false }, &themes, &pix, None);
             let mid = (8 * 16 + 8) * 4;
             [drawn[mid], drawn[mid + 1], drawn[mid + 2], drawn[mid + 3]]
         };
@@ -657,7 +696,7 @@ mod tests {
         let file = base.join("big.svg");
         put(&file, RED);
         assert!(read_capped(&file, 10).is_none(), "a notification may name any file");
-        assert_eq!(read_capped(&file, 1 << 20).map(|b| b.len()), Some(RED.len()));
+        assert_eq!(read_capped(&file, 1 << 20).map(|(b, _)| b.len()), Some(RED.len()));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -722,6 +761,46 @@ mod tests {
             let g = generic(48, shape);
             assert_eq!(g.len(), 48 * 48 * 4);
             assert_eq!(g[(24 * 48 + 24) * 4 + 3], 255, "opaque in the middle");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A PNG that is only its header: `w` x `h`, and no picture data.
+    fn png_header(w: u32, h: u32) -> Vec<u8> {
+        let mut crc = !0u32;
+        let mut ihdr = b"IHDR".to_vec();
+        ihdr.extend([w.to_be_bytes(), h.to_be_bytes()].concat());
+        ihdr.extend([8, 6, 0, 0, 0]);
+        for b in &ihdr {
+            crc ^= *b as u32;
+            (0..8).for_each(|_| crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg()));
+        }
+        let mut out = b"\x89PNG\r\n\x1a\n\0\0\0\x0d".to_vec();
+        out.extend(ihdr);
+        out.extend((!crc).to_be_bytes());
+        out.extend(b"\0\0\0\0IDAT\x35\xaf\x06\x1e");
+        out
+    }
+
+    #[test]
+    fn a_picture_that_claims_a_huge_size_is_not_drawn() {
+        // The room for it would be asked for first, and duo-wc would end there.
+        assert!(decode_png(&png_header(300_000, 300_000)).is_none());
+        assert!(too_big(2049, 2048) && too_big(u32::MAX, u32::MAX));
+        assert!(!too_big(2048, 2048) && !too_big(1344, 1892), "a screenshot's preview is drawn");
+    }
+
+    #[test]
+    fn a_notification_s_own_svg_is_not_drawn() {
+        let base = temp("outside");
+        // Whatever it is called: what it holds counts.
+        for name in ["own.svg", "own.png"] {
+            let file = base.join(name);
+            put(&file, RED);
+            assert!(rasterise(&file, 48, Shape::App).is_some(), "an app's own icon: {name}");
+            if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&file).unwrap()) != 0 {
+                assert_eq!(rasterise_outside(&file, 48, Shape::App), None, "{name}");
+            }
         }
         let _ = std::fs::remove_dir_all(&base);
     }

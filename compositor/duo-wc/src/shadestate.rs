@@ -409,7 +409,7 @@ impl DuoWc {
     fn shade_want_icon(&mut self, icon: &str, px: u32, tint: Option<[u8; 3]>) {
         let key = IconKey { app: icon.to_owned(), size_px: px, shape: Shape::App, tint };
         if let Some(worker) = self.shade.icons.as_ref().filter(|_| !self.shade.pending.contains(&key)) {
-            worker.request(key.clone(), Some(icon.to_owned()));
+            worker.request_outside(key.clone(), icon.to_owned());
             self.shade.pending.insert(key);
         }
     }

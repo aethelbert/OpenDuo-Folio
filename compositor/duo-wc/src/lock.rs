@@ -24,7 +24,9 @@
 //! could delete, and then make duo-wc restart (kill it, or ask Duo
 //! Settings' helper to restart the display) and come up unlocked. The store
 //! is systemd's: only duo-wc's main process may change it (NotifyAccess=main).
-//! A reboot empties it; `systemctl clean --what=fdstore duo-wc` (root) too.
+//! A reboot empties it; `systemctl clean --what=fdstore duo-wc` (root) too. So
+//! with a PIN every start comes up locked, whatever the store says
+//! ([`Lock::new`]): switching a locked phone off and on is no way in.
 
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -289,13 +291,16 @@ pub struct Lock {
 
 impl Lock {
     /// A lock that is not offered unless `enabled`; `stored`: systemd handed
-    /// back a lock from before this start ([`take_stored_flag`]).
-    pub fn new(enabled: bool, stored: bool) -> Self {
-        // A phone that was locked when duo-wc went down comes up locked: black
-        // from the very first frame, until the lock client is back.
-        let restored = stored && enabled;
+    /// back a lock from before this start ([`take_handed`]); `pin`: the lock
+    /// has a PIN ([`policy_has_pin`]).
+    pub fn new(enabled: bool, stored: bool, pin: bool) -> Self {
+        // A phone that was locked when duo-wc went down comes up locked, and
+        // so does any phone with a PIN: the store is empty after a reboot,
+        // which anyone holding the locked phone can ask for. Black from the
+        // very first frame, until the lock client is back.
+        let restored = enabled && (stored || pin);
         if restored {
-            info!("the session was locked before this start: locked, waiting for the lock client");
+            info!(stored, pin, "this start comes up locked, waiting for the lock client");
         }
         Lock {
             locked: restored,
@@ -590,8 +595,18 @@ mod tests {
 
     #[test]
     fn a_lock_that_is_off_never_comes_up_restored() {
-        let lock = Lock::new(false, true);
+        let lock = Lock::new(false, true, true);
         assert!(!lock.locked && !lock.restored);
+    }
+
+    #[test]
+    fn a_phone_with_a_pin_starts_locked() {
+        // The stored lock does not outlive a reboot: a locked phone switched off and on
+        // (its power menu offers that) must ask for the PIN all the same.
+        let lock = Lock::new(true, false, true);
+        assert!(lock.locked && lock.restored);
+        let lock = Lock::new(true, false, false);
+        assert!(!lock.locked && !lock.restored, "no PIN, not locked before: open");
     }
 
     #[test]

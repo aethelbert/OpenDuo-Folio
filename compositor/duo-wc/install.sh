@@ -78,6 +78,11 @@ sudo mv -f /usr/local/bin/duo-wc.new /usr/local/bin/duo-wc
 sudo install -m 0755 duoctl /usr/local/bin/duoctl
 sudo install -d /usr/local/lib/duo-wc /etc/duo-wc
 sudo install -m 0755 session osk hello duo-wc-launch /usr/local/lib/duo-wc/
+# the on-screen keyboard's settings directory, root's (see osk)
+home=\$(getent passwd $DUO2_USER | cut -d: -f6)
+sudo install -d -m 0755 /usr/local/lib/duo-wc/osk-config/gtk-3.0
+sudo ln -sfn \"\$home/.config/dconf\" /usr/local/lib/duo-wc/osk-config/dconf
+sudo ln -sfn \"\$home/.config/gtk-3.0/gtk.css\" /usr/local/lib/duo-wc/osk-config/gtk-3.0/gtk.css
 sudo install -d /usr/local/lib/duo-wc/tools
 sudo install -m 0755 touch.py key.py toplevels.py /usr/local/lib/duo-wc/tools/
 sudo install -D -m 0755 xwayland-wrapper /usr/local/lib/duo-wc/xwayland/Xwayland

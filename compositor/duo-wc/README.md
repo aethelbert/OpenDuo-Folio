@@ -1157,8 +1157,8 @@ notifications, dock, lock screen client, the overview's card labels) is
   `session_lock = off` does not even offer the global, so nothing can lock the
   phone; `duoctl set_session_lock on` until restart. `duoctl unlock` ends a
   lock whatever the client does (the way back over ssh); a restart of duo-wc
-  comes up LOCKED again (flag `/run/user/UID/duo-wc-locked`, black until the
-  shell's `duo-lock` takes over; a reboot clears it). The client is the shell's `duo-lock`.
+  comes up LOCKED again, and with a PIN every start does, a reboot's too (black until the shell's `duo-lock` takes over).
+  The client is the shell's `duo-lock`.
   `duoctl unlock` tells the lock client (`ext_session_lock_v1.finished`):
   duo-lock answers `unlock_and_destroy` and exits, so the shell can lock
   again (it used to keep running and block every later lock); that

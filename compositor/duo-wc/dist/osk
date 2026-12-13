@@ -67,6 +67,17 @@ else
     set -- env GTK_THEME=Adwaita:dark squeekboard
 fi
 
+# GTK 3 loads the modules that gtk-3.0/settings.ini names, and this process
+# has a connection duo-wc trusts: its settings directory is root's
+# (install-files.sh: nothing but links to the user's dconf, where the
+# layouts are, and to the style sheet), not ~/.config, which every app can
+# write to.
+settings=$(cd "$(dirname "$0")" && pwd)/osk-config
+if [ -d "$settings" ]; then
+    shift
+    set -- env "XDG_CONFIG_HOME=$settings" "$@"
+fi
+
 if [ -n "$print" ]; then
     echo "$*"
     exit 0

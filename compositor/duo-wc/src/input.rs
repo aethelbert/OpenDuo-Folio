@@ -1827,7 +1827,8 @@ fn deliver_down(state: &mut DuoWc, slot_id: u32, output: &str, location: Point<f
         },
     );
     state.touch_frame_delivered = true;
-    debug!(output, slot = slot_id, x = location.x, y = location.y, "touch down");
+    // Never where: the log is the user's to read, so any app's, and the places are a PIN.
+    debug!(output, slot = slot_id, "touch down");
 
     let focus = state.surface_under(location);
     // Where the surface under the finger is now: its motion goes to the
@@ -1914,13 +1915,7 @@ fn deliver_down(state: &mut DuoWc, slot_id: u32, output: &str, location: Point<f
         focus.as_ref().map(|(surface, _)| state.client_location(surface, location)).unwrap_or(location);
     match &focus {
         None => debug!(output, "touch down on nothing"),
-        Some((surface, origin)) => debug!(
-            output,
-            target = state.describe_surface(surface),
-            local_x = client.x - origin.x,
-            local_y = client.y - origin.y,
-            "touch goes to"
-        ),
+        Some((surface, _)) => debug!(output, target = state.describe_surface(surface), "touch goes to"),
     }
 
     let Some(touch) = state.seat.get_touch() else {

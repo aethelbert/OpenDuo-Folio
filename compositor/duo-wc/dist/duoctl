@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Talk to duo-wc's control socket.
 
     duoctl get_outputs
@@ -90,6 +90,8 @@
                                         frames rendered one ahead, on by default)
     duoctl confirm restart-display     (ask the user in the shell first; the shell answers)
     duoctl confirm_answer ID yes|no    (the shell's answer to a confirm_request)
+    duoctl redeem ACTION               (for root's helpers: the shell's one-time grant for ACTION,
+                                       its token on standard input; exit 0 when it holds)
     duoctl subscribe                   (print the event stream until Ctrl+C)
     duoctl exec-trusted [--wayland|--capture] [--keep-trust|--keep-capture] -- COMMAND [ARGS...]
                                        (run COMMAND trusted: --wayland gives it a Wayland
@@ -310,6 +312,22 @@ def subscribe():
         return 0
 
 
+def redeem(args):
+    """Whether the token on standard input is the shell's grant for args[0] (src/grants.rs)."""
+    if len(args) != 1:
+        print("usage: duoctl redeem ACTION   (the token on standard input)", file=sys.stderr)
+        return 2
+    token = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.readline(128).strip()
+    if not token:
+        return 1
+    try:
+        reply = request({"id": 1, "request": "redeem", "action": args[0], "token": token})
+    except (OSError, RuntimeError, ValueError) as e:
+        print("duoctl redeem: %s" % e, file=sys.stderr)
+        return 1
+    return 0 if (reply.get("ok") or {}).get("redeemed") is True else 1
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -319,6 +337,8 @@ def main():
     command = args[0]
     if command == "exec-trusted":
         return exec_trusted(args[1:])
+    if command == "redeem":
+        return redeem(args[1:])
     payload = {"id": 1, "request": command}
     if command == "set_hinge_gap":
         if len(args) != 2 or args[1] not in ("on", "off"):
