@@ -217,6 +217,8 @@ try a kernel built on a developer's machine; on a phone with packaged kernels,
 `duo2.conf`. A kernel meant for the phone is installed as a package
 (`packaging/build-packages.sh`, then `sudo apt install ./openduo-kernel-*.deb`):
 it gets its three tries and is blessed by the checks.
+Once it is good, `scripts/duo2-promote --packaged` puts the same kernel behind
+`duo2.conf`, the last way back, whose own kernel's package may be gone.
 
 ## The repository
 
@@ -446,7 +448,9 @@ on). Settings: `/etc/duo2/updates.conf`; state: `/var/lib/duo2-updates/`,
 `/run/duo2-updates/`; logs: `/var/log/duo2-updates/`.
 
 **`duo2-boot`** (the packaged kernels' entries): `add`, `remove`, `status
-[--json]`, `health [--wait]`, `bless`, `bad [RELEASE]`, `prune`, `obsolete`.
+[--json]`, `health [--wait]`, `bless`, `bad [RELEASE]`, `prune`, `obsolete`
+(the kernel packages `duo2-updates` may purge: never the running kernel's, nor
+the one whose release `duo2.conf`'s Image names).
 
 **`duo2-snapshot`**, **`duo2-backup`**: below.
 

@@ -594,6 +594,11 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   monitors); copying memory is two to five times faster. The phone's kernel
   since 2026-12-14, `7.3.4-duo2-g8fedc4c09`; the battery's draw was not
   measured.
+- The updates purged the package of the kernel that `duo2.conf`, the last way
+  back, boots: it would have started without its modules (WiFi, touch).
+  `duo2-boot obsolete` spares it now, and `scripts/duo2-promote --packaged`
+  gives `duo2.conf` the running packaged kernel. Done on the phone; not
+  started from that entry.
 - `duo2-try`: the kernel modules it installs are root's on the phone, not the
   session user's, who could have swapped one.
 - Settings > Android apps > Google Play: registers this Android with the

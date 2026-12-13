@@ -26,7 +26,8 @@ way back (docs/UPDATES.md "The kernel and its way back"). Root.
                         one, those being tried, the newest 2 good ones, the
                         newest bad one stay)
   duo2-boot obsolete    the kernel packages that may be purged (nothing on the
-                        ESP needs them; duo2-updates purges them)
+                        ESP needs them, duo2.conf's kernel included;
+                        duo2-updates purges them)
 
 Never touches duo2.conf (scripts/duo2-promote's known-good kernel, read for
 its options, initrd and DTB name), rescue.conf, the rescue initramfs or a
@@ -35,6 +36,7 @@ duo2-try entry. /etc/duo2/boot.conf overrides what is read from duo2.conf.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -364,14 +366,42 @@ def wanted_kernel():
     return None
 
 
+BANNER = re.compile(rb"Linux version ([0-9][0-9A-Za-z._-]{0,62}) ")
+
+
+def image_release(path):
+    """The release in a kernel Image's banner, None when there is none (or no file)."""
+    try:
+        with open(path, "rb") as f:
+            tail = b""
+            while chunk := f.read(1 << 20):
+                m = BANNER.search(tail + chunk)
+                if m:
+                    return m.group(1).decode()
+                tail = (tail + chunk)[-100:]  # a banner across two reads
+    except OSError:
+        pass
+    return None
+
+
 def cmd_obsolete(_args):
+    # duo2.conf, the last way back, boots an Image of its own whose modules may be a package's:
+    # purged, that kernel would start without WiFi and touch. Not known which one it is, all stay.
+    last = known_good().get("linux")
+    last_release = image_release(os.path.join(ESP, last.lstrip("/"))) if last else None
+    if last and not last_release:
+        print(
+            "duo2-boot: no release in duo2.conf's %s: no package is obsolete" % last,
+            file=sys.stderr,
+        )
+        return 0
     ours = be.our_entries(entry_files())
     entries = {i: p for i, (_f, p) in ours.items()}
     keep = be.keep_set(entries, load_seqs(), running_id(), int(conf()["keep"] or 2))
     wanted = wanted_kernel()
     for pkg in installed_kernel_packages():
         rel = pkg[len(KERNEL_PKG) :]
-        if not be.valid_release(rel) or rel == os.uname().release or pkg == wanted:
+        if not be.valid_release(rel) or rel in (os.uname().release, last_release) or pkg == wanted:
             continue
         if be.entry_id(rel) not in keep:
             print(pkg)

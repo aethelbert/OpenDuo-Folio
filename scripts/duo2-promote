@@ -2,6 +2,8 @@
 # Make the kernel tried with duo2-try the known-good one.
 #
 #   scripts/duo2-promote                    the running kernel must be the tried one
+#   scripts/duo2-promote --packaged         the running packaged kernel, once it is good
+#                                           (duo2-boot status), becomes duo2.conf's too
 #   scripts/duo2-promote --rollback         put the previous known-good kernel back
 #   scripts/duo2-promote --rollback-initrd  put duo2.conf's previous initramfs back
 #
@@ -51,6 +53,39 @@ if [ "${1:-}" = --rollback-initrd ]; then
         echo "duo2.conf boots the rescue entry'"'"'s /duo2/initrd.img again"
     fi
     sync'
+    exit 0
+fi
+
+# duo2.conf is the packaged kernels' last way back. Its kernel's modules can be
+# gone (an update purged their package), and it would start without WiFi and
+# touch: the running packaged kernel, its health check passed, takes its place.
+# duo2.conf keeps its options and its initramfs.
+if [ "${1:-}" = --packaged ]; then
+    duo2_esp_ssh 'set -e
+    IE=/boot/efi/loader/entries
+    REL=$(uname -r)
+    SRC=/boot/efi/openduo/$REL
+    tr " " "\n" < /proc/cmdline | grep -qx "openduo.entry=openduo-$REL" || { echo "$REL was not started by its packaged entry" >&2; exit 1; }
+    sudo test -f $IE/openduo-$REL.conf || { echo "$REL is not good yet (sudo duo2-boot status)" >&2; exit 1; }
+    test -d /lib/modules/$REL/kernel || { echo "no modules of $REL" >&2; exit 1; }
+    NEW=$(sudo sed -n "s|^devicetree /openduo/$REL/||p" $IE/openduo-$REL.conf)
+    OLD=$(sudo sed -n "s|^devicetree /duo2/||p" $IE/duo2.conf)
+    sudo test -f $SRC/Image && sudo test -n "$NEW" && sudo test -f "$SRC/$NEW" && sudo test -f "/boot/efi/duo2/$OLD"
+    sudo mkdir -p /boot/efi/duo2/prev
+    sudo cp /boot/efi/duo2/Image "/boot/efi/duo2/$OLD" $IE/duo2.conf /boot/efi/duo2/prev/
+    echo "$OLD" | sudo tee /boot/efi/duo2/prev/dtb-name >/dev/null
+    sync
+    # each file complete beside the old one first, then in its place
+    sudo cp $SRC/Image /boot/efi/duo2/Image.new
+    sudo cp "$SRC/$NEW" /boot/efi/duo2/dtb.new
+    sync
+    sudo cmp $SRC/Image /boot/efi/duo2/Image.new
+    sudo cmp "$SRC/$NEW" /boot/efi/duo2/dtb.new
+    sudo mv -f /boot/efi/duo2/Image.new /boot/efi/duo2/Image
+    sudo mv -f /boot/efi/duo2/dtb.new "/boot/efi/duo2/$NEW"
+    sudo sed -i -e "s/^title .*/title   duo2-os ($REL)/" -e "s|^devicetree .*|devicetree /duo2/$NEW|" $IE/duo2.conf
+    sync
+    echo "duo2.conf boots $REL now (the previous kernel in /boot/efi/duo2/prev)"'
     exit 0
 fi
 
