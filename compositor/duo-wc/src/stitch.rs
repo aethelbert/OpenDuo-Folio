@@ -55,7 +55,11 @@ impl Default for Config {
         // wait for it (2026-11-10, [`lift`]): a longer window costs nothing
         // but a later down on the other panel's edge being taken as the
         // pick-up.
-        Config { edge_band: 56.0, window_ms: 350, max_offset: 120.0 }
+        // Wider and longer since 2026-12-13 (the owner: "currently it's only flick ... moving
+        // directly should be possible as well"): a finger going across at a drag's speed is seen
+        // again only some 100 px into the other panel, and one lifted over the step between the
+        // glasses takes its time.
+        Config { edge_band: 96.0, window_ms: 650, max_offset: 160.0 }
     }
 }
 
@@ -86,8 +90,8 @@ pub enum Lift {
 /// The lift of the finger carrying something: on panel `index` of `panels`
 /// (by index, as [`continues`] takes them; None: not one of the hinge's
 /// two), at `at` (global), at `time` (the input events' clock); `hinge`
-/// None: one panel in use. `on_pad`: let go on the span pad (both panels:
-/// nothing to go on with across the hinge).
+/// None: one panel in use. On the span pad too (until 2026-12-13 that was the
+/// end of it: a window dragged over to the other panel there stayed on both).
 ///
 /// A lift is always a drop now; nothing waits for the other side.
 pub fn lift(
@@ -96,10 +100,9 @@ pub fn lift(
     index: Option<usize>,
     at: (f64, f64),
     time: u32,
-    on_pad: bool,
     cfg: &Config,
 ) -> Lift {
-    let (Some(hinge), Some(index), false) = (hinge, index, on_pad) else {
+    let (Some(hinge), Some(index)) = (hinge, index) else {
         return Lift::Down;
     };
     match panels.get(index) {
@@ -129,6 +132,31 @@ pub fn at_hinge_edge(hinge: &Hinge, index: usize, panel: Rect, at: (f64, f64), c
 }
 
 /// How far apart two points are along the hinge.
+/// How long a finger let go on its way to the hinge may still have had to go there (s).
+const REACH_S: f64 = 0.25;
+
+/// Where a finger let go at `at` on `panel` (`index`) moving at `velocity` (px/s) was going to meet
+/// the hinge (pure): a fast drag leaves the glass, or is reported last, well before it. None when it
+/// was not going there, or not soon ([`REACH_S`]).
+pub fn reach(
+    hinge: &Hinge,
+    index: usize,
+    panel: Rect,
+    at: (f64, f64),
+    velocity: (f64, f64),
+) -> Option<(f64, f64)> {
+    use crate::split::Side;
+    let left = from_hinge_edge(hinge, index, panel, at)?;
+    let speed = match hinge.facing_side(index)? {
+        Side::Right => velocity.0,
+        Side::Left => -velocity.0,
+        Side::Bottom => velocity.1,
+        Side::Top => -velocity.1,
+    };
+    let t = left / speed;
+    (speed > 0.0 && t <= REACH_S).then_some((at.0 + velocity.0 * t, at.1 + velocity.1 * t))
+}
+
 fn along(hinge: &Hinge, a: (f64, f64), b: (f64, f64)) -> f64 {
     match hinge {
         Hinge::Vertical { .. } => (a.1 - b.1).abs(),
@@ -215,6 +243,25 @@ mod tests {
     }
 
     #[test]
+    fn a_fast_drag_is_expected_where_its_path_meets_the_hinge() {
+        let p = panels();
+        let h = hinge(&p).unwrap();
+        // 100 px before the hinge at 1500 px/s, going down a little: the glass ends there
+        let at = reach(&h, 0, p[0], (438.0, 300.0), (1500.0, 300.0)).unwrap();
+        assert_eq!((at.0, at.1.round()), (538.0, 320.0));
+        let cfg = Config::default();
+        let lift = Contact { panel: 0, at, time: 1000 };
+        assert!(continues(&h, &p, &lift, true, &c(1, 600.0, 330.0, 1250), &cfg));
+        // away from it, or too slow to get there
+        assert_eq!(reach(&h, 0, p[0], (438.0, 300.0), (-1500.0, 0.0)), None);
+        assert_eq!(reach(&h, 0, p[0], (100.0, 300.0), (900.0, 0.0)), None);
+        // stacked, from the lower panel up
+        let p = vec![Rect::new(0.0, 538.0, 757.0, 538.0), Rect::new(0.0, 0.0, 757.0, 538.0)];
+        let h = hinge(&p).unwrap();
+        assert_eq!(reach(&h, 0, p[0], (600.0, 638.0), (0.0, -1200.0)), Some((600.0, 538.0)));
+    }
+
+    #[test]
     fn a_finger_on_both_edges_at_once_hands_over() {
         let p = panels();
         let h = hinge(&p).unwrap();
@@ -245,7 +292,7 @@ mod tests {
             let h = hinge(&p).unwrap();
             // Up: a lift at the lower panel's top edge, a down on the upper
             // panel's bottom edge.
-            let l = lift(Some(&h), &p, Some(bottom), (300.0, 580.0), 1000, false, &cfg);
+            let l = lift(Some(&h), &p, Some(bottom), (300.0, 580.0), 1000, &cfg);
             assert_eq!(l, Lift::DownOpen(c(bottom, 300.0, 580.0, 1000)), "top {top}");
             assert!(continues(
                 &h,
@@ -256,7 +303,7 @@ mod tests {
                 &cfg
             ));
             // Down: the other way round.
-            let l = lift(Some(&h), &p, Some(top), (300.0, 525.0), 2000, false, &cfg);
+            let l = lift(Some(&h), &p, Some(top), (300.0, 525.0), 2000, &cfg);
             assert_eq!(l, Lift::DownOpen(c(top, 300.0, 525.0, 2000)), "top {top}");
             assert!(continues(
                 &h,
@@ -267,8 +314,8 @@ mod tests {
                 &cfg
             ));
             // The far edges are not the hinge's.
-            assert_eq!(lift(Some(&h), &p, Some(top), (300.0, 10.0), 0, false, &cfg), Lift::Down);
-            assert_eq!(lift(Some(&h), &p, Some(bottom), (300.0, 1095.0), 0, false, &cfg), Lift::Down);
+            assert_eq!(lift(Some(&h), &p, Some(top), (300.0, 10.0), 0, &cfg), Lift::Down);
+            assert_eq!(lift(Some(&h), &p, Some(bottom), (300.0, 1095.0), 0, &cfg), Lift::Down);
             assert_eq!(from_hinge_edge(&h, bottom, p[bottom], (10.0, 600.0)), Some(36.0));
             assert_eq!(from_hinge_edge(&h, top, p[top], (10.0, 500.0)), Some(38.0));
         }
@@ -280,7 +327,7 @@ mod tests {
         let h = hinge(&p).unwrap();
         let cfg = Config::default();
         // At the hinge edge: down now, open for the other side...
-        let l = lift(Some(&h), &p, Some(0), (530.0, 300.0), 1000, false, &cfg);
+        let l = lift(Some(&h), &p, Some(0), (530.0, 300.0), 1000, &cfg);
         assert_eq!(l, Lift::DownOpen(c(0, 530.0, 300.0, 1000)));
         let Lift::DownOpen(contact) = l else { unreachable!() };
         // ... for the window: a finger across the hinge in it picks it up
@@ -289,20 +336,19 @@ mod tests {
         assert!(!continues(&h, &p, &contact, true, &c(1, 570.0, 310.0, 1001 + cfg.window_ms), &cfg));
         // From the right panel too (its hinge edge is its left one).
         assert_eq!(
-            lift(Some(&h), &p, Some(1), (600.0, 300.0), 7, false, &cfg),
+            lift(Some(&h), &p, Some(1), (600.0, 300.0), 7, &cfg),
             Lift::DownOpen(c(1, 600.0, 300.0, 7))
         );
-        // In the middle, at the outer edge, on the span pad, with one panel
+        // In the middle, at the outer edge, with one panel
         // in use or off the hinge's two: down, and that is all.
-        assert_eq!(lift(Some(&h), &p, Some(0), (300.0, 300.0), 1000, false, &cfg), Lift::Down);
-        assert_eq!(lift(Some(&h), &p, Some(0), (5.0, 300.0), 1000, false, &cfg), Lift::Down);
-        assert_eq!(lift(Some(&h), &p, Some(0), (530.0, 500.0), 1000, true, &cfg), Lift::Down);
-        assert_eq!(lift(None, &p[..1], Some(0), (530.0, 300.0), 1000, false, &cfg), Lift::Down);
-        assert_eq!(lift(Some(&h), &p, None, (530.0, 300.0), 1000, false, &cfg), Lift::Down);
+        assert_eq!(lift(Some(&h), &p, Some(0), (300.0, 300.0), 1000, &cfg), Lift::Down);
+        assert_eq!(lift(Some(&h), &p, Some(0), (5.0, 300.0), 1000, &cfg), Lift::Down);
+        assert_eq!(lift(None, &p[..1], Some(0), (530.0, 300.0), 1000, &cfg), Lift::Down);
+        assert_eq!(lift(Some(&h), &p, None, (530.0, 300.0), 1000, &cfg), Lift::Down);
         // The band is the config's.
         let wide = Config { edge_band: 120.0, ..cfg };
-        assert_eq!(lift(Some(&h), &p, Some(0), (440.0, 300.0), 0, false, &cfg), Lift::Down);
-        assert!(matches!(lift(Some(&h), &p, Some(0), (440.0, 300.0), 0, false, &wide), Lift::DownOpen(_)));
+        assert_eq!(lift(Some(&h), &p, Some(0), (440.0, 300.0), 0, &cfg), Lift::Down);
+        assert!(matches!(lift(Some(&h), &p, Some(0), (440.0, 300.0), 0, &wide), Lift::DownOpen(_)));
     }
 
     #[test]

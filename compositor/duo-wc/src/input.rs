@@ -625,10 +625,16 @@ pub(crate) fn touch_down(
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
     if let Some(output) = state.taskbar_drag_output(slot_id) {
         // a finger moving the taskbar's apps across (crate::taskbar)
-        if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+        let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) else {
+            return;
+        };
+        let Some(held) = state.taskbar_drag_turned_in(slot_id, at) else {
             state.taskbar_drag_motion(slot_id, at);
-        }
-        return;
+            return;
+        };
+        // ... which went in off the strip: the swipe from there after all (below)
+        state.taskbar_drag_cancel();
+        state.held_touches.insert(slot_id, held);
     }
     if state.pen_menu_touching(slot_id)
         || state.annotate_touching(slot_id)
@@ -834,9 +840,12 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 crate::taskbar::Move::Release => Verdict::Release,
                 crate::taskbar::Move::Slide => {
                     // the slot stays undelivered: the rest of it moves the apps along the strips
-                    state.held_touches.remove(&slot_id);
-                    state.taskbar_drag_start(slot_id, &held.output, location);
-                    return;
+                    // (one panel alone has nowhere to move them: it may still turn into a swipe)
+                    if state.taskbar_drag_start(slot_id, &held, location) {
+                        state.held_touches.remove(&slot_id);
+                        return;
+                    }
+                    Verdict::Holding
                 }
             }
         } else {
@@ -990,7 +999,8 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 }
                 if let Some(window) = &carry_window {
                     // Picked up where the finger is: it shrinks under it (crate::windrag).
-                    state.drag_begin(slot_id, window, location, &held.output);
+                    let by = crate::windrag::SwipeCarry::new(held.held.edge, held.held.start);
+                    state.drag_begin_by(slot_id, window, location, &held.output, Some(by));
                 }
                 match edge {
                     crate::gesture::Edge::Bottom => arm_hold(state, slot_id),
@@ -1121,6 +1131,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
                             &touch.output,
                             touch.swipe.travel(),
                             touch.panel_h,
+                            state.carry_inwards(),
                         )
                     });
                 let dock = !home
@@ -1312,6 +1323,11 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
     ));
     let inserted = state.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
         state.events_dirty = true;
+        if !state.carry_hold_opens_overview() {
+            // The app is on its way to the other panel or a half: a finger that waits there looks
+            // where it goes. Moving on starts the wait again.
+            return smithay::reexports::calloop::timer::TimeoutAction::Drop;
+        }
         let held = match state.swipes.get_mut(&slot_id) {
             Some(touch) if touch.gen == gen && !touch.done => {
                 touch.done = true;

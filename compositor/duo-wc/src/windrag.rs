@@ -62,17 +62,80 @@ use crate::stitch::{self, Contact};
 /// goes home past this share of the panel's height; shorter, it is put back.
 pub const SWIPE_HOME_SHARE: f64 = 0.16;
 
+/// Moving in this fast (px/s) as it lifts, a swipe in goes home however short it was...
+pub const HOME_FLICK: f64 = 500.0;
+/// ... from this far on (logical px).
+const HOME_FLICK_MIN: f64 = 32.0;
+
 /// Where a window carried up from the bottom edge goes when the finger lifts
 /// (pure): home (the panel's windows set aside) when it was let go over its
-/// own panel (no target, or that panel) after travelling far enough; else
-/// the carry's own drop (the other panel, a half, the span pad, or back).
-pub fn swipe_carry_goes_home(target: Option<&Target>, own: &str, travel: f64, panel_h: f64) -> bool {
-    let over_own = match target {
-        None => true,
-        Some(Target::Panel(name)) => name == own,
-        Some(_) => false,
+/// own panel (no target, or that panel) after travelling far enough, or
+/// flicked in (`speed`, px/s inwards: [`HOME_FLICK`]), past a half of its
+/// panel too; else the carry's own drop (the other panel, a half, the span
+/// pad, or back).
+pub fn swipe_carry_goes_home(
+    target: Option<&Target>,
+    own: &str,
+    travel: f64,
+    panel_h: f64,
+    speed: f64,
+) -> bool {
+    let (over_own, half) = match target {
+        None => (true, false),
+        Some(Target::Panel(name)) => (name == own, false),
+        Some(Target::Half(name, _)) => (name == own, true),
+        Some(Target::Span) => (false, false),
     };
-    over_own && travel >= SWIPE_HOME_SHARE * panel_h
+    let flicked = speed >= HOME_FLICK && travel >= HOME_FLICK_MIN;
+    over_own && (flicked || (!half && travel >= SWIPE_HOME_SHARE * panel_h))
+}
+
+/// A swipe in from the absolute bottom that has gone along it this far (logical px)...
+const ACROSS_MIN: f64 = 36.0;
+/// ... and this share of its way in, carries its window somewhere;
+const ACROSS_SHARE: f64 = 0.5;
+/// or this far, however far in.
+pub const ACROSS_FAR: f64 = 110.0;
+
+/// The swipe in from the absolute bottom a window is carried by. Straight in it is the swipe home:
+/// the halves and the hinge it passes (it starts at one when it starts near a panel's side, and
+/// always starts in the half along the edge itself) are no targets. Going along the edge as well,
+/// the window is on its way to one of them, or to the other panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwipeCarry {
+    edge: crate::gesture::Edge,
+    start: (f64, f64),
+    /// The furthest it went along the edge.
+    along: f64,
+    across: bool,
+}
+
+impl SwipeCarry {
+    /// One from `edge`, down at `start` (global).
+    pub fn new(edge: crate::gesture::Edge, start: (f64, f64)) -> Self {
+        SwipeCarry { edge, start, along: 0.0, across: false }
+    }
+
+    /// The finger is at `at`: whether it carries the window somewhere by now (it stays so).
+    pub fn moved(&mut self, at: (f64, f64)) -> bool {
+        let (inwards, along) = crate::gesture::travel_from(self.edge, self.start, at);
+        self.along = self.along.max(along);
+        self.across |= along >= ACROSS_FAR || (along >= ACROSS_MIN && along >= inwards * ACROSS_SHARE);
+        self.across
+    }
+
+    /// Whether holding still opens multitasking, over `target` on the panel `own`: not at the hinge
+    /// or over a half (the finger waits to see where the window goes), nor far along the edge.
+    pub fn hold_opens_overview(&self, target: Option<&Target>, own: &str) -> bool {
+        !self.across
+            || (self.along < ACROSS_FAR
+                && target.is_none_or(|t| matches!(t, Target::Panel(name) if name == own)))
+    }
+
+    /// The speed (px/s) inwards of a finger moving at `velocity`.
+    fn inwards(&self, velocity: (f64, f64)) -> f64 {
+        crate::gesture::travel_from(self.edge, (0.0, 0.0), velocity).0
+    }
 }
 
 /// Whether a window carried up from the bottom edge and let go brings Folio's dock up
@@ -97,12 +160,21 @@ pub fn swipe_carry_shows_dock(
 /// between the panels) goes there, wherever the finger lifts (Folio, the owner).
 pub const FLICK_SPEED: f64 = 900.0;
 
+/// A carried window, how it is held (its grip, its size) and where its finger was going to meet
+/// the hinge ([`DuoWc::carry_reach`]).
+type Reach = (Window, (f64, f64), (f64, f64), Contact);
+
+/// A finger moving towards the other panel this fast (px/s) as it leaves the span pad is on its way
+/// there: it has not let go on the pad.
+pub const CROSS_SPEED: f64 = 200.0;
+
 /// Whether a carried window let go moving at `velocity` (px/s) is flicked to the other panel,
-/// whose centre lies from this one's along `toward` (pure).
-pub fn flicked_across(velocity: (f64, f64), toward: (f64, f64)) -> bool {
+/// whose centre lies from this one's along `toward` (pure): at `least` px/s ([`FLICK_SPEED`];
+/// over the span pad [`CROSS_SPEED`]).
+pub fn flicked_across(velocity: (f64, f64), toward: (f64, f64), least: f64) -> bool {
     let along = velocity.0 * toward.0 + velocity.1 * toward.1;
     let across = (velocity.0 * toward.1 - velocity.1 * toward.0).abs();
-    along >= FLICK_SPEED && along > across
+    along >= least && along > across
 }
 
 /// The top strip of a window without a title bar of its own that a
@@ -170,6 +242,8 @@ pub struct WindowDrag {
     /// The finger's last place and time, and its speed (px/s, smoothed): a flick.
     last: (Point<f64, Logical>, Instant),
     velocity: (f64, f64),
+    /// The swipe in from the absolute bottom it was picked up by, until it comes over the hinge.
+    swipe: Option<SwipeCarry>,
 }
 
 /// A window let go at the hinge: already put down and flying to its place,
@@ -405,6 +479,18 @@ impl DuoWc {
     /// Pick a window up by the touch point `slot` at `at` (global). The
     /// client is no longer sent the touch point (the caller ended it there).
     pub fn drag_begin(&mut self, slot: u32, window: &Window, at: Point<f64, Logical>, output: &str) {
+        self.drag_begin_by(slot, window, at, output, None);
+    }
+
+    /// [`Self::drag_begin`], by a swipe in from the absolute bottom (`swipe`) or not.
+    pub fn drag_begin_by(
+        &mut self,
+        slot: u32,
+        window: &Window,
+        at: Point<f64, Logical>,
+        output: &str,
+        swipe: Option<SwipeCarry>,
+    ) {
         if self.on_desk(window) {
             // A desk's window (laptop mode's desk panel) floats: it moves
             // with the finger, no snap targets (crate::desk).
@@ -437,6 +523,7 @@ impl DuoWc {
             arrived: None,
             last: (at, now),
             velocity: (0.0, 0.0),
+            swipe,
         };
         drag.ghost.retarget(tuple(Self::ghost_rect(&drag)), now);
         self.carry.anims.remove(&id);
@@ -468,8 +555,11 @@ impl DuoWc {
         let arrived = drag.arrived.as_ref().and_then(|n| panels.iter().position(|p| p.name == *n));
         let ctx = snap::Context { allow_top: false, arrived };
         let target = snap::target(&panels, drag.at.x, drag.at.y, ctx, &cfg);
+        let carried = drag.swipe.as_mut().is_none_or(|s| s.moved((drag.at.x, drag.at.y)));
         let target = match target {
             Some(Target::Span) if span.is_none() => None,
+            // straight in from the absolute bottom: the swipe home, over its own panel
+            _ if !carried => Some(Target::Panel(drag.output.clone())),
             t => t,
         };
         let mut ghost = Self::ghost_rect(drag);
@@ -541,13 +631,22 @@ impl DuoWc {
         if !self.carry.drag.as_ref().is_some_and(|d| d.slot == slot) {
             return false;
         }
-        if let Some(other) = self.carry_flicked_across() {
-            // Flicked towards the other panel: it goes there, wherever the finger lifts.
+        let flicked = self.carry_flicked_across();
+        if let Some(other) = flicked.or_else(|| self.carry_crossing_pad()) {
+            // Flicked towards the other panel: it goes there, wherever the finger lifts (and one
+            // going there over the span pad does not mean the pad).
             info!(to = other, "carried window flicked across");
+            // A finger dragging the window over at some speed lifts just like this, and comes down
+            // on the other panel a moment later: it picks the window up again there (until
+            // 2026-12-13 only the flick was left, the window dropped for good).
+            let landing = self.carry_reach(time);
             if let Some(drag) = self.carry.drag.as_mut() {
                 drag.target = Some(Target::Panel(other));
             }
             self.drag_drop("flicked across");
+            if let Some((window, grip, size, contact)) = landing {
+                self.landing_open(window, grip, size, contact);
+            }
             return true;
         }
         let Some(drag) = self.carry.drag.as_ref().filter(|d| d.slot == slot) else {
@@ -560,15 +659,14 @@ impl DuoWc {
         let lift = match self.stitch_frame() {
             Some((hinge, rects, names)) => {
                 let index = names.iter().position(|n| *n == output);
-                stitch::lift(Some(&hinge), &rects, index, at, time, on_pad, &cfg)
+                stitch::lift(Some(&hinge), &rects, index, at, time, &cfg)
             }
             None => stitch::Lift::Down,
         };
         match lift {
-            stitch::Lift::Down if on_pad => self.drag_drop("let go on the span pad"),
             stitch::Lift::Down => self.drag_drop("let go"),
             stitch::Lift::DownOpen(contact) => {
-                self.drag_drop("let go at the hinge");
+                self.drag_drop(if on_pad { "let go on the span pad" } else { "let go at the hinge" });
                 self.landing_open(window, grip, size, contact);
             }
         }
@@ -640,6 +738,10 @@ impl DuoWc {
             if let Some(drag) = self.carry.drag.as_mut() {
                 drag.slot = slot;
                 drag.arrived = Some(output.to_owned());
+                drag.swipe = None;
+                // the step over the hinge is no speed of the finger's
+                drag.last = (at, Instant::now());
+                drag.velocity = (0.0, 0.0);
             }
             self.drag_motion(slot, at, output);
             return true;
@@ -698,6 +800,7 @@ impl DuoWc {
             arrived: Some(output.to_owned()),
             last: (at, Instant::now()),
             velocity: (0.0, 0.0),
+            swipe: None,
         });
         self.drag_retarget();
         self.events_dirty = true;
@@ -1004,11 +1107,18 @@ impl DuoWc {
 
     /// The other panel, if the carried window was just flicked towards it ([`flicked_across`]).
     pub fn carry_flicked_across(&self) -> Option<String> {
+        self.carry_flicked(FLICK_SPEED)
+    }
+
+    /// The other panel, if the finger goes there over the span pad ([`CROSS_SPEED`]).
+    fn carry_crossing_pad(&self) -> Option<String> {
+        self.carry.drag.as_ref().filter(|d| d.target == Some(Target::Span))?;
+        self.carry_flicked(CROSS_SPEED)
+    }
+
+    fn carry_flicked(&self, least: f64) -> Option<String> {
         let drag = self.carry.drag.as_ref()?;
-        // Moving at all in the last moment: a finger that stopped before lifting is no flick.
-        if Instant::now().saturating_duration_since(drag.last.1) > Duration::from_millis(80) {
-            return None;
-        }
+        let velocity = self.carry_velocity()?;
         let panels = self.snap_panels(window_data(&drag.window).id);
         let own = panels.iter().find(|p| p.name == drag.output)?;
         let other = panels.iter().find(|p| p.name != drag.output)?;
@@ -1018,7 +1128,40 @@ impl DuoWc {
             crate::overview::Rect::new(ox, oy, 0.0, 0.0),
             crate::overview::Rect::new(tx, ty, 0.0, 0.0),
         )));
-        flicked_across(drag.velocity, toward).then(|| other.name.clone())
+        flicked_across(velocity, toward, least).then(|| other.name.clone())
+    }
+
+    /// The carrying finger's speed (px/s) now, None when it stopped before this.
+    fn carry_velocity(&self) -> Option<(f64, f64)> {
+        let drag = self.carry.drag.as_ref()?;
+        // Moving at all in the last moment: a finger that stopped before lifting is no flick.
+        (Instant::now().saturating_duration_since(drag.last.1) <= Duration::from_millis(80))
+            .then_some(drag.velocity)
+    }
+
+    /// How fast (px/s) the window is carried in from the absolute bottom now (0 otherwise).
+    pub fn carry_inwards(&self) -> f64 {
+        let swipe = self.carry.drag.as_ref().and_then(|d| d.swipe);
+        swipe.zip(self.carry_velocity()).map_or(0.0, |(s, v)| s.inwards(v))
+    }
+
+    /// Whether the finger carrying a window opens multitasking by holding still
+    /// ([`SwipeCarry::hold_opens_overview`]).
+    pub fn carry_hold_opens_overview(&self) -> bool {
+        self.carry.drag.as_ref().is_none_or(|d| {
+            d.swipe.as_ref().is_none_or(|s| s.hold_opens_overview(d.target.as_ref(), &d.output))
+        })
+    }
+
+    /// The carried window, how it is held, and where its finger, lifted now, was going to meet the
+    /// hinge ([`stitch::reach`]).
+    fn carry_reach(&self, time: u32) -> Option<Reach> {
+        let drag = self.carry.drag.as_ref()?;
+        let velocity = self.carry_velocity()?;
+        let (hinge, rects, names) = self.stitch_frame()?;
+        let panel = names.iter().position(|n| *n == drag.output)?;
+        let at = stitch::reach(&hinge, panel, rects[panel], (drag.at.x, drag.at.y), velocity)?;
+        Some((drag.window.clone(), drag.grip, drag.size, Contact { panel, at, time }))
     }
 
     /// A window carried up from the bottom edge is let go to go home: its
@@ -1349,6 +1492,7 @@ pub fn leaves_full_for_good(why: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::Edge;
 
     #[test]
     fn only_a_double_tap_takes_an_android_app_out_of_full_screen_for_good() {
@@ -1360,12 +1504,15 @@ mod tests {
     #[test]
     fn a_quick_flick_towards_the_other_panel_moves_the_window() {
         let right = (1.0, 0.0); // the other panel lies to the right
-        assert!(flicked_across((1500.0, -200.0), right));
-        assert!(!flicked_across((400.0, 0.0), right)); // too slow
-        assert!(!flicked_across((-1500.0, 0.0), right)); // the wrong way
-        assert!(!flicked_across((0.0, -2000.0), right)); // straight up (home), not across
-        assert!(flicked_across((0.0, -1500.0), (0.0, -1.0))); // stacked: the other one above
-        assert!(!flicked_across((1500.0, 0.0), (0.0, 0.0))); // no other panel
+        assert!(flicked_across((1500.0, -200.0), right, FLICK_SPEED));
+        assert!(!flicked_across((400.0, 0.0), right, FLICK_SPEED)); // too slow
+        assert!(!flicked_across((-1500.0, 0.0), right, FLICK_SPEED)); // the wrong way
+        assert!(!flicked_across((0.0, -2000.0), right, FLICK_SPEED)); // straight up (home), not across
+        assert!(flicked_across((0.0, -1500.0), (0.0, -1.0), FLICK_SPEED)); // stacked: the other one above
+        assert!(!flicked_across((1500.0, 0.0), (0.0, 0.0), FLICK_SPEED)); // no other panel
+                                                                          // over the span pad a finger on its way across is slower
+        assert!(flicked_across((300.0, 100.0), right, CROSS_SPEED));
+        assert!(!flicked_across((100.0, 0.0), right, CROSS_SPEED)); // letting go there
     }
 
     #[test]
@@ -1382,17 +1529,50 @@ mod tests {
     #[test]
     fn a_swipe_carry_goes_home_only_over_its_own_panel_and_far_enough() {
         let own = "DSI-1";
-        assert!(swipe_carry_goes_home(None, own, 200.0, 800.0));
-        assert!(swipe_carry_goes_home(Some(&Target::Panel(own.into())), own, 200.0, 800.0));
-        assert!(!swipe_carry_goes_home(None, own, 100.0, 800.0)); // short: put back
-        assert!(!swipe_carry_goes_home(Some(&Target::Panel("DSI-2".into())), own, 400.0, 800.0)); // moved
-        assert!(!swipe_carry_goes_home(Some(&Target::Span), own, 400.0, 800.0)); // spanned
-        assert!(!swipe_carry_goes_home(
-            Some(&Target::Half(own.into(), crate::split::Side::Left)),
-            own,
-            400.0,
-            800.0
-        )); // split
+        let half = Target::Half(own.into(), crate::split::Side::Left);
+        assert!(swipe_carry_goes_home(None, own, 200.0, 800.0, 0.0));
+        assert!(swipe_carry_goes_home(Some(&Target::Panel(own.into())), own, 200.0, 800.0, 0.0));
+        assert!(!swipe_carry_goes_home(None, own, 100.0, 800.0, 0.0)); // short: put back
+        assert!(!swipe_carry_goes_home(Some(&Target::Panel("DSI-2".into())), own, 400.0, 800.0, 0.0)); // moved
+        assert!(!swipe_carry_goes_home(Some(&Target::Span), own, 400.0, 800.0, 0.0)); // spanned
+        assert!(!swipe_carry_goes_home(Some(&half), own, 400.0, 800.0, 0.0)); // split
+    }
+
+    #[test]
+    fn a_flick_up_goes_home_however_short() {
+        let own = "DSI-1";
+        let half = Target::Half(own.into(), crate::split::Side::Left);
+        assert!(swipe_carry_goes_home(None, own, 60.0, 800.0, HOME_FLICK));
+        assert!(swipe_carry_goes_home(Some(&half), own, 200.0, 800.0, HOME_FLICK), "past a half");
+        assert!(!swipe_carry_goes_home(None, own, 60.0, 800.0, HOME_FLICK - 1.0));
+        assert!(!swipe_carry_goes_home(None, own, 20.0, 800.0, HOME_FLICK), "hardly a swipe");
+        assert!(!swipe_carry_goes_home(Some(&Target::Panel("DSI-2".into())), own, 60.0, 800.0, HOME_FLICK));
+    }
+
+    #[test]
+    fn a_swipe_straight_in_is_not_yet_a_carry_to_somewhere() {
+        // Until it goes sideways it passes the halves and the hinge by: near a panel's side, or
+        // just in from the edge, with two windows there, a swipe home split the panel instead.
+        let mut s = SwipeCarry::new(Edge::Right, (750.0, 800.0));
+        assert!(!s.moved((600.0, 790.0)));
+        assert!(!s.moved((400.0, 700.0)), "a thumb's arc");
+        // towards the other panel: it is carried there
+        assert!(s.moved((650.0, 735.0)));
+        assert!(s.moved((650.0, 795.0)), "and stays so");
+        assert!(SwipeCarry::new(Edge::Bottom, (200.0, 750.0)).moved((330.0, 300.0)), "far across");
+    }
+
+    #[test]
+    fn holding_still_opens_multitasking_only_on_its_way_home() {
+        let own = Target::Panel("DSI-1".into());
+        let mut s = SwipeCarry::new(Edge::Bottom, (200.0, 750.0));
+        s.moved((210.0, 600.0));
+        assert!(s.hold_opens_overview(Some(&own), "DSI-1"));
+        s.moved((250.0, 690.0));
+        assert!(s.hold_opens_overview(Some(&own), "DSI-1"), "a slanted swipe up and hold");
+        assert!(!s.hold_opens_overview(Some(&Target::Panel("DSI-2".into())), "DSI-1"), "at the hinge");
+        s.moved((200.0 + ACROSS_FAR, 600.0));
+        assert!(!s.hold_opens_overview(Some(&own), "DSI-1"), "on its way to the other panel");
     }
 
     #[test]

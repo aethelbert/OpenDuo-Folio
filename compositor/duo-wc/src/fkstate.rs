@@ -462,8 +462,8 @@ impl DuoWc {
     fn osk_build_views(&mut self) {
         let labels = self.osk_label();
         let label = |code: u32, shifted: bool| labels.get(&(code, shifted)).cloned().unwrap_or_default();
-        let numbers = self.osk.settings.numbers;
-        let ctrl_row = self.osk.settings.ctrl_row;
+        let numbers = self.osk.settings.numbers(self.osk.ctx);
+        let ctrl_row = self.osk.settings.ctrl_row(self.osk.ctx);
         let page = self.osk.typist.page;
         let opts = fkmodel::Opts { numbers, fnkeys: self.osk.typist.fnkeys, ctrl_row };
         let rows = fkmodel::rows(page, opts);
@@ -625,12 +625,20 @@ impl DuoWc {
         let name = if name == "move-once" { "move" } else { name };
         let mode = self.osk.settings.mode(self.osk.ctx);
         let size = (panel.w, panel.h);
-        let mut t = fkplace::drag(&base, self.osk.ctx, mode, name, d, size);
+        let panels = self.osk_panels();
+        let (ctx, right) = (self.osk.ctx, fkplace::on_right(&panels, output));
+        let strip = nav_on(&self.osk_navs(&panels), output);
+        let nav = if strip.0 == fkplace::Nav::Bottom { strip.1 } else { 0.0 };
+        // as it is on this screen, dragged there, and back
+        let mut t = fkplace::as_on(&base, ctx, mode, right, panel.w);
         if mode == fkplace::Mode::Float {
-            let navs = self.osk_navs(std::slice::from_ref(&panel));
-            t = fkplace::floated(&t, size, nav_on(&navs, output));
+            t = fkplace::floated(&t, size, strip);
         }
-        self.osk.settings.set_tweak(self.osk.ctx, t);
+        t = fkplace::drag(&t, ctx, mode, name, d, size, nav);
+        if mode == fkplace::Mode::Float {
+            t = fkplace::floated(&t, size, strip);
+        }
+        self.osk.settings.set_tweak(ctx, fkplace::as_on(&t, ctx, mode, right, panel.w));
         if done {
             self.osk.drag_base = None;
             self.osk_save();
@@ -722,11 +730,13 @@ impl DuoWc {
             }
             Hit::Button(Button::Numbers) => {
                 self.osk.menu = false;
-                self.osk.settings.numbers = !self.osk.settings.numbers;
+                let on = !self.osk.settings.numbers(ctx);
+                self.osk.settings.set_numbers(ctx, on);
                 self.osk_save();
             }
             Hit::Button(Button::CtrlRow) => {
-                self.osk.settings.ctrl_row = !self.osk.settings.ctrl_row;
+                let on = !self.osk.settings.ctrl_row(ctx);
+                self.osk.settings.set_ctrl_row(ctx, on);
                 self.osk_save();
             }
             Hit::Button(Button::Theme) => {

@@ -83,9 +83,7 @@ def main():
     page.open_row.set_selected(words.index(buttons.APP))
     check(len(calls) == 1 and page.app_row.get_visible(), "an app: nothing until it is chosen")
     page.app_row.set_selected(2)
-    check(
-        calls[-1] == ["power_twice_open", "app:org.gnome.clocks.desktop"], "the app: %r" % calls
-    )
+    check(calls[-1] == ["power_twice_open", "app:org.gnome.clocks.desktop"], "the app: %r" % calls)
     page.refresh()
     check(page.app_row.get_visible() and page.app_row.get_selected() == 2, "it stays chosen")
     spin(300)

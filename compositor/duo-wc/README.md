@@ -322,8 +322,11 @@ notifications, dock, lock screen client, the overview's card labels) is
 - **Edge swipes** (`gesture.rs`, pure; the phone conventions). A touch
   that goes down within `edge_zone` (20 logical px, ~3 mm) of a lit panel's
   edge (the edges of the picture as it reads, also rotated) is held back
-  until it is clear what it is: if it travels inwards (48 px from the bottom
-  or the top, 28 px from a side; more inwards than across) it is a swipe,
+  until it is clear what it is: if it travels inwards (20 px from the
+  absolute bottom, 48 px from the top, 28 px from a side; more inwards than
+  across, from the bottom leaning up to ~53 degrees: `gesture::leans_in`, a
+  thumb comes in from a side edge in an arc; 48 px and 45 degrees until
+  2026-12-13, "hard to initiate" in the owner's words) it is a swipe,
   never delivered; if it goes across (32 px; 56 px at a side), outwards
   (12 px) or lifts first, it is delivered after all, from where it went down
   (a tap in the strip still works, only later). At the **sides and the top**
@@ -375,7 +378,7 @@ notifications, dock, lock screen client, the overview's card labels) is
     (anywhere in its middle), **a half** (within 22 % of its left, right or
     bottom edge; the band on the hinge side that is not the hinge's own is
     its inner half; only when another window is there to share it with),
-    **the other panel** (within `snap_hinge_band`, 40 px, of the hinge-side
+    **the other panel** (within `snap_hinge_band`, 56 px, of the hinge-side
     edge, or in the gap: the picture itself goes over to the other panel
     ahead of the finger, 16 px inside its hinge-side edge, so the window is
     seen crossing although the finger cannot follow), **both panels** only
@@ -394,11 +397,11 @@ notifications, dock, lock screen client, the overview's card labels) is
     panels and the picture stopped at the edge.
   - **Across the hinge**: the two touchscreens are separate devices, so the
     finger lifts on one and may come down on the other. A carrying finger
-    that lifts within `stitch_edge` (56 px) of its panel's hinge-side edge
+    that lifts within `stitch_edge` (96 px) of its panel's hinge-side edge
     puts the window down AT ONCE where the preview showed (the other panel)
     and it flies there from the lift on (`stitch::lift`); for `stitch_ms`
-    (350 ms) a finger that comes down within `stitch_edge` of the OTHER
-    panel's hinge-side edge, within `stitch_offset` (120 px) along the
+    (650 ms) a finger that comes down within `stitch_edge` of the OTHER
+    panel's hinge-side edge, within `stitch_offset` (160 px) along the
     hinge, picks it up again from where its flight has got to and carries
     on (`windrag::Landing`; a finger that touches both edges at once hands
     over too), and its hinge band is its own panel until it has left the
@@ -417,7 +420,16 @@ notifications, dock, lock screen client, the overview's card labels) is
     up again from there (`taskview::CardLanding`). The old numbers (48 px, 150 ms,
     90 px) were for synthetic contacts; with the owner's fingers nothing
     came down on the other panel within 150 ms (the journal of 2026-11-08
-    07:33 and 07:35). Live: `duoctl set_stitch edge 60 ms 400 offset 140`, `duoctl
+    07:33 and 07:35). **A drag all the way over** (2026-12-13; the owner: "currently it's only
+    flick, ... moving directly should be possible as well"): a finger leaving the panel fast counted
+    as a flick and one leaving over the span pad (with Folio 20 % to 80 % of the hinge) as let go
+    on it, and both ended the drag there. Now each stays open for the other side like any other
+    lift at the hinge, from where the finger was heading (`stitch::reach`: its speed carried on for
+    up to 0.25 s), and over the pad one still moving across (`windrag::CROSS_SPEED`, 200 px/s)
+    goes to the other panel, not to both; letting go on the pad standing still is both panels as
+    before. Tried in the desktop simulator (one finger lifting at the hinge and coming down
+    70 to 120 ms later, side by side and stacked, both ways, at a walk and fast); not yet with a
+    real finger. Live: `duoctl set_stitch edge 60 ms 400 offset 140`, `duoctl
     set_snap pad_from 0.5 pad_to 0.8`.
   - **Double tap on the top**: one panel <-> both panels (back to the panel
     it came from). A header bar's own double click is GTK's "toggle
@@ -527,7 +539,7 @@ notifications, dock, lock screen client, the overview's card labels) is
     asked to close (`xdg_toplevel.close`; its card hides for 2 s, and comes
     back if the app stays, e.g. with "Save changes?"). On the LOWER of two
     stacked panels (the phone on its side) up is also the way to the other
-    panel: a swipe up whose finger comes within `stitch_edge` (56 px) of
+    panel: a swipe up whose finger comes within `stitch_edge` (96 px) of
     the panel's top edge goes on as a carry (`overview::dismiss_goes_across`,
     the log's `a card swiped up to the hinge: carried across`): the card
     goes over ahead of the finger, a lift there puts it on the upper panel,
@@ -1198,7 +1210,15 @@ the files kept their `dock` names.
   an app: held sideways (stacked, or one screen turned: `handle::bottom_opens_drawer`) the swipe
   always pulls the drawer, never back; upright it carries the app (home, the other screen) and a
   short carry let go with nothing targeted opens the drawer (`windrag::swipe_carry_shows_dock`).
-  Held still, the swipe opens the overview in every posture. A tap beside it, a launch, back, a
+  Held still, the swipe opens the overview in every posture.
+  **Easy to start** (2026-12-13): 20 px in instead of 48, leaning up to ~53 degrees; on the
+  taskbar's strip a finger at 34 to 56 degrees was neither a swipe nor a slide and nothing came of
+  it (a thumb's arc from the right edge, stacked), now every finger is one or the other, and one
+  sliding along the row that turns in carries the window (`taskbar::turned_in`). A quick flick in
+  goes home however short (`windrag::HOME_FLICK`, 500 px/s), and while a swipe goes mostly inwards
+  its own panel stays its target (`windrag::SwipeCarry`): near the panel's ends it had become a
+  split or gone to the other screen instead of home. Tried in the simulator, upright and stacked.
+  A tap beside it, a launch, back, a
   window opening or a change of the panels' layout puts it away. (For an hour on 2026-11-21 the
   swipe and the drawer were moved to the screen's bottom as held; the owner put them back.)
 - **The drawer** is a sheet along the absolute bottom and coming in from it, below Folio's bar,
@@ -1280,7 +1300,7 @@ the files kept their `dock` names.
   (`haptic` `tap`); the launcher and the status sit on a lit plate while the drawer or the shade
   is open. On the home screen it is the interface's surface; beside an app it takes the app's
   colour (`tint.rs` samples the window just inside the strip once a second), its symbols dark or
-  light on it. Folio's keyboard sits above it, held either way (`fkplace::surfaces_clear`: its
+  light on it. Folio's keyboard (its place: "Folio's keyboard, where it is" below) sits above it, held either way (`fkplace::surfaces_clear`: its
   strip is the taskbar's depth where the taskbar shows). It hides under a fullscreen window,
   locked and in laptop mode; in multitasking it stays, its button putting the cards away again. The state's `taskbar` names its room per panel
   (edge and depth) for Folio, whose home screens keep clear of it. Tried on the phone stacked
@@ -1289,6 +1309,17 @@ the files kept their `dock` names.
   to the upper panel, a slide down the upper strip brought them back; Folio's keyboard beside
   the strip with every key showing. Not tried: side by side, a real finger's slide.
 
+- **Folio's keyboard, where it is** (`fkplace.rs`, pure; `keyboard.json`, v3). Side by side it keeps
+  to the outer edge, the thumb's: the left one on the left screen, the right one on the right. What
+  the owner sets on one screen is mirrored on the other (`as_on`); Split is whole already. Stacked
+  its background fills the whole lower screen and its keys the room above the taskbar; made smaller
+  by hand they stand inside it. Each type (Full, Split, Float) keeps its own size, place, number
+  row and Ctrl row per way of holding (`Entry::tweaks`): until v3 one set was shared, so a Split
+  pulled in also squeezed Full. A v2 file's set goes to the types it fits (`split_by_mode`).
+  **Resize** has a handle on every edge, and between them the whole keyboard moves with the finger,
+  its size kept; Reset puts back the type in use alone. A switch in Settings (number row, Ctrl row)
+  sets it for every type, one in the keyboard's menu for the type in use. Tried in the simulator:
+  every type, side by side on either screen and stacked, and a move by its middle.
 - **All the way open.** The shade and the drawer move on springs of a share of the way (0 away,
   1 there), which rest only within a thousandth of where they go (`spring::Params::shares`).
   Their rest thresholds were a pixel's (a quarter of one, 2 px/s) until 2026-12-12: a spring from

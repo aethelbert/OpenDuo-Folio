@@ -861,7 +861,7 @@ impl DuoWc {
         let Some(g) = self.space.output_geometry(&output) else {
             return false;
         };
-        let reach = self.carry.stitch.edge_band.max(self.carry.snap.hinge_band);
+        let reach = self.carry.snap.hinge_band;
         let from_top = touch.at.1 - g.loc.y as f64;
         overview::dismiss_goes_across(touch.drag, self.overview_toward(&output), from_top, reach)
     }
@@ -1413,12 +1413,11 @@ impl DuoWc {
         // The same rule as a carried window's lift (crate::stitch::lift):
         // every lift drops; one at the hinge stays open for the other side.
         let lift = if touch.drag.carries() {
-            let on_pad = self.overview_target(&touch).map(|(t, _)| t) == Some(crate::snap::Target::Span);
             let panels = self.snap_panels(u64::MAX);
             let rects: Vec<Rect> = panels.iter().map(|p| p.rect).collect();
             let index = panels.iter().position(|p| p.name == touch.finger_output);
             let hinge = crate::snap::hinge(&rects);
-            crate::stitch::lift(hinge.as_ref(), &rects, index, touch.at, time, on_pad, &self.carry.stitch)
+            crate::stitch::lift(hinge.as_ref(), &rects, index, touch.at, time, &self.carry.stitch)
         } else {
             crate::stitch::Lift::Down
         };

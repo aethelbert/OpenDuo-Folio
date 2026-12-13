@@ -320,7 +320,12 @@ pub fn key_label(key: &Key, st: &State) -> String {
 
 /// The rectangle the keys and the toolbar take inside `s`'s background.
 pub fn content(s: &Surface) -> Rect {
-    Rect::new(s.x + s.inset.0, s.y, s.w - s.inset.0 - s.inset.1, s.h - s.nav - s.lift)
+    Rect::new(s.x + s.inset.0, s.y + s.gap, s.w - s.inset.0 - s.inset.1, s.h - s.gap - s.nav - s.lift)
+}
+
+/// Whether the keys fill their whole screen: nowhere to move them to before they are smaller.
+pub fn fills(s: &Surface) -> bool {
+    !s.floating && s.y + s.gap < 1.0 && s.lift < 1.0 && s.inset == s.side_nav
 }
 
 /// The keyboard part `s` with `rows` (the whole keyboard's) and `split`
@@ -598,9 +603,11 @@ pub fn view(
             ]
         };
         let hint = match (moving, s.floating) {
-            (true, _) => "✥  Drag to move the keys",
-            (_, true) => "Drag the corner to resize",
-            _ => "Drag the edges: height, lift, side indents",
+            (true, _) if fills(s) => "It fills the screen: make it smaller first (Resize)",
+            (true, _) => "✥  Drag to move the keyboard",
+            (_, true) => "✥  Drag the corner to resize, the rest to move",
+            _ if fills(s) => "Drag an edge in, then move it by its middle",
+            _ => "✥  Drag the edges to resize, the middle to move",
         };
         v.items.push(Item::Text {
             rect: Rect::new(x0, by - 34.0, w, 28.0),
@@ -636,6 +643,8 @@ pub fn view(
                 });
                 v.hits.push((r, Hit::Handle(name)));
             }
+            // between them it moves
+            v.hits.push((whole, Hit::Handle("move")));
         }
     }
 
@@ -844,7 +853,11 @@ mod tests {
         let v = render(&s, &state(&[], Adjust::Resize, false, &theme, &us), opts());
         let names: Vec<_> =
             v.hits.iter().filter_map(|(_, h)| if let Hit::Handle(n) = h { Some(*n) } else { None }).collect();
-        assert_eq!(names, vec!["top", "bottom", "left", "inner-left", "inner-right", "right"]);
+        assert_eq!(names, vec!["top", "bottom", "left", "inner-left", "inner-right", "right", "move"]);
+        // the owner, 2026-12-13: "Add an ability to 'move' the entire keyboard during customisation
+        // too": by its middle, the edges and the buttons still their own
+        assert_eq!(v.hit(s.x + 150.0, s.y + 60.0), Some(Hit::Handle("move")));
+        assert_eq!(v.hit(s.x + 757.0 / 2.0, content(&s).y + 4.0), Some(Hit::Handle("top")));
         let v = render(&s, &state(&[], Adjust::Move, false, &theme, &us), opts());
         assert_eq!(v.hit(s.x + 30.0, s.y + 60.0), Some(Hit::Handle("move")));
     }
@@ -953,7 +966,7 @@ mod tests {
     /// As it starts, as the owner had it (2026-12-13), and as far as its handles go.
     fn adjusted(ctx: Context, (w, h): (f64, f64)) -> Vec<Tweak> {
         let t = default_tweak(ctx);
-        let pull = |mode, name, by| crate::fkplace::drag(&t, ctx, mode, name, by, (w, h));
+        let pull = |mode, name, by| crate::fkplace::drag(&t, ctx, mode, name, by, (w, h), 0.0);
         let mut all = vec![
             t,
             Tweak { height: 0.68, bottom: 63.8, half: 0.36, ..t },

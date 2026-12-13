@@ -14,18 +14,24 @@
 //!   toolbar, sized from its corner.
 //! - **Resize** (Full, Split): the top edge sets the height, the bottom edge
 //!   lifts it off the bottom, the left and right edges pull it in, Split's
-//!   inner edges set the blocks' width. **Move**: a docked keyboard goes up
-//!   and sideways keeping its width; a floating one anywhere.
+//!   inner edges set the blocks' width; a finger between the edges moves the
+//!   whole keyboard. **Move**: that alone: a docked keyboard goes up and
+//!   sideways keeping its size; a floating one anywhere.
+//!
+//! Side by side a keyboard on one screen keeps to that screen's outer edge,
+//! the left one's left and the right one's right ([`as_on`]); stacked it
+//! covers the whole lower screen, its keys as high as they were made (the
+//! owner, 2026-12-13, both).
 //!
 //! Docked at the bottom it keeps a strip under its keys for the handle (the
-//! swipe-up cue), as the Fold does. The mode and the adjustments are kept
-//! for each way the phone is held, with the number row's setting
-//! ([`Settings`], `~/.config/duo-folio/keyboard.json`).
+//! swipe-up cue), as the Fold does. The mode is kept for each way the phone
+//! is held, and each type's adjustments and rows there apart from the other
+//! types' ([`Settings`], `~/.config/duo-folio/keyboard.json`).
 
 use serde::{Deserialize, Serialize};
 
 /// The keyboard's mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     /// Along the bottom, ten keys across.
@@ -82,12 +88,15 @@ pub const FLOAT_ASPECT: f64 = 0.62;
 pub const GRAB_H: f64 = 22.0;
 /// A new floating keyboard's distance from the bottom (px).
 pub const FLOAT_GAP: f64 = 24.0;
+/// ... and side by side from the screen's outer edge.
+pub const FLOAT_EDGE: f64 = 12.0;
 /// The strip under a keyboard docked at the bottom (px): the swipe from the
 /// edge starts there. Where Folio's taskbar shows, the strip is the taskbar's
 /// depth and the keyboard sits above it ([`surfaces_clear`]).
 pub const NAV_H: f64 = 14.0;
 
-/// The adjustments of one way of holding the phone.
+/// The adjustments of one type of keyboard, the phone held one way (side by side a keyboard on one
+/// screen's as on the left one: [`as_on`]).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tweak {
@@ -107,12 +116,55 @@ pub struct Tweak {
     pub fy: f64,
     /// Float: how wide (0: the default).
     pub fw: f64,
+    /// Its number row, where its menu set it (none: as [`Settings::numbers`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<bool>,
+    /// Its Linux row (none: as [`Settings::ctrl_row`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ctrl_row: Option<bool>,
 }
 
 impl Default for Tweak {
     fn default() -> Self {
-        Tweak { height: 0.42, bottom: 0.0, left: 0.0, right: 0.0, half: 0.36, fx: -1.0, fy: -1.0, fw: 0.0 }
+        Tweak {
+            height: 0.42,
+            bottom: 0.0,
+            left: 0.0,
+            right: 0.0,
+            half: 0.36,
+            fx: -1.0,
+            fy: -1.0,
+            fw: 0.0,
+            numbers: None,
+            ctrl_row: None,
+        }
     }
+}
+
+/// Whether `output` is the right one of two screens side by side.
+pub fn on_right(panels: &[Panel], output: &str) -> bool {
+    context(panels) == Context::Book
+        && panels.iter().take(2).max_by(|a, b| a.x.total_cmp(&b.x)).is_some_and(|p| p.name == output)
+}
+
+/// The adjustments `t` as they are on this screen, `pw` wide, the right one of two side by side or
+/// not (`right`): a keyboard on one screen is the same on the other, the other way round, so it
+/// keeps to the outer edge. Its own inverse (a change on the right screen goes back through it).
+pub fn as_on(t: &Tweak, ctx: Context, mode: Mode, right: bool, pw: f64) -> Tweak {
+    let mut n = *t;
+    if ctx != Context::Book || mode == Mode::Split {
+        return n;
+    }
+    if right {
+        (n.left, n.right) = (t.right, t.left);
+        if t.fx >= 0.0 {
+            n.fx = pw - float_size(t, pw).0 - t.fx;
+        }
+    }
+    if mode == Mode::Float && t.fx < 0.0 {
+        n.fx = if right { pw - float_size(t, pw).0 - FLOAT_EDGE } else { FLOAT_EDGE };
+    }
+    n
 }
 
 /// How the phone is held, from its lit panels.
@@ -205,6 +257,8 @@ pub struct Surface {
     pub inset: (f64, f64),
     /// The keys lifted this far above the handle's strip.
     pub lift: f64,
+    /// ... and this far below the background's top (stacked: it covers the whole screen).
+    pub gap: f64,
     /// Its toolbar has the put-away button.
     pub hide: bool,
     /// Its toolbar has the menu.
@@ -332,7 +386,8 @@ pub fn surfaces_clear(
     };
     if mode == Mode::Float {
         let strip = nav_of(&here.name);
-        let t = floated(t, (here.w, here.h), strip);
+        let t = as_on(t, ctx, mode, on_right(panels, &here.name), here.w);
+        let t = floated(&t, (here.w, here.h), strip);
         let (left, right) = side_room(strip.0, strip.1);
         let (w, h) = float_size(&t, here.w - left - right);
         let s = Surface {
@@ -348,6 +403,7 @@ pub fn surfaces_clear(
             side_nav: (0.0, 0.0),
             inset: (0.0, 0.0),
             lift: 0.0,
+            gap: 0.0,
             hide: true,
             menu: true,
         };
@@ -384,6 +440,7 @@ pub fn surfaces_clear(
                     side_nav,
                     inset,
                     lift,
+                    gap: 0.0,
                     hide: left,
                     menu: !left,
                 }
@@ -391,10 +448,13 @@ pub fn surfaces_clear(
             .collect()
     } else {
         let (edge, depth) = nav_of(&here.name);
+        let t = &as_on(t, ctx, mode, on_right(panels, &here.name), here.w);
         let (nav, inset) = nav_room(edge, depth, (t.left.round(), t.right.round()));
         let side_nav = side_room(edge, depth);
         let content = height(t, here.h, nav + lift);
-        let h = content + nav + lift;
+        // stacked the screen is the keyboard's, whatever its keys leave of it
+        let gap = if ctx == Context::Stacked { here.h - content - nav - lift } else { 0.0 };
+        let h = content + nav + lift + gap;
         let room_w = (here.w - inset.0 - inset.1).max(1.0);
         let split = mode == Mode::Split;
         vec![Surface {
@@ -414,6 +474,7 @@ pub fn surfaces_clear(
             side_nav,
             inset,
             lift,
+            gap,
             hide: true,
             menu: true,
         }]
@@ -426,8 +487,9 @@ fn here_h(panels: &[Panel], name: &str) -> f64 {
     panels.iter().find(|p| p.name == name).map(|p| p.h).unwrap_or(0.0)
 }
 
-/// `t` after the handle `handle` was dragged by (dx, dy) (px, down and right
-/// +), within limits, on a screen `panel` (w, h) held as `ctx`.
+/// `t` (as it is on this screen: [`as_on`]) after the handle `handle` was dragged by (dx, dy) (px,
+/// down and right +), within limits, on a screen `panel` (w, h) held as `ctx`, the strip under the
+/// keys `nav` high.
 pub fn drag(
     t: &Tweak,
     ctx: Context,
@@ -435,11 +497,25 @@ pub fn drag(
     handle: &str,
     (dx, dy): (f64, f64),
     (pw, ph): (f64, f64),
+    nav: f64,
 ) -> Tweak {
     let mut n = *t;
     let room = pw * (1.0 - MIN_WIDTH_SHARE);
     let (lo, hi) = half_range(ctx);
+    // how high its keys are now, and how far up they may go without getting smaller
+    let keys = clamp(t.height, least(ph), 1.0).min((ph - nav - t.bottom) / ph);
+    let up = (ph * (1.0 - keys) - nav).max(0.0);
+    let stacked = ctx == Context::Stacked && mode != Mode::Float;
     match handle {
+        // stacked the screen is all the keyboard's: its edges are a frame's, each on its own
+        "top" if stacked => {
+            n.height = clamp(keys - dy / ph, least(ph), (ph - nav - t.bottom) / ph);
+        }
+        "bottom" if stacked => {
+            let top = t.bottom + keys * ph;
+            n.bottom = clamp(t.bottom - dy, 0.0, top - least(ph) * ph);
+            n.height = (top - n.bottom) / ph;
+        }
         "top" => n.height = clamp((ph * t.height - dy) / ph, least(ph), 1.0),
         "bottom" => n.bottom = clamp(t.bottom - dy, 0.0, ph * MAX_LIFT),
         "left" => n.left = clamp(t.left + dx, 0.0, (room - t.right).max(0.0)),
@@ -455,7 +531,8 @@ pub fn drag(
         }
         "move" => {
             let shift = clamp(dx, -t.left, t.right);
-            n.bottom = clamp(t.bottom - dy, 0.0, ph * MAX_LIFT);
+            n.height = keys;
+            n.bottom = clamp(t.bottom - dy, 0.0, if stacked { up } else { up.min(ph * MAX_LIFT) });
             n.left = t.left + shift;
             n.right = t.right - shift;
         }
@@ -468,24 +545,57 @@ pub fn drag(
     n
 }
 
-/// One way of holding: its mode and adjustments.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// One way of holding: its mode, and each mode's adjustments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     /// The mode.
     pub mode: Mode,
-    /// The adjustments.
-    pub tweak: Tweak,
+    /// The adjustments made, by the mode they were made in.
+    #[serde(default)]
+    pub tweaks: std::collections::HashMap<Mode, Tweak>,
+    /// Before version 3: one for every mode.
+    #[serde(default, skip_serializing)]
+    tweak: Option<Tweak>,
+}
+
+impl Entry {
+    fn new(mode: Mode) -> Entry {
+        Entry { mode, tweaks: Default::default(), tweak: None }
+    }
+
+    /// Version 2's one adjustment for every mode goes to the mode it was seen in, where the
+    /// floating keyboard was to that one; what it was measured from has changed (2026-12-13): side
+    /// by side the outer edge, stacked the whole screen.
+    fn split_by_mode(&mut self, ctx: Context) {
+        let Some(t) = self.tweak.take() else {
+            return;
+        };
+        let d = default_tweak(ctx);
+        let docked = match (ctx, self.mode) {
+            (Context::Stacked, _) => Tweak { half: t.half, ..d },
+            (Context::Book, Mode::Full) => Tweak { left: 0.0, right: t.left + t.right, ..t },
+            // its blocks against the outer edges again (pulled in for another type, likely)
+            (Context::Book, _) => Tweak { left: 0.0, right: 0.0, ..t },
+            _ => t,
+        };
+        if self.mode != Mode::Float {
+            let docked = Tweak { fx: d.fx, fy: d.fy, fw: d.fw, ..docked };
+            self.tweaks.entry(self.mode).or_insert(docked);
+        }
+        let fx = if ctx == Context::Book { d.fx } else { t.fx };
+        self.tweaks.entry(Mode::Float).or_insert(Tweak { fx, fy: t.fy, fw: t.fw, ..d });
+    }
 }
 
 /// The mode and adjustments for each way of holding the phone, and the
 /// number row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
-    /// This file's version (2: the Fold's layout; 1, none: duo-folio's
-    /// own keyboard, whose block widths meant something else).
+    /// This file's version (3: adjustments for each mode; 2: the Fold's layout; 1,
+    /// none: duo-folio's own keyboard, whose block widths meant something else).
     #[serde(default)]
     pub v: u32,
-    /// The number row over the letters.
+    /// The number row over the letters (the Settings app's; a type's own: [`Tweak::numbers`]).
     #[serde(default = "yes")]
     pub numbers: bool,
     /// The Linux row under the space bar (Esc, Ctrl, Super, Alt, Fn).
@@ -574,7 +684,7 @@ fn yes() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            v: 2,
+            v: 3,
             numbers: true,
             ctrl_row: true,
             theme: Theme::default(),
@@ -590,13 +700,14 @@ impl Settings {
         let Ok(mut s) = serde_json::from_str::<Settings>(text) else {
             return Settings::default();
         };
-        if s.v < 2 {
-            for (ctx, e) in s.contexts.iter_mut() {
+        for (ctx, e) in s.contexts.iter_mut() {
+            if s.v < 2 {
                 let d = default_tweak(*ctx);
-                e.tweak = Tweak { height: e.tweak.height, bottom: e.tweak.bottom, ..d };
+                e.tweak = e.tweak.map(|t| Tweak { height: t.height, bottom: t.bottom, ..d });
             }
-            s.v = 2;
+            e.split_by_mode(*ctx);
         }
+        s.v = s.v.max(3);
         let t = &mut s.theme;
         t.key_alpha = clamp(t.key_alpha, 0.3, 1.0);
         t.blur_strength = clamp(t.blur_strength, 0.0, 1.0);
@@ -609,37 +720,60 @@ impl Settings {
         s
     }
 
-    fn entry(&self, ctx: Context) -> Entry {
-        self.contexts.get(&ctx).copied().unwrap_or(Entry { mode: Mode::Full, tweak: default_tweak(ctx) })
-    }
-
     /// The mode for `ctx`.
     pub fn mode(&self, ctx: Context) -> Mode {
-        self.entry(ctx).mode
+        self.contexts.get(&ctx).map_or(Mode::Full, |e| e.mode)
     }
 
-    /// The adjustments for `ctx`.
+    /// The adjustments of the mode in force for `ctx`.
     pub fn tweak(&self, ctx: Context) -> Tweak {
-        self.entry(ctx).tweak
+        self.contexts
+            .get(&ctx)
+            .and_then(|e| e.tweaks.get(&e.mode).copied())
+            .unwrap_or_else(|| default_tweak(ctx))
     }
 
-    /// A mode for `ctx` (one it offers).
+    /// A mode for `ctx` (one it offers), with the adjustments it had.
     pub fn set_mode(&mut self, ctx: Context, mode: Mode) {
         if modes(ctx).contains(&mode) {
-            let tweak = self.tweak(ctx);
-            self.contexts.insert(ctx, Entry { mode, tweak });
+            self.entry(ctx).mode = mode;
         }
     }
 
-    /// Adjustments for `ctx`.
+    /// Adjustments for the mode in force for `ctx`, the other modes' left as they are.
     pub fn set_tweak(&mut self, ctx: Context, tweak: Tweak) {
-        let mode = self.mode(ctx);
-        self.contexts.insert(ctx, Entry { mode, tweak });
+        let e = self.entry(ctx);
+        e.tweaks.insert(e.mode, tweak);
     }
 
-    /// `ctx`'s adjustments as they start.
+    /// That mode's adjustments as they start.
     pub fn reset(&mut self, ctx: Context) {
-        self.set_tweak(ctx, default_tweak(ctx));
+        let e = self.entry(ctx);
+        e.tweaks.remove(&e.mode);
+    }
+
+    /// Whether the mode in force for `ctx` has the number row.
+    pub fn numbers(&self, ctx: Context) -> bool {
+        self.tweak(ctx).numbers.unwrap_or(self.numbers)
+    }
+
+    /// The number row of the mode in force for `ctx`.
+    pub fn set_numbers(&mut self, ctx: Context, on: bool) {
+        self.set_tweak(ctx, Tweak { numbers: Some(on), ..self.tweak(ctx) });
+    }
+
+    /// Whether it has the Linux row.
+    pub fn ctrl_row(&self, ctx: Context) -> bool {
+        self.tweak(ctx).ctrl_row.unwrap_or(self.ctrl_row)
+    }
+
+    /// Its Linux row.
+    pub fn set_ctrl_row(&mut self, ctx: Context, on: bool) {
+        self.set_tweak(ctx, Tweak { ctrl_row: Some(on), ..self.tweak(ctx) });
+    }
+
+    fn entry(&mut self, ctx: Context) -> &mut Entry {
+        self.contexts.entry(ctx).or_insert_with(|| Entry::new(Mode::Full))
     }
 }
 
@@ -790,6 +924,53 @@ mod tests {
     }
 
     #[test]
+    fn side_by_side_it_keeps_to_the_outer_edge_of_the_screen_typed_on() {
+        // the owner, 2026-12-13: "the keyboard should align to the left on the left screen and the
+        // right on the right screen": made narrower on one screen, it is the same on the other,
+        // the other way round
+        let t = Tweak { left: 8.0, right: 150.0, ..default_tweak(Context::Book) };
+        let on = |focus, mode, t: &Tweak| surfaces(&book(), Some(focus), mode, t).0.remove(0);
+        assert_eq!(on("DSI-1", Mode::Full, &t).inset, (8.0, 150.0));
+        assert_eq!(on("DSI-2", Mode::Full, &t).inset, (150.0, 8.0));
+        // split over both screens it has no other way round
+        let (s, _) = surfaces(&book(), Some("DSI-2"), Mode::Split, &t);
+        assert_eq!((s[0].inset.0, s[1].inset.1), (8.0, 150.0));
+        // floating: near the outer edge at first, and as far from it on either screen once moved
+        let d = default_tweak(Context::Book);
+        let (l, r) = (on("DSI-1", Mode::Float, &d), on("DSI-2", Mode::Float, &d));
+        assert_eq!((l.x, r.x + r.w), (FLOAT_EDGE, 538.0 - FLOAT_EDGE));
+        let moved = Tweak { fx: 60.0, fy: 90.0, fw: 300.0, ..d };
+        assert_eq!(on("DSI-1", Mode::Float, &moved).x, 60.0);
+        assert_eq!(on("DSI-2", Mode::Float, &moved).x, 538.0 - 300.0 - 60.0);
+        // a change made on the right screen comes back as the left screen's
+        let seen = as_on(&moved, Context::Book, Mode::Float, true, 538.0);
+        assert_eq!(as_on(&seen, Context::Book, Mode::Float, true, 538.0), moved);
+        // one screen, stacked: nothing to mirror
+        assert_eq!(as_on(&t, Context::Stacked, Mode::Full, true, 757.0), t);
+        assert!(on_right(&book(), "DSI-2") && !on_right(&book(), "DSI-1"));
+        assert!(!on_right(&stacked(), "DSI-2") && !on_right(&tall(), "DSI-1"));
+    }
+
+    #[test]
+    fn stacked_it_covers_the_whole_lower_screen_however_small_its_keys() {
+        // the owner, 2026-12-13: "In portrait dual screen, keyboard should take up the entire
+        // bottom display"
+        for mode in [Mode::Full, Mode::Split] {
+            for t in [
+                default_tweak(Context::Stacked),
+                Tweak { height: 0.5, bottom: 60.0, ..default_tweak(Context::Stacked) },
+            ] {
+                let (s, _) = surfaces(&stacked(), None, mode, &t);
+                assert_eq!((s[0].y, s[0].h), (0.0, 538.0), "{mode:?} {t:?}");
+                let keys = s[0].h - s[0].gap - s[0].lift - s[0].nav;
+                assert!((keys - (538.0 * t.height).min(538.0 - s[0].nav)).abs() <= 1.0, "{mode:?} {t:?}");
+            }
+        }
+        // anywhere else the app is above it
+        assert_eq!(surfaces(&tall(), None, Mode::Full, &Tweak::default()).0[0].gap, 0.0);
+    }
+
+    #[test]
     fn floating_where_it_was_left() {
         let t = Tweak { fx: 40.0, fy: 100.0, fw: 360.0, ..Tweak::default() };
         let (s, room) = surfaces(&tall(), None, Mode::Float, &t);
@@ -820,12 +1001,12 @@ mod tests {
     fn the_handles() {
         let t = Tweak::default();
         let c = Context::Tall;
-        let n = drag(&t, c, Mode::Full, "top", (0.0, -100.0), (538.0, 757.0));
+        let n = drag(&t, c, Mode::Full, "top", (0.0, -100.0), (538.0, 757.0), 0.0);
         assert!((n.height - (757.0 * 0.42 + 100.0) / 757.0).abs() < 1e-9);
-        assert_eq!(drag(&t, c, Mode::Full, "bottom", (0.0, -40.0), (538.0, 757.0)).bottom, 40.0);
-        let n = drag(&Tweak { right: 40.0, ..t }, c, Mode::Full, "move", (25.0, -30.0), (538.0, 757.0));
+        assert_eq!(drag(&t, c, Mode::Full, "bottom", (0.0, -40.0), (538.0, 757.0), 0.0).bottom, 40.0);
+        let n = drag(&Tweak { right: 40.0, ..t }, c, Mode::Full, "move", (25.0, -30.0), (538.0, 757.0), 0.0);
         assert_eq!((n.bottom, n.left, n.right), (30.0, 25.0, 15.0));
-        let n = drag(&t, Context::Wide, Mode::Split, "inner-left", (75.7, 0.0), (757.0, 538.0));
+        let n = drag(&t, Context::Wide, Mode::Split, "inner-left", (75.7, 0.0), (757.0, 538.0), 0.0);
         assert!((n.half - 0.46).abs() < 1e-9);
         let n = drag(
             &Tweak { fx: 40.0, fy: 100.0, fw: 300.0, ..t },
@@ -834,11 +1015,88 @@ mod tests {
             "move",
             (10.0, 20.0),
             (538.0, 757.0),
+            0.0,
         );
         assert_eq!((n.fx, n.fy), (50.0, 120.0));
-        let low = |size: (f64, f64)| drag(&t, c, Mode::Full, "top", (0.0, 2000.0), size).height;
+        let low = |size: (f64, f64)| drag(&t, c, Mode::Full, "top", (0.0, 2000.0), size, 0.0).height;
         assert_eq!(low((538.0, 757.0)), MIN_KEYS_H / 757.0);
         assert_eq!(low((800.0, 1200.0)), MIN_HEIGHT);
+    }
+
+    #[test]
+    fn moved_it_keeps_its_size() {
+        let size = (757.0, 538.0);
+        let c = Context::Stacked;
+        let small = Tweak { height: 0.5, left: 100.0, right: 60.0, ..default_tweak(c) };
+        let n = drag(&small, c, Mode::Full, "move", (30.0, -100.0), size, 0.0);
+        assert_eq!((n.height, n.bottom, n.left, n.right), (0.5, 100.0, 130.0, 30.0));
+        // up to the top, down to the bottom, side to side: never smaller, never off the screen
+        let n = drag(&small, c, Mode::Full, "move", (-900.0, -900.0), size, 0.0);
+        assert_eq!((n.height, n.bottom, n.left, n.right), (0.5, 269.0, 0.0, 160.0));
+        let t = default_tweak(Context::Book);
+        let n = drag(&t, Context::Book, Mode::Full, "move", (0.0, -900.0), (538.0, 757.0), 64.0);
+        assert!(n.bottom + 64.0 + 757.0 * n.height <= 757.0 && n.height == t.height);
+        // stacked its edges are a frame's: the bottom one leaves the top one where it is
+        let n = drag(&default_tweak(c), c, Mode::Full, "bottom", (0.0, -100.0), size, 0.0);
+        assert_eq!((n.bottom, (n.height * 538.0).round()), (100.0, 438.0));
+        let n = drag(&n, c, Mode::Full, "top", (0.0, 50.0), size, 0.0);
+        assert_eq!((n.bottom, (n.height * 538.0).round()), (100.0, 388.0));
+    }
+
+    #[test]
+    fn each_type_keeps_its_own_adjustments() {
+        // the owner, 2026-12-13: "Different keyboard types, split, single, etc. shouldn't impact
+        // other keyboard layouts when customising"
+        let c = Context::Wide;
+        let mut s = Settings::default();
+        s.set_tweak(c, Tweak { height: 0.5, ..default_tweak(c) });
+        s.set_mode(c, Mode::Split);
+        assert_eq!(s.tweak(c), default_tweak(c));
+        s.set_tweak(c, Tweak { half: 0.3, ..default_tweak(c) });
+        s.set_mode(c, Mode::Full);
+        assert_eq!((s.tweak(c).height, s.tweak(c).half), (0.5, default_tweak(c).half));
+        // kept so in the file, and set back one at a time
+        let mut s = Settings::parse(&serde_json::to_string(&s).unwrap());
+        s.reset(c);
+        assert_eq!(s.tweak(c), default_tweak(c));
+        s.set_mode(c, Mode::Split);
+        assert_eq!(s.tweak(c).half, 0.3);
+        // its rows too, the others' as the Settings app says
+        s.set_numbers(c, false);
+        assert!(!s.numbers(c) && s.ctrl_row(c) && s.numbers);
+        s.set_mode(c, Mode::Full);
+        s.set_ctrl_row(c, false);
+        assert!(s.numbers(c) && !s.ctrl_row(c));
+        let mut s = Settings::parse(&serde_json::to_string(&s).unwrap());
+        assert!(!s.ctrl_row(c));
+        s.reset(c);
+        assert!(s.ctrl_row(c));
+    }
+
+    #[test]
+    fn a_file_with_one_adjustment_for_every_type_gives_it_to_the_one_in_force() {
+        let old = r#"{"v":2,"contexts":{
+            "wide":{"mode":"split","tweak":{"height":0.5,"half":0.3,"fx":40.0,"fy":50.0,"fw":300.0}},
+            "stacked":{"mode":"full","tweak":{"height":0.59,"left":50.0}},
+            "book":{"mode":"full","tweak":{"height":0.5,"left":60.0,"right":40.0,"fx":99.0}}}}"#;
+        let mut s = Settings::parse(old);
+        assert_eq!(s.v, 3);
+        assert_eq!((s.tweak(Context::Wide).height, s.tweak(Context::Wide).half), (0.5, 0.3));
+        s.set_mode(Context::Wide, Mode::Full);
+        assert_eq!(s.tweak(Context::Wide), default_tweak(Context::Wide));
+        // where the floating one was is the floating one's
+        s.set_mode(Context::Wide, Mode::Float);
+        let f = s.tweak(Context::Wide);
+        assert_eq!((f.fx, f.fy, f.fw, f.height), (40.0, 50.0, 300.0, default_tweak(Context::Wide).height));
+        // stacked the whole lower screen again; side by side against the outer edge
+        assert_eq!(s.tweak(Context::Stacked), default_tweak(Context::Stacked));
+        let b = s.tweak(Context::Book);
+        assert_eq!((b.height, b.left, b.right), (0.5, 0.0, 100.0));
+        s.set_mode(Context::Book, Mode::Float);
+        assert_eq!(s.tweak(Context::Book).fx, -1.0);
+        let split = r#"{"v":2,"contexts":{"book":{"mode":"split","tweak":{"left":131.2,"half":0.7}}}}"#;
+        let b = Settings::parse(split).tweak(Context::Book);
+        assert_eq!((b.left, b.right, b.half), (0.0, 0.0, 0.7));
     }
 
     #[test]
@@ -852,8 +1110,7 @@ mod tests {
         let old = r#"{"contexts": {"stacked": {"mode": "split", "tweak": {"height": 0.59, "bottom": 0, "left": 0.0, "right": 0.0, "half": 0.45, "fx": -1.0, "fy": -1.0, "fw": 0.0}}}}"#;
         let s = Settings::parse(old);
         assert_eq!(s.mode(Context::Stacked), Mode::Split);
-        assert_eq!(s.tweak(Context::Stacked).height, 0.59);
-        assert_eq!(s.tweak(Context::Stacked).half, default_tweak(Context::Stacked).half);
+        assert_eq!(s.tweak(Context::Stacked), default_tweak(Context::Stacked));
         assert!(s.numbers);
         assert_eq!(Settings::parse("{nonsense"), Settings::default());
         let themed = r##"{"v":2,"theme":{"preset":"glass","key":"#336699","blur":true,"tint":7}}"##;

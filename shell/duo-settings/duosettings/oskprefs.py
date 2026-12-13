@@ -70,9 +70,14 @@ def load(path: str = PATH) -> dict:
 
 def update(path: str = PATH, theme: dict | None = None, **top) -> None:
     """Change these settings (the theme's keys given merged into it), the rest of the file
-    kept; written whole, then renamed into place."""
+    kept; written whole, then renamed into place. A row set here is every type of keyboard's:
+    what one's own menu had set for it alone goes."""
     data = _read(path)
-    data.setdefault("v", 2)
+    data.setdefault("v", 3)
+    for entry in (data.get("contexts") or {}).values():
+        for tweak in (entry.get("tweaks") or {}).values():
+            for key in top:
+                tweak.pop(key, None)
     current = load(path)
     for key, value in top.items():
         data[key] = value

@@ -53,13 +53,24 @@ class Words(unittest.TestCase):
 
 class Helper(unittest.TestCase):
     def test_it_takes_every_choice(self):
-        for choices, key in ((buttons.OPEN, "power_twice_open"), (buttons.SHUT, "power_twice_shut")):
+        for choices, key in (
+            (buttons.OPEN, "power_twice_open"),
+            (buttons.SHUT, "power_twice_shut"),
+        ):
             for word, _title in choices:
                 word = "app:org.gnome.Clocks.desktop" if word == buttons.APP else word
                 self.assertTrue(helper.WC_KEYS[key](word), (key, word))
 
     def test_and_nothing_else(self):
-        for word in ("", "reboot", "app:", "app:x", "app:a b.desktop", "app:a.desktop\nx = y", "app"):
+        for word in (
+            "",
+            "reboot",
+            "app:",
+            "app:x",
+            "app:a b.desktop",
+            "app:a.desktop\nx = y",
+            "app",
+        ):
             self.assertFalse(helper.WC_KEYS["power_twice_open"](word), word)
         for word in ("camera", "screenshot", "tasks", "app:a.desktop"):
             self.assertFalse(helper.WC_KEYS["power_twice_shut"](word), word)

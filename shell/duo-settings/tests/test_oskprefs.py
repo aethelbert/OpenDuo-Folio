@@ -28,9 +28,9 @@ class Prefs(unittest.TestCase):
     def test_a_change_keeps_what_duo_wc_wrote(self):
         os.makedirs(os.path.dirname(self.path))
         kept = {
-            "v": 2,
+            "v": 3,
             "numbers": True,
-            "contexts": {"stacked": {"mode": "split", "tweak": {"height": 0.6}}},
+            "contexts": {"stacked": {"mode": "split", "tweaks": {"split": {"height": 0.6}}}},
         }
         with open(self.path, "w") as f:
             json.dump(kept, f)
@@ -45,6 +45,17 @@ class Prefs(unittest.TestCase):
         oskprefs.update(self.path, theme={"tint": 0.4})
         now = oskprefs.load(self.path)
         self.assertEqual((now["theme"]["preset"], now["theme"]["tint"]), ("glass", 0.4))
+
+    def test_the_rows_set_here_are_every_type_s(self):
+        # a type's own (its menu's) give way: the switch would do nothing for it otherwise
+        os.makedirs(os.path.dirname(self.path))
+        tweaks = {"split": {"height": 0.6, "numbers": False, "ctrl_row": False}, "full": {}}
+        with open(self.path, "w") as f:
+            json.dump({"v": 3, "contexts": {"wide": {"mode": "full", "tweaks": tweaks}}}, f)
+        oskprefs.update(self.path, numbers=True)
+        with open(self.path) as f:
+            now = json.load(f)["contexts"]["wide"]["tweaks"]
+        self.assertEqual(now, {"split": {"height": 0.6, "ctrl_row": False}, "full": {}})
 
     def test_a_broken_file_is_no_harm(self):
         os.makedirs(os.path.dirname(self.path))

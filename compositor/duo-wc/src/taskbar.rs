@@ -561,25 +561,28 @@ pub enum Move {
 }
 
 /// A finger down on the strip along `edge` at `start`, now at `at` (output-local or global, the
-/// same for both): inwards is the drawer's swipe as from the edge, along is a slide.
+/// same for both): inwards is the drawer's swipe as from the edge, along is a slide; at an angle it
+/// is the one it leans to ([`crate::gesture::leans_in`]), never neither.
 pub fn classify(edge: Edge, start: (f64, f64), at: (f64, f64)) -> Move {
-    let (dx, dy) = (at.0 - start.0, at.1 - start.1);
-    let (inwards, along) = match edge {
-        Edge::Bottom => (-dy, dx.abs()),
-        Edge::Top => (dy, dx.abs()),
-        Edge::Left => (dx, dy.abs()),
-        Edge::Right => (-dx, dy.abs()),
-    };
+    let (inwards, along) = crate::gesture::travel_from(edge, start, at);
     if inwards < -crate::gesture::BACKWARDS_MAX {
         return Move::Release;
     }
-    if inwards >= crate::gesture::SWIPE_MIN && inwards >= along * 1.5 {
+    let leans_in = crate::gesture::leans_in(inwards, along);
+    if inwards >= crate::gesture::HOME_SWIPE_MIN && leans_in {
         return Move::Swipe;
     }
-    if along >= SLIDE_MIN && along >= inwards.max(0.0) * 1.5 {
+    if along >= SLIDE_MIN && !leans_in {
         return Move::Slide;
     }
     Move::Holding
+}
+
+/// Whether a finger that went along the strip from `start` has gone in since, off the strip and
+/// further in than along: a thumb's arc, the swipe in after all.
+pub fn turned_in(edge: Edge, start: (f64, f64), at: (f64, f64)) -> bool {
+    let (inwards, along) = crate::gesture::travel_from(edge, start, at);
+    inwards > THICK && inwards >= along
 }
 
 /// Whether a finger lifted at `at` after going down at `start` tapped (it stayed put).
@@ -1072,6 +1075,8 @@ pub struct Drag {
     pub last: (Instant, f64),
     /// Its speed, px a second along the device towards the end.
     pub speed: f64,
+    /// The touch it was before it went along the strip.
+    pub held: crate::state::HeldTouch,
 }
 
 /// A colour as bytes.
@@ -1202,12 +1207,19 @@ impl crate::state::DuoWc {
         self.queue_redraw_all();
     }
 
-    /// A finger on `output`'s strip went along it (from `at`, global): from now on the row moves
-    /// with it ([`towards_end`], [`advance`]).
-    pub fn taskbar_drag_start(&mut self, slot: u32, output: &str, at: Point<f64, Logical>) {
+    /// A finger held on a strip (`held`) went along it (from `at`, global): from now on the row
+    /// moves with it ([`towards_end`], [`advance`]). False on one panel alone: there is no other
+    /// strip to move it to.
+    pub fn taskbar_drag_start(
+        &mut self,
+        slot: u32,
+        held: &crate::state::HeldTouch,
+        at: Point<f64, Logical>,
+    ) -> bool {
         if self.taskbar_panels().len() < 2 {
-            return;
+            return false;
         }
+        let output = held.output.as_str();
         let now = Instant::now();
         let from = self.taskbar_p(now);
         self.taskbar.moving = None;
@@ -1219,8 +1231,21 @@ impl crate::state::DuoWc {
             p: from,
             last: (now, 0.0),
             speed: 0.0,
+            held: held.clone(),
         });
         tracing::info!(output, from, "taskbar: a finger moves the apps");
+        true
+    }
+
+    /// The touch the finger moving the apps was, if at `at` (global) it has gone in off the strip
+    /// ([`turned_in`]).
+    pub fn taskbar_drag_turned_in(
+        &self,
+        slot: u32,
+        at: Point<f64, Logical>,
+    ) -> Option<crate::state::HeldTouch> {
+        let d = self.taskbar.drag.as_ref().filter(|d| d.slot == slot)?;
+        turned_in(d.held.held.edge, (d.held.start.x, d.held.start.y), (at.x, at.y)).then(|| d.held.clone())
     }
 
     /// The panel a finger moving the apps is on, if `slot` is that finger.
@@ -1771,19 +1796,30 @@ mod tests {
 
     #[test]
     fn on_the_strip_along_is_a_slide_and_inwards_still_the_drawer() {
-        use crate::gesture::SWIPE_MIN;
+        use crate::gesture::HOME_SWIPE_MIN as SWIPE_MIN;
         // stacked: the strip down the right edge; inwards is to the left, along is up and down
         let start = (740.0, 300.0);
         assert_eq!(classify(Edge::Right, start, (738.0, 310.0)), Move::Holding);
         assert_eq!(classify(Edge::Right, start, (740.0 - SWIPE_MIN, 305.0)), Move::Swipe);
         assert_eq!(classify(Edge::Right, start, (736.0, 300.0 + SLIDE_MIN)), Move::Slide);
         assert_eq!(classify(Edge::Right, start, (736.0, 300.0 - SLIDE_MIN)), Move::Slide);
-        // diagonal: neither yet
-        assert_eq!(classify(Edge::Right, start, (690.0, 350.0)), Move::Holding);
+        // at an angle it is always one of the two: a thumb's swipe in runs so (until 2026-12-13 a
+        // finger at about 45 degrees was neither, however far it went)
+        assert_eq!(classify(Edge::Right, start, (690.0, 350.0)), Move::Swipe);
+        for degrees in 0..=90 {
+            let (s, c) = (degrees as f64).to_radians().sin_cos();
+            let at = (start.0 - 60.0 * c, start.1 - 60.0 * s);
+            assert_ne!(classify(Edge::Right, start, at), Move::Holding, "{degrees} degrees off straight in");
+        }
         // side by side: the strip along the bottom
         assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (200.0 + SLIDE_MIN, 738.0)), Move::Slide);
         assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (205.0, 740.0 - SWIPE_MIN)), Move::Swipe);
-        // a tap is a finger that stayed put
+        // a slide whose finger then goes in, off the strip, is the swipe after all
+        assert!(!turned_in(Edge::Right, start, (700.0, 240.0)));
+        assert!(turned_in(Edge::Right, start, (740.0 - THICK - 1.0, 240.0)));
+        assert!(!turned_in(Edge::Right, start, (740.0 - THICK - 1.0, 100.0)), "far along it");
+        // a tap is a finger that stayed put: never far enough to be a swipe
+        const { assert!(TAP_SLOP < crate::gesture::HOME_SWIPE_MIN) };
         assert!(is_tap(start, (745.0, 306.0)));
         assert!(!is_tap(start, (740.0, 330.0)));
     }

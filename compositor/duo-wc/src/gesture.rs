@@ -15,7 +15,8 @@
 //! goes down in an armed edge zone is HELD (nothing reaches a client yet) until
 //! it is clear what it is:
 //!
-//! - it travels [`swipe_min`] inwards, mostly straight: a **swipe**. The
+//! - it travels [`swipe_min`] inwards, mostly straight (from the absolute
+//!   bottom at an angle too, [`leans_in`]): a **swipe**. The
 //!   compositor announces it (`edge_swipe` on the control socket's event
 //!   stream) and the touch point is never delivered;
 //! - it goes sideways, outwards, or lifts before that: **not a swipe**. The
@@ -50,6 +51,20 @@ pub const EDGE_ZONE: f64 = 20.0;
 
 /// How far inwards a swipe must travel, in logical px.
 pub const SWIPE_MIN: f64 = 48.0;
+
+/// The same for one from the absolute bottom (home, the carry, the drawer): about 3 mm, just more
+/// than a tap may wander ([`crate::taskbar::TAP_SLOP`]), so what it takes follows the finger nearly
+/// at once. It was [`SWIPE_MIN`]'s 8 mm until 2026-12-13 (the owner: "hard to initiate").
+pub const HOME_SWIPE_MIN: f64 = 20.0;
+
+/// How far a swipe from the absolute bottom may lean: this much in for each px along the edge
+/// (53 degrees off straight in), since a thumb's swipe, the phone held in both hands, is an arc.
+pub const HOME_SWIPE_LEAN: f64 = 0.75;
+
+/// Whether a finger `inwards` from the absolute bottom and `along` it goes in rather than along.
+pub fn leans_in(inwards: f64, along: f64) -> bool {
+    inwards >= along * HOME_SWIPE_LEAN
+}
 
 /// How far sideways (across the swipe) a held touch may wander before it is
 /// not a swipe, in logical px.
@@ -215,10 +230,10 @@ pub fn hinge_disarmed(arms: Arms, facing: Option<crate::split::Side>) -> Arms {
 /// (logical px): the side edges decide sooner, so the back arrow shows up
 /// under the finger.
 pub fn swipe_min(edge: Edge) -> f64 {
-    if edge.is_side() {
-        SIDE_SWIPE_MIN
-    } else {
-        SWIPE_MIN
+    match edge {
+        Edge::Left | Edge::Right => SIDE_SWIPE_MIN,
+        Edge::Bottom => HOME_SWIPE_MIN,
+        Edge::Top => SWIPE_MIN,
     }
 }
 
@@ -285,7 +300,7 @@ pub fn edge_at_zone(area: Area, x: f64, y: f64, arms: Arms, zone: f64) -> Option
 
 /// How far `at` is inwards from `start` for a swipe from `edge`, and how far
 /// across.
-fn travel_from(edge: Edge, start: (f64, f64), at: (f64, f64)) -> (f64, f64) {
+pub fn travel_from(edge: Edge, start: (f64, f64), at: (f64, f64)) -> (f64, f64) {
     let (dx, dy) = (at.0 - start.0, at.1 - start.1);
     match edge {
         Edge::Bottom => (-dy, dx.abs()),
@@ -432,6 +447,9 @@ impl Held {
         let (inwards, sideways) = travel_from(self.edge, self.start, (x, y));
         // how sure it must be: by what it does (home from a side edge is no back)
         let sideways_max = if self.role.is_side() { SIDE_SIDEWAYS_MAX } else { SIDEWAYS_MAX };
+        if self.role == Edge::Bottom && inwards >= HOME_SWIPE_MIN && leans_in(inwards, sideways) {
+            return Verdict::Swipe;
+        }
         if sideways > sideways_max || inwards < -BACKWARDS_MAX {
             return Verdict::Release;
         }
@@ -607,9 +625,22 @@ mod tests {
         let held = Held::new(Edge::Bottom, (800.0, 750.0));
         assert_eq!(held.moved(800.0 + SIDEWAYS_MAX + 1.0, 745.0), Verdict::Release);
         assert_eq!(held.moved(800.0, 750.0 + BACKWARDS_MAX + 1.0), Verdict::Release);
-        // A diagonal that went far enough up but more sideways than up/1.5.
-        let diagonal = Held::new(Edge::Bottom, (800.0, 750.0));
-        assert_eq!(diagonal.moved(831.0, 750.0 - 40.0), Verdict::Holding);
+        // Not far enough up yet for how far it went sideways.
+        assert_eq!(held.moved(831.0, 735.0), Verdict::Holding);
+    }
+
+    #[test]
+    fn a_thumb_s_swipe_in_starts_soon_and_at_an_angle() {
+        // the owner, 2026-12-13: "hard to initiate, and doesn't work properly in dual screen
+        // portrait". From the right edge, as a thumb moves: in and up at once.
+        let held = Held::with_role(Edge::Right, Edge::Bottom, (750.0, 300.0));
+        assert_eq!(held.moved(750.0 - HOME_SWIPE_MIN, 300.0), Verdict::Swipe);
+        assert_eq!(held.moved(720.0, 270.0), Verdict::Swipe);
+        assert_eq!(held.moved(710.0, 250.0), Verdict::Swipe, "50 px along, 40 in");
+        // mostly along the edge is still no swipe
+        assert_eq!(held.moved(735.0, 340.0), Verdict::Release);
+        // the shade's and the back swipe are as they were
+        assert_eq!(Held::new(Edge::Top, (800.0, 4.0)).moved(800.0, 4.0 + HOME_SWIPE_MIN), Verdict::Holding);
     }
 
     #[test]

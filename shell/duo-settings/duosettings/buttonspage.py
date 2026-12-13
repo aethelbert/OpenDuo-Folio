@@ -19,7 +19,9 @@ class ButtonsPage(Page):
         self.apps = installed_apps()
         g = self.group(
             _("Power button pressed twice"),
-            _("Two quick presses. The second setting is for the phone folded shut, screens inside."),
+            _(
+                "Two quick presses. The second setting is for the phone folded shut, screens inside."
+            ),
         )
         self.open_row = combo_row(
             _("While the phone is open"),

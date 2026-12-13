@@ -55,7 +55,8 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { hinge_band: 40.0, half_share: 0.22, pad_from: 0.58, pad_to: 0.80 }
+        // as wide as a finger resting against the hinge's edge reads (40 until 2026-12-13)
+        Config { hinge_band: 56.0, half_share: 0.22, pad_from: 0.58, pad_to: 0.80 }
     }
 }
 
@@ -405,11 +406,11 @@ mod tests {
         assert_eq!(target(&p, 530.0, 740.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
         assert_eq!(target(&p, 570.0, 700.0, LIFTED, &cfg), Some(Target::Panel("DSI-1".into())));
         // Just past the band: the inner half (there is a partner) ...
-        assert_eq!(target(&p, 490.0, 300.0, CARRIED, &cfg), Some(Target::Half("DSI-1".into(), Side::Right)));
-        assert_eq!(target(&p, 620.0, 300.0, CARRIED, &cfg), Some(Target::Half("DSI-2".into(), Side::Left)));
+        assert_eq!(target(&p, 475.0, 300.0, CARRIED, &cfg), Some(Target::Half("DSI-1".into(), Side::Right)));
+        assert_eq!(target(&p, 630.0, 300.0, CARRIED, &cfg), Some(Target::Half("DSI-2".into(), Side::Left)));
         // ... or the panel (nobody to share with).
         let alone = side_by_side(false);
-        assert_eq!(target(&alone, 490.0, 300.0, CARRIED, &cfg), Some(Target::Panel("DSI-1".into())));
+        assert_eq!(target(&alone, 475.0, 300.0, CARRIED, &cfg), Some(Target::Panel("DSI-1".into())));
         assert_eq!(target(&alone, 520.0, 300.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
     }
 
@@ -421,7 +422,7 @@ mod tests {
         let arrived = Context { allow_top: false, arrived: Some(1) };
         assert_eq!(target(&p, 575.0, 300.0, arrived, &cfg), Some(Target::Panel("DSI-2".into())));
         // Further in, the usual targets.
-        assert_eq!(target(&p, 620.0, 300.0, arrived, &cfg), Some(Target::Half("DSI-2".into(), Side::Left)));
+        assert_eq!(target(&p, 630.0, 300.0, arrived, &cfg), Some(Target::Half("DSI-2".into(), Side::Left)));
         // The flag is about its own panel only.
         let other = Context { allow_top: false, arrived: Some(0) };
         assert_eq!(target(&p, 575.0, 300.0, other, &cfg), Some(Target::Panel("DSI-1".into())));
@@ -434,7 +435,7 @@ mod tests {
         let rects: Vec<Rect> = p.iter().map(|p| p.rect).collect();
         let pad = span_pad(&rects, &cfg).unwrap();
         // Both bands and the gap, 58..80 % down the panels.
-        assert_eq!((pad.x, pad.w), (498.0, 106.0));
+        assert_eq!((pad.x, pad.w), (482.0, 138.0));
         assert!((pad.y - 757.0 * 0.58).abs() < 1e-9 && (pad.y + pad.h - 757.0 * 0.80).abs() < 1e-9);
         for (x, y) in [(500.0, 500.0), (537.0, 450.0), (550.0, 520.0), (566.0, 600.0), (603.0, 500.0)] {
             assert_eq!(target(&p, x, y, CARRIED, &cfg), Some(Target::Span), "({x}, {y})");
@@ -443,7 +444,7 @@ mod tests {
         // Just above and below it: the other panel; beside it: a half.
         assert_eq!(target(&p, 520.0, 430.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
         assert_eq!(target(&p, 520.0, 610.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
-        assert_eq!(target(&p, 480.0, 500.0, CARRIED, &cfg), Some(Target::Half("DSI-1".into(), Side::Right)));
+        assert_eq!(target(&p, 470.0, 500.0, CARRIED, &cfg), Some(Target::Half("DSI-1".into(), Side::Right)));
         // Nothing anywhere else spans.
         for x in (0..1102).step_by(7) {
             for y in (0..757).step_by(11) {
@@ -495,7 +496,7 @@ mod tests {
         // On the pad: both.
         assert_eq!(target(&p, 500.0, 520.0, CARRIED, &cfg), Some(Target::Span));
         assert_eq!(target(&p, 500.0, 590.0, CARRIED, &cfg), Some(Target::Span));
-        assert_eq!(target(&p, 380.0, 610.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
+        assert_eq!(target(&p, 380.0, 625.0, CARRIED, &cfg), Some(Target::Panel("DSI-2".into())));
         assert_eq!(target(&p, 380.0, 470.0, CARRIED, &cfg), Some(Target::Half("DSI-1".into(), Side::Bottom)));
         assert_eq!(target(&p, 30.0, 800.0, CARRIED, &cfg), Some(Target::Half("DSI-2".into(), Side::Left)));
     }
@@ -586,7 +587,7 @@ mod tests {
         let h = hinge(&rects).unwrap();
         assert_eq!((h.other(0), h.other(1), h.other(2)), (Some(1), Some(0), None));
         assert!(in_hinge_band(&rects, 520.0, 10.0, &Config::default()));
-        assert!(!in_hinge_band(&rects, 490.0, 10.0, &Config::default()));
+        assert!(!in_hinge_band(&rects, 475.0, 10.0, &Config::default()));
     }
 
     #[test]

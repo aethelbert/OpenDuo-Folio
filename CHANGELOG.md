@@ -581,6 +581,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Bug reports with personal identifiers masked.
 
 ### Fixed
+
+- Folio: the swipe in from the absolute bottom starts after 20 px instead of
+  48 and takes a thumb's arc (up to ~53 degrees off straight in); on the
+  taskbar one at an angle did nothing at all. A quick flick always goes home,
+  and near a panel's ends it no longer ends in a split. An app can be dragged
+  straight to the other display, the finger lifting at the hinge and going on
+  beyond it: one leaving fast, or over the "both screens" pad, was dropped
+  for good (compositor/duo-wc/README.md).
+- Folio's keyboard: against the left edge on the left screen and the right
+  edge on the right one; the whole lower display stacked; every type keeps its
+  own size, place and rows; Resize also moves it by its middle. This and the
+  swipes above: tried in the desktop simulator, not yet on a phone.
 - The camera app stayed black once another program had looked at the cameras
   (Chatty does each time it starts): the sensors share one input, and
   libcamera did not notice that it had been turned to another sensor. Fixed

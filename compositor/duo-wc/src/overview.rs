@@ -850,12 +850,7 @@ mod tests {
             assert_eq!(drag, Drag::Dismiss, "{rotation}");
             for y in (0..=270).rev().step_by(10) {
                 let at = (start.0, bottom.y + y as f64);
-                if dismiss_goes_across(
-                    drag,
-                    Some(Dir::Up),
-                    at.1 - bottom.y,
-                    stitch.edge_band.max(snap.hinge_band),
-                ) {
+                if dismiss_goes_across(drag, Some(Dir::Up), at.1 - bottom.y, snap.hinge_band) {
                     drag = Drag::Carry;
                 }
                 if y > 56 {
@@ -872,7 +867,7 @@ mod tests {
                 "{rotation}"
             );
             assert!(matches!(
-                crate::stitch::lift(Some(&hinge), &rects, Some(lower), at, 0, false, &stitch),
+                crate::stitch::lift(Some(&hinge), &rects, Some(lower), at, 0, &stitch),
                 crate::stitch::Lift::DownOpen(_)
             ));
             assert_eq!(release(drag, 0.0, at.1 - start.1, 290.0), Release::Drop);
@@ -895,7 +890,7 @@ mod tests {
                 "{rotation}"
             );
             assert!(matches!(
-                crate::stitch::lift(Some(&hinge), &rects, Some(upper), at, 0, false, &stitch),
+                crate::stitch::lift(Some(&hinge), &rects, Some(upper), at, 0, &stitch),
                 crate::stitch::Lift::DownOpen(_)
             ));
             let lifted = crate::stitch::Contact { panel: upper, at, time: 0 };

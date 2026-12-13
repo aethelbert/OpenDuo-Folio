@@ -26,13 +26,13 @@
 //! edge_zone = 20            # how deep the edge strips are (logical px, 8 to 60)
 //! animations = on           # off: windows appear and move without springs
 //! rotate_anim_ms = 320       # a turn takes this long, eased in and out (0 = it jumps)
-//! snap_hinge_band = 40      # a carried window this close to the hinge goes to the other panel (px)
+//! snap_hinge_band = 56      # a carried window this close to the hinge goes to the other panel (px)
 //! snap_half_share = 0.22    # ... this close to a panel's edge takes that half (share)
 //! snap_pad_from = 0.58      # the span pad (both panels) runs along the hinge from here ...
 //! snap_pad_to = 0.80        # ... to here (shares of the panels' length along it)
-//! stitch_edge = 56          # a drag lifting this close to the hinge may go on across it (px)
-//! stitch_ms = 350           # ... if the other panel is touched within this long
-//! stitch_offset = 120       # ... this close along the hinge (px)
+//! stitch_edge = 96          # a drag lifting this close to the hinge may go on across it (px)
+//! stitch_ms = 650           # ... if the other panel is touched within this long
+//! stitch_offset = 160       # ... this close along the hinge (px)
 //! osk_leave = on            # a tap beside the text field puts the keyboard away if the app says nothing
 //! android_caption = 43      # Android's caption bar (px): how far a full-screen Android window moves up
 //! android_shadow = 10       # the task layer's shadow margin above the bar (px)
@@ -597,7 +597,7 @@ mod tests {
         let c = Config::parse("").unwrap();
         assert_eq!(c.back_swipe, BackSwipe::Both);
         assert!(c.animations);
-        assert_eq!(c.stitch.window_ms, 350);
+        assert_eq!(c.stitch.window_ms, 650);
         assert_eq!((c.snap.pad_from, c.snap.pad_to), (0.58, 0.80));
         assert_eq!(Config::parse("snap_pad_from = 0.1\nsnap_pad_to = 0.3").unwrap().snap.pad_to, 0.3);
         assert!(Config::parse("snap_pad_to = 1.5").is_err());
