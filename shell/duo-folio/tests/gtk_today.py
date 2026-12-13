@@ -226,13 +226,32 @@ empty_picture = os.path.join(OUT, "today-empty.png")
 picture_of(empty, empty_picture)
 check(len(colours(empty_picture)) > 4, "the empty picture has colours")
 check(not empty.event_row.get_visible(), "no event row without an event")
+check(not empty.alarm_row.get_visible(), "no alarm row without an alarm")
+empty.set_alarm("Work tomorrow at 7:00 AM · 2 more")
+asked = []
+empty.on_alarms = lambda: asked.append("alarms")
+empty.on_clock_format = asked.append
+empty.alarm_row.emit("clicked")
+check(asked == ["alarms"], "a tap on the alarm opens them: %r" % (asked,))
+check("Work tomorrow at 7:00 AM · 2 more" in labels(empty), "the next alarm's line")
+empty.show_clock_menu()
+ticked = [word for word, tick in empty.clock_ticks.items() if tick.get_opacity() == 1]
+check(ticked == ["12h"], "the clock's menu ticks the format in use: %r" % (ticked,))
+item = empty.clock_menu.get_child().get_first_child()
+while item is not None:
+    item.emit("clicked")
+    item = item.get_next_sibling()
+check(asked[1:] == ["24h", "12h", "alarms"], "the clock's menu: %r" % (asked,))
+alarm_picture = os.path.join(OUT, "today-alarm.png")
+picture_of(empty, alarm_picture)
 window2.close()
 
 # On its side (the panel stacked, 757 x 538): the clock in a column beside the tabs, and
 # nothing wider than the panel.
 wide = TodayView()
-wide.set_clock("10:24")
+wide.set_clock("12:55 PM")
 wide.set_day(datetime.date(2026, 12, 12), None)
+wide.set_alarm("Alarm tomorrow at 6:30 AM")
 wide.set_event("A rather long event title for the side column at 14:00")
 wide.set_days(day_rows(pages, "2026-12-12"), {3: first.strokes}, 3)
 wide.set_wide(True)

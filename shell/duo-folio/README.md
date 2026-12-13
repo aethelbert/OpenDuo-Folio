@@ -129,8 +129,11 @@ Journal's heading, Next and To do cards and pens, and the Agenda tab and the hin
 tray open. Not tried on the phone: clipping and placing, real calendar events, side by side,
 the pen on the hinge and the tray.
 
-- **Today** (Today's panel: the second, the upper one stacked): a big clock (duo-shell's
-  12 or 24 hours), the day and the next event, then three tabs:
+- **Today** (Today's panel: the second, the upper one stacked): a big clock, the day, the next
+  alarm (GNOME Clocks', "Work tomorrow at 07:00 · 2 more"; a tap on it or on the clock opens them
+  all, and the line is away while none is set) and the next event, then three tabs. The clock is on
+  24 hours or with AM and PM: Settings > Date & time > Clock, or hold the clock. It is GNOME's own
+  setting, so the taskbar, the shade, the lock screen and GNOME's apps follow:
   - **Days**: the Journal's pages as days, newest first ("Today", "Yesterday", then "Page N",
     pages having no titles of their own), each with its day of the week and month and a
     picture of its ink; a tap opens the page on the Journal, and the page shown is the one

@@ -37,13 +37,13 @@ from .hinge import HingeStore, facing_edge
 from .journalstore import JournalStore
 from .journalview import JournalView
 from .keyglue import KeyboardGlue
-from .powermenu import PowerMenuView
 from .settings import SettingsStore, finger_writes
 from .shadefeed import icon_name, shade_list
 from .signals import load_glibunix, signal_adder
 from .todaymodel import (
     NextList,
     agenda_time,
+    alarm_line,
     calendar_span,
     day_rows,
     event_line,
@@ -206,7 +206,7 @@ class FolioHome:
 
 def _build_class():
     """`FolioShell`: duo-shell's Shell with Folio's panels (built here, as duo-shell is imported late)."""
-    from duoshell import mobilemodel, status, timefmt
+    from duoshell import alarmsmodel, mobilemodel, status, timefmt
     from duoshell.main import APP_ID as SHELL_APP_ID
     from duoshell.main import Shell
 
@@ -267,6 +267,15 @@ def _build_class():
             self.today.on_task_open = self.task_open
             self.today.on_clip_event = self.clip_event
             self.today.on_clip_ink = self.clip_ink
+            self.today.on_alarms = lambda: self.open_alarms(self.right or self.left)
+            self.today.on_clock_format = self.set_clock_format
+            # The clock on 12 or 24 hours (Settings, or the clock held), and Clocks' alarms: the
+            # screens follow both as they change.
+            self.clock_settings = timefmt.settings()
+            if self.clock_settings is not None:
+                key = "changed::" + timefmt.KEY
+                self.clock_settings.connect(key, lambda _s, _k: self.clock_changed())
+            self.alarms, self.alarm_settings = [], self._alarm_settings()
             self.left = self.right = None
             super().__init__(app)
             self._first_look()
@@ -392,7 +401,7 @@ def _build_class():
                     wifi_icon = None
                 mobile = mobilemodel.bar(state.get("mobile"), bool(state.get("airplane")))
                 bar.locked_sim = bool(mobile and mobile.get("locked"))
-                clock = GLib.DateTime.new_now_local().format(timefmt.hm()) or ""
+                clock = timefmt.clock(GLib.DateTime.new_now_local())
                 bar.view.set_status(
                     clock, percent, (charge or "").lower() == "charging", wifi_icon, mobile
                 )
@@ -501,7 +510,7 @@ def _build_class():
         def show_event(self) -> None:
             now = datetime.datetime.now()
             ev = next_event(self.calendar_events, int(now.timestamp() * 1000))
-            self._event_line = event_line(ev, now, timefmt.hm()) if ev is not None else None
+            self._event_line = event_line(ev, now, timefmt.clock) if ev is not None else None
             self.today.set_event(self._event_line)
             self.refresh_agenda()
 
@@ -517,7 +526,7 @@ def _build_class():
             duo-wc that started again)."""
 
             def time_of(at: float) -> str:
-                return GLib.DateTime.new_from_unix_local(int(at)).format(timefmt.hm()) or ""
+                return timefmt.clock(GLib.DateTime.new_from_unix_local(int(at)))
 
             def desktop_icon(desktop_id: str) -> str | None:
                 info = desktop_app_info(desktop_id + ".desktop")
@@ -559,6 +568,7 @@ def _build_class():
             if isinstance(message.get("ok"), dict):
                 # a (new) subscription: duo-wc may have started again with an empty shade
                 self.send_shade_notes()
+                self.send_clock()
             if pentool.follow(message, HOME_APP, self.journal.set_pen, self.journal.undo):
                 return
             if message.get("event") == "shade_action":
@@ -572,8 +582,8 @@ def _build_class():
             if getattr(self, "folio_keys", None) is None:
                 self.folio_keys = KeyboardGlue(self)
             self.folio_keys.on_event(message)
-            if message.get("event") == "power_menu":
-                self.show_power_menu(message.get("output"))
+            if message.get("event") == "power_action":
+                self.power_action(message.get("action"))
                 return
             if message.get("event") == "top_colour":
                 # The app open under a panel's bar: the bar takes its colour (null: home).
@@ -621,44 +631,16 @@ def _build_class():
             if was_open and not mine:
                 self.journal.show_page(self.journal.page.number)  # reload: the notebook wrote
 
-        # -- the power menu (the power key held: duo-wc's power_menu) -----------------
+        # -- the power menu (duo-wc's own: its crate::powermenu) ----------------------
 
-        def show_power_menu(self, output) -> None:
-            self.close_power_menu()
-            monitor = self.monitor_named(output) or self.monitor_named(self.right or self.left)
-            if monitor is None:
-                return
-            window = LayerWindow(
-                self.app, monitor, LayerShell.Layer.OVERLAY, "duo-folio-power", EVERY, -1
-            )
-            window.add_css_class("folio-power-window")
-            view = PowerMenuView()
-            view.on_action = self.power_action
-            window.set_child(view)
-            self._power_window = window
-            window.present()
-            log("power menu on", monitor.get_connector())
-
-        def close_power_menu(self) -> None:
-            window = getattr(self, "_power_window", None)
-            self._power_window = None
-            if window is not None:
-                window.set_child(None)
-                window.destroy()
-
-        def power_action(self, key: str) -> None:
-            from duoshell import system
-
-            self.close_power_menu()
-            log("power menu:", key)
-            if key == "poweroff":
-                self.journal.flush()
-                system.helper("poweroff")
-            elif key == "reboot":
-                self.journal.flush()
-                system.helper("reboot")
-            elif key == "lock":
+        def power_action(self, action) -> None:
+            """What was chosen there: the lock screen is the shell's; before the phone goes off
+            (duo-wc sees to that, half a second from now) the page's ink is put on the disk."""
+            log("power menu:", action)
+            if action == "lock":
                 self.lock_now("the power menu")
+            elif action in ("poweroff", "reboot"):
+                self.journal.flush()
 
         def note_open(self, output: str, nid: int) -> None:
             note = next((n for n in self.notifications.store.newest_first() if n.id == nid), None)
@@ -715,9 +697,13 @@ def _build_class():
             """Today's Agenda (today's events and the open tasks) and the Journal's Next and
             To do, when they changed."""
             now = datetime.datetime.now()
-            hm = timefmt.hm()
             events = [
-                ("event:%d:%s" % (e.begin_ms, e.title), agenda_time(e, now, hm), e.title, ended)
+                (
+                    "event:%d:%s" % (e.begin_ms, e.title),
+                    agenda_time(e, now, timefmt.clock),
+                    e.title,
+                    ended,
+                )
                 for e, ended in today_events(self.calendar_events, now)
             ]
             tasks = self.next_list.visible(self.tasks.items(), time.monotonic())
@@ -732,7 +718,8 @@ def _build_class():
         def tick(self) -> bool:
             """Every second: the clock, a new day, and the tasks ticked a moment ago."""
             time.tzset()  # another time zone, set while Folio runs (GLib's clock sees it itself)
-            self.today.set_clock(GLib.DateTime.new_now_local().format(timefmt.hm()) or "")
+            self.today.set_clock(timefmt.clock(GLib.DateTime.new_now_local()))
+            self.show_alarms()
             if datetime.date.today() != self._date:
                 self._date = datetime.date.today()
                 self.refresh_today()
@@ -741,6 +728,45 @@ def _build_class():
                 self.refresh_days()
             self.refresh_next()
             return True
+
+        # -- the clock's hours, the alarms ------------------------------------------------
+
+        def set_clock_format(self, value: str) -> None:
+            """Chosen on the clock: for every app (GNOME's setting, as Settings writes it)."""
+            if self.clock_settings is not None and value in timefmt.FORMATS:
+                log("the clock:", value)
+                self.clock_settings.set_string(timefmt.KEY, value)
+
+        def clock_changed(self) -> None:
+            """Every time shown is written anew: Today, the Journal's cards, the shade, duo-wc's
+            taskbar."""
+            self.tick()
+            self.show_event()
+            self.refresh_agenda(force=True)
+            self.send_clock()
+            self.send_shade_notes()
+
+        def send_clock(self) -> None:
+            self.link.request("set_clock", hours=24 if timefmt.is_24h() else 12)
+
+        def _alarm_settings(self):
+            """GNOME Clocks' settings, or None without Clocks."""
+            source = Gio.SettingsSchemaSource.get_default()
+            if source is None or source.lookup(alarmsmodel.SCHEMA, True) is None:
+                return None
+            settings = Gio.Settings.new(alarmsmodel.SCHEMA)
+            settings.connect("changed::" + alarmsmodel.ALARMS_KEY, lambda s, _k: self._alarms(s))
+            self._alarms(settings)
+            return settings
+
+        def _alarms(self, settings) -> None:
+            self.alarms = settings.get_value(alarmsmodel.ALARMS_KEY).unpack()
+            self.show_alarms()
+
+        def show_alarms(self) -> None:
+            now = datetime.datetime.now().astimezone()
+            rings = alarmsmodel.will_ring(self.alarms, now)
+            self.today.set_alarm(alarm_line(rings, now, timefmt.clock))
 
         # -- Days: the Journal's pages on Today -----------------------------------------
 

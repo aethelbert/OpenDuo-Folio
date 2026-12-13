@@ -523,7 +523,7 @@ pub fn shown_as(state: &mut DuoWc, eraser: bool) {
 /// What the pen would do at `at` on `output`.
 fn hand_at(state: &DuoWc, output: &str, at: Point<f64, Logical>, rubber: bool) -> Hand {
     use crate::pentool::{For, Tool};
-    if state.pen_menu_on(output) {
+    if state.pen_menu_on(output) || state.power_menu_up() || state.shot_takes(output, at) {
         return Hand::Points;
     }
     let pen = if state.annotate_on(output) {
@@ -563,8 +563,13 @@ fn tablet_focus(
     if state.laptop_takes(output) || state.trackpad_takes(output) {
         return None;
     }
-    // the pen's menu and a screenshot being drawn on are in front of every app
-    if state.pen_menu_on(output) || state.annotate_on(output) {
+    // the pen's menu, a screenshot being drawn on (or just taken) and the power menu are in front
+    // of every app
+    if state.pen_menu_on(output)
+        || state.annotate_on(output)
+        || state.power_menu_up()
+        || state.shot_takes(output, at)
+    {
         return None;
     }
     if state.output_by_name(output).is_some_and(|o| state.overview_on(&o)) {
@@ -594,6 +599,8 @@ pub fn compositor_takes(state: &DuoWc, output: &str, at: Point<f64, Logical>) ->
     // them (over the Journal a tap on an icon must not become ink).
     state.pen_menu_on(output)
         || state.annotate_on(output)
+        || state.power_menu_up()
+        || state.shot_takes(output, at)
         || state.osk_takes(output, at)
         || state.shade_takes(output, at)
         || state.dock_takes(output, at)
@@ -796,7 +803,8 @@ pub fn tip(state: &mut DuoWc, event: TipEv) {
                 p.rubber
             });
             // a screenshot being drawn on: the pen itself, with its pressure
-            if state.annotate_pen_down(&output, at, TabletToolEvent::pressure(&event), rubber) {
+            let over = state.power_menu_up() || state.shot_takes(&output, at);
+            if !over && state.annotate_pen_down(&output, at, TabletToolEvent::pressure(&event), rubber) {
                 PEN.with(|p| p.borrow_mut().sketching = true);
                 return;
             }

@@ -464,13 +464,17 @@ pub enum PowerPress {
     /// nothing more.
     Menu,
     /// A short press that went down within [`DOUBLE_PRESS_MS`] of the last one's
-    /// release: pressed twice (closed: the torch; open: the camera).
+    /// release: pressed twice ([`crate::powerkeys::Twice`]).
     Double,
+    /// Half of a screenshot ([`crate::powerkeys::Chord`]): the release does nothing more.
+    Taken,
 }
 
 /// Two short presses this close (the second one down this soon after the first one
-/// came up) are a double press.
-pub const DOUBLE_PRESS_MS: u32 = 400;
+/// came up) are a double press. On a lit phone the first one waits this long
+/// ([`crate::powerkeys`]), so it is not longer than it has to be: Android's is 300 ms from press to
+/// press.
+pub const DOUBLE_PRESS_MS: u32 = 300;
 
 /// Held this long (the key still down) the shell's power menu shows (Folio: restart, power
 /// off, lock), well before the PMIC's hardware reset.
@@ -482,6 +486,8 @@ pub struct PowerKey {
     pressed_at: Option<u32>,
     /// The menu showed for this press.
     menu: bool,
+    /// This press took a screenshot.
+    taken: bool,
     /// Bumped at every press: a menu timer from an earlier press is stale.
     pub generation: u64,
     /// When the last short press came up (a double press is near it).
@@ -492,18 +498,29 @@ impl PowerKey {
     /// The key went down at `time_ms` (the input event's clock).
     pub fn press(&mut self, time_ms: u32) {
         self.pressed_at = Some(time_ms);
-        self.menu = false;
+        (self.menu, self.taken) = (false, false);
         self.generation += 1;
     }
 
     /// The menu timer of press `generation` fired: whether the menu shows now (the key is
     /// still down, and it is that press).
     pub fn menu_due(&mut self, generation: u64) -> bool {
-        if generation != self.generation || self.pressed_at.is_none() || self.menu {
+        if generation != self.generation || self.pressed_at.is_none() || self.menu || self.taken {
             return false;
         }
         self.menu = true;
         true
+    }
+
+    /// Since when it is down, while it has done nothing yet.
+    pub fn held_since(&self) -> Option<u32> {
+        self.pressed_at.filter(|_| !self.menu && !self.taken)
+    }
+
+    /// This press was half of a screenshot: no menu, and its release does nothing.
+    pub fn take(&mut self) {
+        self.taken = true;
+        self.last_short_up = None;
     }
 
     /// The key came up at `time_ms`. The clock is libinput's millisecond clock,
@@ -512,6 +529,10 @@ impl PowerKey {
         if std::mem::take(&mut self.menu) {
             self.pressed_at = None;
             return PowerPress::Menu;
+        }
+        if std::mem::take(&mut self.taken) {
+            self.pressed_at = None;
+            return PowerPress::Taken;
         }
         match self.pressed_at.take() {
             None => PowerPress::Stray,
@@ -601,12 +622,14 @@ mod tests {
         assert_eq!(k.release(1370), PowerPress::Double);
         k.press(1500);
         assert_eq!(k.release(1560), PowerPress::Short); // a third starts again
-        k.press(2500); // too late after it
-        assert_eq!(k.release(2560), PowerPress::Short);
-        k.press(2700);
-        k.release(2700 + LONG_PRESS_MS + 1); // held: no double after it
-        k.press(2700 + LONG_PRESS_MS + 100);
-        assert_eq!(k.release(2700 + LONG_PRESS_MS + 160), PowerPress::Short);
+        k.press(1560 + DOUBLE_PRESS_MS); // too late by a hair: the first has acted
+        assert_eq!(k.release(1600 + DOUBLE_PRESS_MS), PowerPress::Short);
+        k.press(2700 + DOUBLE_PRESS_MS); // too late after it
+        assert_eq!(k.release(2760 + DOUBLE_PRESS_MS), PowerPress::Short);
+        k.press(5000);
+        k.release(5000 + LONG_PRESS_MS + 1); // held: no double after it
+        k.press(5000 + LONG_PRESS_MS + 100);
+        assert_eq!(k.release(5000 + LONG_PRESS_MS + 160), PowerPress::Short);
     }
 
     const BOTH: &[&str] = &["DSI-1", "DSI-2"];
@@ -694,6 +717,20 @@ mod tests {
         key.press(6000);
         assert!(!key.menu_due(old));
         assert_eq!(key.release(6100), PowerPress::Short);
+    }
+
+    #[test]
+    fn a_press_that_took_a_screenshot_does_nothing_more() {
+        let mut key = PowerKey::default();
+        key.press(1000);
+        assert_eq!(key.held_since(), Some(1000));
+        key.take();
+        assert_eq!(key.held_since(), None);
+        assert!(!key.menu_due(key.generation), "held on, no menu");
+        assert_eq!(key.release(2500), PowerPress::Taken);
+        // the next press is a first one again
+        key.press(2600);
+        assert_eq!(key.release(2700), PowerPress::Short);
     }
 
     #[test]

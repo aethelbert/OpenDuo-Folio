@@ -534,10 +534,9 @@ for `pen_input = all`.
 | `duoshell/dockmodel.py` | a desk's taskbar: pinned + running apps (pure) |
 | `duoshell/audioroute.py`, `duoshell/audioroutemodel.py` | a Bluetooth or USB output that connects becomes the output (`pactl subscribe`, then `pactl set-default-sink`; not during a call, then after it); WirePlumber falls back to the speaker when it goes (pure rules, `tests/test_audioroutemodel.py`) |
 | `duoshell/system.py` | WiFi / backlight / duo-posed readers and the helper call (pure parsers) |
-| `duoshell/torchmodel.py`, `icons/` | the flashlight (the power key pressed twice): the flash LED found, read, switched (pure, `tests/test_torchmodel.py`); the shell's own symbolic icons (a hicolor tree: an icon straight in a search path is not recoloured) |
+| `duoshell/torchmodel.py`, `icons/` | the flashlight: the flash LED found, read, switched (pure, `tests/test_torchmodel.py`); the shell's own symbolic icons (a hicolor tree: an icon straight in a search path is not recoloured) |
 | `duoshell/shellbus.py`, `org.duo2os.Shell.conf` | the administrator's remote on the system bus: duo-wc's shade opened / closed without a touch, root only (the decision pure, `tests/test_shellbus.py`); its bus policy |
 | `duoshell/notifications.py`, `duoshell/notifystore.py` | the notification daemon and banners; the notifications as data (pure) |
-| `duoshell/powerdouble.py` | the power key pressed twice: the flashlight or the camera app (pure, `tests/test_powerdouble.py`) |
 | `duoshell/chargerwatch.py` | the charger plugged in (kernel uevents): a closed phone's glance lights (`tests/test_chargerwatch.py`) |
 | `duoshell/locknotes.py` | the notifications on the lock screen: the shell's line to duo-lock and duo-lock's reading of it (pure, `tests/test_locknotes.py`) |
 | `duoshell/displayprompt.py`, `duoshell/displaymodel.py` | "Desktop or Mirror?" for a display plugged in (pure, `tests/test_displaymodel.py`) |
@@ -558,7 +557,8 @@ for `pen_input = all`.
 | `duoshell/emergencymodel.py` | emergency calls from the lock screen and the SIM PIN dialog: the numbers, the keypad, the lock's layout, the lock-shell wire (pure) |
 | `duoshell/dnd.py`, `duoshell/dndmodel.py` | do not disturb: the switch, Calls' ringer silenced through feedbackd's per-app profile; the exceptions (repeated callers, contacts) and their file (pure) |
 | `duoshell/calls.py`, `duoshell/callsmodel.py` | incoming calls: the screen lights, the lock screen's call card and its buttons, the strips' caller, silencing (Calls' objects on the session bus; duo-wc's `set_ring`); which call rings, aloud or silenced, the card, the shell-lock wire, the card's layout, the volume keys during a ring (pure) |
-| `duoshell/alarmsmodel.py` | a tap on a clock: how GNOME Clocks is opened on its Alarms page (pure) |
+| `duoshell/alarmsmodel.py` | which of GNOME Clocks' alarms will ring; a tap on a clock: how Clocks is opened on its Alarms page (pure, `tests/test_alarmsmodel.py`) |
+| `duoshell/timefmt.py` | the clock on 24 hours or with AM and PM (GNOME's `clock-format`, else the region's) and the dates in the language's order (pure but for the setting, `tests/test_timefmt.py`) |
 | `duoshell/location.py`, `duoshell/locationmodel.py` | geoclue's agent: the Location switch, the question for a sandboxed app; the switch and the answers (pure) |
 | `duoshell/proximity.py`, `duoshell/proximitymodel.py`, `tests/fake_call.py` | the proximity sensor during calls (ModemManager's calls, callaudiod's speaker, iio-sensor-proxy); which panels go dark, the far delay (pure); a fake call and sensor on the session bus |
 | `duoshell/screensaver.py`, `duoshell/screensavermodel.py` | org.freedesktop.ScreenSaver: apps' "keep the screen on" as duo-wc's idle hold, the portal started; the inhibitors, their holders, GetActive (pure) |
@@ -672,7 +672,7 @@ licences: CC BY-SA 3.0 (Jakub Steiner; Amber by David Lapshin; see
 
 ## Opening the alarms from a clock (2026-11-08)
 
-A tap on the status bar's clock opens
+A tap on the home screen's clock, or on the next alarm under it, opens
 GNOME Clocks on its **Alarms** page, on that panel (`alarmsmodel.py`,
 `Shell.open_alarms`). Clocks 48 has no option, D-Bus method or exported
 action for a page (its "set-page" / Alt+2 is a widget action, not on the

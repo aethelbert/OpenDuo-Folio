@@ -80,6 +80,9 @@ pub const WAIT_GAP: f64 = 6.0;
 pub const WAIT_LINE: f64 = 8.0;
 /// The time's text size.
 pub const CLOCK_TEXT: f64 = 15.0;
+/// AM or PM under the time (a strip down a side), and the line it takes.
+const HALF_TEXT: f64 = 11.0;
+const HALF_LINE: f64 = 13.0;
 /// How far along the strip a finger goes before it moves the apps (the Surface Duo's dock: "how
 /// you can swipe the icons from one side to the other"); from there they follow it.
 pub const SLIDE_MIN: f64 = 24.0;
@@ -694,12 +697,18 @@ enum Piece {
     Clock,
 }
 
-/// How long the time is along the strip.
-fn clock_len(edge: Edge) -> f64 {
-    if across(edge) {
-        48.0
-    } else {
-        22.0
+/// The time in two: "5:55" and "PM"; on 24 hours the second is empty.
+fn clock_halves(clock: &str) -> (&str, &str) {
+    clock.split_once(' ').unwrap_or((clock, ""))
+}
+
+/// How long the time is along the strip: AM or PM goes after it across, under it down a side.
+fn clock_len(edge: Edge, clock: &str) -> f64 {
+    match (across(edge), clock_halves(clock).1.is_empty()) {
+        (true, true) => 48.0,
+        (true, false) => 74.0,
+        (false, true) => 22.0,
+        (false, false) => 22.0 + HALF_LINE,
     }
 }
 
@@ -712,7 +721,8 @@ fn pieces(edge: Edge, status: &Status) -> Vec<(f64, Piece)> {
         Link::None => None,
     };
     let gap = if across(edge) { 10.0 } else { 8.0 };
-    let mut out = vec![(clock_len(edge) + if across(edge) { 8.0 } else { 10.0 }, Piece::Clock)];
+    let clock = clock_len(edge, &status.clock);
+    let mut out = vec![(clock + if across(edge) { 8.0 } else { 10.0 }, Piece::Clock)];
     out.extend(status.battery.map(|p| (GLYPH + gap, Piece::Glyph(battery_glyph(p)))));
     out.extend(link.map(|g| (GLYPH + gap - if across(edge) { 4.0 } else { 0.0 }, Piece::Glyph(g))));
     out
@@ -945,15 +955,25 @@ pub fn view(
         hits.push((whole, Hit::Status));
         let mut d = 4.0;
         for (step, piece) in pieces(edge, status) {
-            items.push(match piece {
-                Piece::Glyph(g) => image(centred(from_end(d, GLYPH), GLYPH), glyph_key(g)),
-                Piece::Clock => Item::Text {
-                    rect: from_end(d, clock_len(edge)),
-                    text: status.clock.clone(),
-                    size: CLOCK_TEXT,
-                    colour: look.fg,
-                },
-            });
+            match piece {
+                Piece::Glyph(g) => {
+                    items.push(image(centred(from_end(d, GLYPH), GLYPH), glyph_key(g)));
+                }
+                Piece::Clock => {
+                    let long = clock_len(edge, &status.clock);
+                    let mut text = |d: f64, len: f64, text: &str, size: f64| {
+                        let (rect, text) = (from_end(d, len), text.to_owned());
+                        items.push(Item::Text { rect, text, size, colour: look.fg });
+                    };
+                    match clock_halves(&status.clock) {
+                        (hm, half) if !across(edge) && !half.is_empty() => {
+                            text(d, long - HALF_LINE, hm, CLOCK_TEXT);
+                            text(d + long - HALF_LINE, HALF_LINE, half, HALF_TEXT);
+                        }
+                        _ => text(d, long, &status.clock, CLOCK_TEXT),
+                    }
+                }
+            }
             d += step;
         }
         if icons > 0 {
@@ -2013,6 +2033,41 @@ mod tests {
     /// The dots for waiting notifications among `items`.
     fn dots(items: &[Item]) -> usize {
         items.iter().filter(|i| matches!(i, Item::Box { radius, .. } if *radius == 3.5)).count()
+    }
+
+    #[test]
+    fn am_and_pm_go_after_the_time_across_and_under_it_down_a_side() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
+        let s = Status { clock: "12:55 PM".into(), ..status() };
+        let texts = |edge, size| -> Vec<(String, Rect)> {
+            let (items, _) =
+                view(edge, size, &layout_one(edge, size, Part::End, 0), &[], &s, &look, &ak, &gk);
+            let text = |i: &Item| match i {
+                Item::Text { rect, text, .. } => Some((text.clone(), *rect)),
+                _ => None,
+            };
+            let texts: Vec<_> = items.iter().filter_map(text).collect();
+            // the battery and the network stay clear of it
+            for (key, r) in images(&items) {
+                for (text, t) in &texts {
+                    let apart = r.x + r.w <= t.x || t.x + t.w <= r.x || r.y + r.h <= t.y || t.y + t.h <= r.y;
+                    assert!(apart, "{key} on {text}: {r:?} {t:?}");
+                }
+            }
+            texts
+        };
+        let across = texts(Edge::Bottom, (538.0, 757.0));
+        assert_eq!(across.len(), 1);
+        assert_eq!(across[0].0, "12:55 PM");
+        assert!(across[0].1.w >= 70.0 && across[0].1.x + across[0].1.w <= 538.0);
+        let down = texts(Edge::Right, (757.0, 538.0));
+        assert_eq!(down.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["12:55", "PM"]);
+        assert!(down[1].1.y >= down[0].1.y + down[0].1.h - 1e-9, "{down:?}");
+        // what it is longer than a status on 24 hours is kept free of apps
+        assert!(waiting_extra(Edge::Bottom, &s, 0) > 0.0);
+        assert_eq!(waiting_extra(Edge::Bottom, &status(), 0), 0.0);
+        assert_eq!(waiting_extra(Edge::Right, &s, 0), 0.0, "it fits");
     }
 
     /// The status with `n` apps' notifications waiting.

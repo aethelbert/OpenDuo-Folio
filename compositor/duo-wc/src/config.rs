@@ -12,6 +12,10 @@
 //! idle_inhibit = on         # off: idle inhibitors (a video) and the shell's idle hold do not count
 //! touch_wake = off          # on: a touch on a dark screen wakes it (the touch is not delivered)
 //! power_key_suspend = off   # on: the power key also suspends the phone (WiFi drops!)
+//! power_twice_open = camera # the power key pressed twice on an open phone (crate::powerkeys):
+//!                           # off | torch | camera | screenshot | dnd | play | tasks | apps |
+//!                           # app:NAME.desktop
+//! power_twice_shut = torch  # ... and on a shut one: off | torch | dnd | play
 //! full_redraw = off         # on: every frame is drawn whole (no damage reuse; diagnostics)
 //! scanout = on              # off: never scan client buffers out on planes (diagnostics)
 //! edge_swipe = on           # on: a swipe up from a panel's bottom edge is the shell's
@@ -131,6 +135,9 @@ pub struct Config {
     /// phone. Off by default: the phone is reached over WiFi, and an unattended
     /// suspend loses it.
     pub power_key_suspend: bool,
+    /// What the power key does pressed twice (`power_twice_open`, `power_twice_shut`,
+    /// [`crate::powerkeys::Twice`]).
+    pub power_twice: crate::powerkeys::Choices,
     /// Draw every frame whole, never reusing an older buffer's content (damage
     /// tracking off). A diagnostic switch for picture glitches.
     pub full_redraw: bool,
@@ -223,6 +230,7 @@ impl Default for Config {
             idle_inhibit: true,
             touch_wake: false,
             power_key_suspend: false,
+            power_twice: crate::powerkeys::Choices::default(),
             full_redraw: false,
             scanout: true,
             edge_swipe: true,
@@ -325,6 +333,20 @@ impl Config {
                     config.power_key_suspend = parse_switch(value).ok_or_else(|| {
                         format!("line {}: power_key_suspend is on or off, not {value}", number + 1)
                     })?;
+                }
+                "power_twice_open" => {
+                    config.power_twice.open = crate::powerkeys::Twice::parse(value)
+                        .ok_or_else(|| format!("line {}: power_twice_open is not {value}", number + 1))?;
+                }
+                "power_twice_shut" => {
+                    config.power_twice.shut = crate::powerkeys::Twice::parse(value)
+                        .filter(|t| t.works_shut())
+                        .ok_or_else(|| {
+                            format!(
+                                "line {}: power_twice_shut is off, torch, dnd or play, not {value}",
+                                number + 1
+                            )
+                        })?;
                 }
                 "back_swipe" => {
                     config.back_swipe = BackSwipe::parse(value).ok_or_else(|| {
@@ -671,6 +693,13 @@ mod tests {
     fn the_pen_settings() {
         let c = Config::default();
         assert_eq!(c.pen.button, crate::tablet::PenButton::Menu);
+        use crate::powerkeys::Twice;
+        let c = Config::parse("power_twice_open = app:foot.desktop\npower_twice_shut = play\n").unwrap();
+        assert_eq!(c.power_twice.open, Twice::App("foot.desktop".into()));
+        assert_eq!(c.power_twice.shut, Twice::Play);
+        assert_eq!(Config::parse("").unwrap().power_twice, crate::powerkeys::Choices::default());
+        assert!(Config::parse("power_twice_shut = camera\n").is_err(), "nothing to see on a shut phone");
+        assert!(Config::parse("power_twice_open = lights\n").is_err());
         let c = Config::parse("pen_button = right_click\n").unwrap();
         assert_eq!(c.pen.button, crate::tablet::PenButton::RightClick);
         assert!(c.pen.dot);

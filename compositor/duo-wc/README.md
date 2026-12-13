@@ -968,28 +968,17 @@ notifications, dock, lock screen client, the overview's card labels) is
   full of touches). `touch_wake = on` (config, or `duoctl set_touch_wake on`)
   makes a touch on a dark SCREEN wake it; the waking touch is not delivered.
 - **Power key** (KEY_POWER from `pmic_pwrkey`, the PMIC's PON). A short press
-  (released within 1 s) switches the screen off if anything is lit, otherwise
-  on (while a call rings aloud the first press silences it instead: "Ring
-  hold" above). Long presses are not bound at all (the PMIC's hardware reset lives
-  there); the key never reaches a client. logind must leave the key alone: its
+  switches the screen off if anything is lit, otherwise on (while a call rings
+  aloud the first press silences it instead: "Ring hold" above). Held for 0.7 s
+  it brings the power menu, with volume down it takes a screenshot, and pressed
+  twice it does what the owner chose ("The power key's presses" below). The key
+  never reaches a client. logind must leave the key alone: its
   default `HandlePowerKey=poweroff` would shut the phone down on every press,
   so `install.sh` installs `/etc/systemd/logind.conf.d/50-duo-wc-power-key.conf`
   (`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=ignore`) and reloads
   logind. `power_key_suspend = on` would also suspend the phone after the
   panels go off (`systemctl suspend`; it needs polkit to allow the duo-wc user,
   and the WiFi link drops): **off by default and not tried on the phone**.
-  **Pressed twice** (2026-11-21, as the Duo's Android did; `power::PowerKey`:
-  a second short press that goes down within 400 ms of the first one's
-  release): the first press still acts at once (the screen off or on), the
-  second is not a press of its own; duo-wc says `{"event": "power_double",
-  "action": "torch"|"camera"}` (`ambient::double_action`: the phone
-  `closed`, the flashlight; open in any posture, the camera) and the shell
-  does it. For the torch a closed, dark phone shows the glance; for the
-  camera the panels come on (a locked phone opens it behind the lock: the
-  owner unlocks first, there is no camera over the lock screen). **Tried
-  on the phone** (2026-11-21, the owner's finger, phone folded closed): the
-  flashlight on, then off, each time with the glance lit. The camera on an
-  open phone is not tried yet.
 - **Poses** (`pose.rs`, pure; `duoctl set_pose`):
   - `dual`: two separate panels (the start).
   - `single DSI-1|DSI-2`: the other panel off, its windows moved onto the one
@@ -1691,7 +1680,8 @@ It leaves by itself after 8 s with the pen away.
   apps'. Pen kinds, pressure, the eraser, the lasso (round ink, then drag it)
   and undo work on it; the strokes are `src/sketch.rs`. *Done* writes
   `~/Pictures/Screenshots/Screenshot from <date>.png` and puts the picture in
-  the clipboard; *Discard* drops it. The screen going dark or locking keeps
+  the clipboard; *Discard* drops it (*Cancel*, where the picture is in a file
+  already: the one from the keys, which covers both panels). The screen going dark or locking keeps
   what was drawn. A finger draws only where there is no pen for it.
 - **Events**: `pen_tool` (and in `subscribe`'s answer), `pen_undo`; to trusted
   subscribers `screenshot_saved` (`path`, `copied`) and `screenshot_failed`.
@@ -1707,6 +1697,55 @@ It leaves by itself after 8 s with the pen away.
   kept and pasted into a GTK app. The lasso and the themes in the simulator
   only. Not tried: a real pen in a hand, another drawing app's eraser and
   undo.
+
+### The power key's presses (2026-12-13)
+
+| | What happens |
+|---|---|
+| pressed | the screen off, or on |
+| **held** for 0.7 s | the **power menu**: Lock, Screenshot, Restart, Power off |
+| **with volume down** | a **screenshot** |
+| **twice**, the phone open | `power_twice_open` (default `camera`) |
+| **twice**, the phone shut | `power_twice_shut` (default `torch`) |
+
+- **The power menu** (`src/powermenu.rs`) is duo-wc's own: four large buttons on
+  a sheet in the theme, on the panel in use, both panels dimmed behind it. A tap
+  beside it or Escape puts it away, and so does the power key with the screen. On a locked phone it has only
+  Restart and Power off. Both tell the shell first (`power_action`), which puts
+  the Journal's ink on the disk, and go half a second later.
+- **The screenshot** (`src/shotcard.rs`, `src/powerkeys.rs` `Chord`) is of every
+  lit panel, joined as they lie. The keys go down together or one after the
+  other, as on Android: volume down up to 400 ms first, or power up to 600 ms
+  first. Then neither key does anything else: the volume stays, the screen stays
+  on, no menu. (Volume down alone therefore acts 150 ms later.) The picture is in `~/Pictures/Screenshots` and the clipboard at
+  once. A card by the hardware's bottom edge shows it for 6 s: **Annotate** (or
+  a tap on the picture) opens it on the panels it is of, with the pen's tools
+  ("The pen's menu" above), and *Done* writes the same file again; **Delete**
+  puts it in the bin; a swipe sends the card off. On a locked phone the picture
+  is kept, without a card.
+- **Twice** is a second press within 300 ms of the first one's release. On an
+  open phone the first press therefore waits that long before the screen goes
+  off; on a dark or shut one it acts at once. `power_twice_open` is `camera`,
+  `torch`, `screenshot`, `dnd`, `play`, `tasks` (multitasking), `apps` (the app
+  drawer), `app:NAME.desktop` or `off`; `power_twice_shut` is `torch`, `dnd`,
+  `play` or `off`, as a shut phone has no screen to show anything on. `camera`
+  is the first camera app installed (`CAMERAS`); without one the shell says so.
+  A lock without a PIN is opened for it, one with a PIN stays. Settings >
+  Buttons sets both.
+- **Requests** (privileged; `duoctl` has them): `take_screenshot`, `power_menu`,
+  `set_power_twice` (`open`, `shut`), `set_clock` (`hours`: 12 or 24, how the
+  taskbar writes the time; the shell sends it). `get_state` has `shot`,
+  `power_menu` and `power_twice`. **Events** to trusted subscribers:
+  `power_action` (`action`: `lock`, `reboot`, `poweroff`), `no_camera`;
+  `screenshot_saved` carries `quiet` when the card shows it already.
+- Tried (2026-12-13) on the phone side by side, with a scripted key device and
+  scripted touches: both orders of the keys, Delete, Annotate with a stroke and
+  Done, the menu and its Lock, the menu and a screenshot on a locked phone
+  (without a PIN), a single press, the double press open (lit and dark), the
+  torch on and off with the phone told it is shut, a choice changed in Settings.
+  Stacked, the seven themes, and the other choices in the simulator only. Not
+  tried: the real keys under a finger, a really folded phone, Restart and Power
+  off from the menu, an installed camera app, a lock with a PIN.
 
 ### X11 apps (Xwayland, 2026-11-16)
 
@@ -2363,7 +2402,7 @@ for a back, `to`. `force_close_request` (`window`, `app_id`, `title`,
 (`id`) its end (answered, timed out); `ring_silence` (`key`: `power`) that
 the power key silenced a call ringing aloud; `pen_button` (`press`: `click`,
 `double_click`, `hold`; `output`, null while dark; `locked`) the pen's top
-button ("The pen" above). duo-wc compares a snapshot after every turn of its event
+button ("The pen" above); the power key's are in "The power key's presses". duo-wc compares a snapshot after every turn of its event
 loop with the last one it sent, so nothing is missed whatever caused it, and
 nothing is sent while nothing changes. A window is `wide` when it spans both
 panels, also while Folio's keyboard holds it on the upper one, or is on an

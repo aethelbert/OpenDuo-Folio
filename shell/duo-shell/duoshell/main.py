@@ -38,9 +38,9 @@ from . import (  # noqa: E402
     oskpolicy,
     overviewlabels,
     overviewmodel,
-    powerdouble,
     status,
     system,
+    timefmt,
     trust,
     wc,
 )  # noqa: E402
@@ -1070,10 +1070,9 @@ class Shell:
             # (the screen stayed as it was; duo-wc's ring is silent now).
             if self.calls is not None:
                 self.calls.silence("power key")
-        elif event == "power_double":
-            # duo-wc's power key pressed twice (powerdouble.py): closed, the
-            # flashlight; open, the camera.
-            self.power_double(powerdouble.action(message))
+        elif event == "no_camera":
+            # duo-wc's power key pressed twice (its crate::powerkeys): nothing to open
+            self.no_camera()
 
     def glance_closed(self, why):
         """Light a closed phone's spine (duo-wc's glance) for a few seconds, as a press of
@@ -1083,41 +1082,15 @@ class Shell:
         except (OSError, RuntimeError, ValueError) as e:
             log("glance for %s: %s" % (why, e))
 
-    def power_double(self, action):
-        from . import torchmodel
-
-        if action == "torch":
-            led = torchmodel.find()
-            value = powerdouble.torch_value(torchmodel.read(led))
-            if value is None:
-                log("power key twice: no flashlight to switch")
-                return
-            log("power key twice: flashlight %s" % ("on" if value else "off"))
-            torchmodel.write(led, value)
-        elif action == "camera":
-
-            def installed(desktop_id):
-                try:
-                    return Gio.DesktopAppInfo.new(desktop_id) is not None
-                except TypeError:
-                    return False
-
-            desktop_id = powerdouble.camera_app(installed)
-            if desktop_id is None:
-                log("power key twice: no camera app")
-                self.notifications.post(
-                    "No camera app",
-                    "Pressing the power key twice opens the camera. Install GNOME Snapshot to use it.",
-                    icon="camera-photo-symbolic",
-                )
-                return
-            log("power key twice: %s" % desktop_id)
-            info = Gio.DesktopAppInfo.new(desktop_id)
-            display = Gdk.Display.get_default()
-            try:
-                info.launch([], display.get_app_launch_context())
-            except GLib.Error as e:
-                log("cannot start %s: %s" % (desktop_id, e.message))
+    def no_camera(self):
+        # one notice, however often the key is pressed
+        self.no_camera_id = self.notifications.post(
+            "No camera app",
+            "Pressing the power key twice opens the camera, and there is none yet. Install one "
+            "(GNOME's is called Snapshot), or choose something else in Settings, Buttons.",
+            icon="camera-photo-symbolic",
+            replaces_id=getattr(self, "no_camera_id", 0),
+        )
 
     def edge_swipe(self, message):
         """duo-wc's edge gestures (see the README's gesture map): the shade, the dock and the
@@ -1496,6 +1469,7 @@ def start_lock(channel=None):
         return None
     env = trust.child_env(fd)
     env[trust.PARENT_ENV] = str(os.getpid())  # duo-lock ends with this shell (die_with_parent)
+    env[timefmt.ENV] = timefmt.chosen() or "auto"
     fds = [fd]
     if channel is not None:
         env[channel.ENV] = str(channel.child_fd)

@@ -8,15 +8,18 @@
 //!   here too: kind, ink, width, the eraser, the lasso, undo. The pen's eraser end rubs out
 //!   whatever is chosen. A finger presses the buttons; it draws only where there is no pen for it
 //!   (opened without one), or where the owner lets fingers write.
-//! - **The other panel** stays its apps': one can copy from there.
+//! - **The other panel** stays its apps': one can copy from there. A screenshot by the keys
+//!   ([`crate::shotcard`]) has both lit panels on it, and is drawn on on both at once, each in its
+//!   place, with one set of buttons and one undo; Done puts it in place of the file that was
+//!   written when it was taken, and Cancel leaves that as it is.
 //! - **Nothing is lost by accident**: the screen going dark or being locked keeps what was drawn,
 //!   as Done does (a picture nobody drew on is dropped).
 //! - The picture of an app is the owner's own doing, as any screenshot: an app has no say here,
 //!   and work apps' rules against it (docs/hardware/android.md) are theirs to keep.
 //!
 //! Told to trusted subscribers: `{"event":"screenshot_saved","path":...,"copied":true}` (the
-//! shell says so in a notification), `{"event":"screenshot_failed","error":...}`. The strokes
-//! are [`crate::sketch`].
+//! shell says so in a notification; `"quiet":true`: [`crate::shotcard`] shows it),
+//! `{"event":"screenshot_failed","error":...}`. The strokes are [`crate::sketch`].
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -68,6 +71,7 @@ pub const PNG: &str = "image/png";
 /// A button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Do {
+    /// Throw the picture away, or only what was drawn on one that is in its file already.
     Discard,
     Undo,
     Done,
@@ -95,6 +99,7 @@ pub fn view(
     size: (f64, f64),
     pressed: Option<Do>,
     can_undo: bool,
+    kept: bool,
     p: &Palette,
     glyph: &dyn Fn(Glyph, Rgb) -> String,
 ) -> Vec<Item> {
@@ -113,6 +118,7 @@ pub fn view(
     ];
     for (what, rect) in buttons {
         let (g, text) = match what {
+            Do::Discard if kept => (Glyph::Cross, "Cancel"),
             Do::Discard => (Glyph::Bin, "Discard"),
             Do::Undo => (Glyph::Undo, "Undo"),
             Do::Done => (Glyph::Check, "Done"),
@@ -176,11 +182,18 @@ enum Doing {
     Moving((f32, f32), (f32, f32)),
 }
 
-/// The picture while it is there.
-struct On {
-    output: String,
-    size: (i32, i32),
-    rgba: Arc<Vec<u8>>,
+/// A panel's picture as it was taken.
+#[derive(Clone)]
+pub struct Shot {
+    pub output: String,
+    pub size: (i32, i32),
+    /// RGBA.
+    pub rgba: Arc<Vec<u8>>,
+}
+
+/// A panel's picture being drawn on.
+struct Sheet {
+    shot: Shot,
     picture: MemoryRenderBuffer,
     /// The ink that stays, and what the pen is drawing (or moving) now.
     done: MemoryRenderBuffer,
@@ -190,13 +203,28 @@ struct On {
     live_area: Area,
     sketch: Sketch,
     doing: Doing,
+    items: Vec<Item>,
+}
+
+/// The picture while it is there: a panel's, or both's.
+struct On {
+    sheets: Vec<Sheet>,
+    /// The sheet the pen (or the finger) draws on.
+    at: usize,
+    /// The sheet with the buttons.
+    bar: usize,
+    /// On which sheet each thing that can be undone was done, in order.
+    turns: Vec<usize>,
+    /// The sheets lie side by side (or one above the other).
+    across: bool,
+    /// The file the picture is in already: Done writes over it.
+    file: Option<PathBuf>,
     /// The pen brought it or drew on it: fingers (the hand it is held with) do not draw.
     by_pen: bool,
     /// A finger that went down on a button (none any more: it slid off).
     pressed: Option<(u32, Option<Do>)>,
     /// A finger drawing.
     finger: Option<u32>,
-    items: Vec<Item>,
 }
 
 /// The state.
@@ -206,6 +234,63 @@ pub struct Annotate {
     on: Option<On>,
     /// The last picture done, as PNG: what the clipboard gives out.
     copied: Option<Arc<Vec<u8>>>,
+    /// The last picture's writer: the next waits for it (the same file may be written twice).
+    writer: Option<std::thread::JoinHandle<()>>,
+    /// The last one thrown away: not for the clipboard, should it be written only now.
+    binned: Option<PathBuf>,
+}
+
+impl Sheet {
+    fn new(shot: Shot) -> Sheet {
+        let size = shot.size;
+        let opaque = Some(vec![Rectangle::<i32, Buffer>::from_size(size.into())]);
+        let picture =
+            MemoryRenderBuffer::from_slice(&shot.rgba, Fourcc::Abgr8888, size, 1, Transform::Normal, opaque);
+        Sheet {
+            shot,
+            picture,
+            done: ink_buffer(size),
+            live: ink_buffer(size),
+            live_covers: 1.0,
+            live_by: (0.0, 0.0),
+            live_area: Area::default(),
+            sketch: Sketch::default(),
+            doing: Doing::Nothing,
+            items: Vec::new(),
+        }
+    }
+}
+
+impl On {
+    /// Whether anything is drawn (or being drawn).
+    fn drawn(&self) -> bool {
+        self.sheets.iter().any(|s| !s.sketch.strokes.is_empty() || matches!(s.doing, Doing::Drawing(..)))
+    }
+
+    fn busy(&self) -> bool {
+        self.sheets.iter().any(|s| !matches!(s.doing, Doing::Nothing))
+    }
+
+    /// The pen lifted: what it did is one thing to undo.
+    fn up(&mut self) {
+        if let Some(sheet) = self.sheets.get_mut(self.at) {
+            let before = sheet.sketch.steps();
+            sheet.up();
+            if sheet.sketch.steps() > before {
+                self.turns.push(self.at);
+            }
+        }
+    }
+
+    fn undo(&mut self) {
+        self.up();
+        let Some(sheet) = self.turns.pop().and_then(|i| self.sheets.get_mut(i)) else {
+            return;
+        };
+        if let Some(area) = sheet.sketch.undo() {
+            sheet.redraw(area, &[]);
+        }
+    }
 }
 
 /// An empty picture of `size`, to draw ink in.
@@ -232,7 +317,11 @@ impl Annotate {
     pub fn summary(&self) -> serde_json::Value {
         match &self.on {
             None => serde_json::Value::Null,
-            Some(on) => serde_json::json!({ "output": on.output, "strokes": on.sketch.strokes.len() }),
+            Some(on) => serde_json::json!({
+                "output": on.sheets.first().map(|s| &s.shot.output),
+                "outputs": on.sheets.iter().map(|s| &s.shot.output).collect::<Vec<_>>(),
+                "strokes": on.sheets.iter().map(|s| s.sketch.strokes.len()).sum::<usize>(),
+            }),
         }
     }
 
@@ -245,13 +334,15 @@ impl Annotate {
         elements: &mut Vec<Element>,
     ) {
         let name = output.name();
-        let (Some(on), Some(panel)) = (self.on.as_ref().filter(|on| on.output == name), panel) else {
+        let busy = self.on.as_ref().is_some_and(|on| on.busy());
+        let sheet = self.on.as_ref().and_then(|on| on.sheets.iter().find(|s| s.shot.output == name));
+        let (Some(on), Some(panel)) = (sheet, panel) else {
             return;
         };
         let scale = output.current_scale().fractional_scale();
-        let at = fit(on.size, panel, scale);
+        let at = fit(on.shot.size, panel, scale);
         let mut front = Vec::new();
-        if matches!(on.doing, Doing::Nothing) {
+        if !busy {
             let key = format!("annotate/{name}");
             front.extend(self.painter.elements(renderer, &key, &on.items, scale, None));
         }
@@ -261,7 +352,7 @@ impl Annotate {
             (&on.picture, 1.0, (0.0, 0.0)),
         ];
         for (buffer, alpha, by) in layers {
-            front.extend(layer(renderer, buffer, on.size, at, scale, alpha, by));
+            front.extend(layer(renderer, buffer, on.shot.size, at, scale, alpha, by));
         }
         if at.w + 1.0 < panel.0 || at.h + 1.0 < panel.1 {
             let all = Rect::new(0.0, 0.0, panel.0, panel.1);
@@ -321,10 +412,10 @@ fn layer(
     .map(Element::Icon)
 }
 
-impl On {
+impl Sheet {
     /// The ink of what is being drawn taken away.
     fn live_clear(&mut self) {
-        let (size, area) = (self.size, std::mem::take(&mut self.live_area));
+        let (size, area) = (self.shot.size, std::mem::take(&mut self.live_area));
         ink(&mut self.live, |px| sketch::wipe(px, size, area));
         self.live_by = (0.0, 0.0);
         self.live_covers = 1.0;
@@ -332,7 +423,7 @@ impl On {
 
     /// `area` of the ink that stays drawn anew, without the strokes `but`.
     fn redraw(&mut self, area: Area, but: &[usize]) {
-        let (size, strokes) = (self.size, &self.sketch.strokes);
+        let (size, strokes) = (self.shot.size, &self.sketch.strokes);
         ink(&mut self.done, |px| {
             let those = strokes.iter().enumerate().filter(|(i, _)| !but.contains(i)).map(|(_, s)| s);
             sketch::redraw(px, size, area, those)
@@ -354,7 +445,8 @@ impl On {
             }
             Tool::Lasso if self.sketch.chosen_area().has(x, y) => {
                 // what it took, lifted off the rest
-                let (area, chosen, size) = (self.sketch.chosen_area(), self.sketch.chosen.clone(), self.size);
+                let (area, chosen) = (self.sketch.chosen_area(), self.sketch.chosen.clone());
+                let size = self.shot.size;
                 self.redraw(area, &chosen);
                 let lifted: Vec<&Stroke> =
                     chosen.iter().filter_map(|&i| self.sketch.strokes.get(i)).collect();
@@ -377,7 +469,7 @@ impl On {
 
     /// It moved there. `loop_ink`: the lasso's line.
     fn moved(&mut self, (x, y, p): sketch::Spot, reach: f32, loop_ink: &Stroke) {
-        let size = self.size;
+        let size = self.shot.size;
         match &mut self.doing {
             Doing::Nothing => {}
             Doing::Drawing(stroke, drawn) => {
@@ -415,7 +507,7 @@ impl On {
         match std::mem::take(&mut self.doing) {
             Doing::Nothing => return,
             Doing::Drawing(stroke, _) => {
-                let (size, area) = (self.size, stroke.area());
+                let (size, area) = (self.shot.size, stroke.area());
                 ink(&mut self.done, |px| sketch::lay(px, size, area, &stroke));
                 self.sketch.add(stroke);
             }
@@ -434,7 +526,12 @@ impl On {
 impl DuoWc {
     /// Whether a screenshot is being drawn on on `output` (every touch there is its).
     pub fn annotate_on(&self, output: &str) -> bool {
-        self.annotate.on.as_ref().is_some_and(|on| on.output == output)
+        self.annotate.on.as_ref().is_some_and(|on| on.sheets.iter().any(|s| s.shot.output == output))
+    }
+
+    /// Whether one is being drawn on anywhere.
+    pub fn annotate_up(&self) -> bool {
+        self.annotate.on.is_some()
     }
 
     /// Take `output`'s picture and draw on it.
@@ -449,42 +546,67 @@ impl DuoWc {
             return;
         }
         self.pen_menu_gone("a screenshot");
+        self.shot_gone();
+        match self.take_shots(&[output.to_owned()]) {
+            Ok(shots) => self.annotate_open(shots, true, None, by_pen),
+            Err(err) => self.annotate_failed(&err.to_string()),
+        }
+    }
+
+    /// The panels' pictures, as they are now.
+    pub fn take_shots(&mut self, outputs: &[String]) -> anyhow::Result<Vec<Shot>> {
         let started = std::time::Instant::now();
-        let (w, h, rgba) = match self.screenshot(output) {
-            Ok(picture) => picture,
-            Err(err) => {
-                warn!(output, %err, "no screenshot to draw on");
-                let event = serde_json::json!({ "event": "screenshot_failed", "error": err.to_string() });
-                crate::ipc::broadcast_trusted(self, &event);
-                return;
-            }
-        };
-        let size = (w, h);
-        let opaque = Some(vec![Rectangle::<i32, Buffer>::from_size((w, h).into())]);
-        let picture =
-            MemoryRenderBuffer::from_slice(&rgba, Fourcc::Abgr8888, size, 1, Transform::Normal, opaque);
-        info!(output, w, h, ms = started.elapsed().as_millis() as u64, "a screenshot to draw on");
+        let mut shots = Vec::new();
+        for output in outputs {
+            let (w, h, rgba) = self.screenshot(output)?;
+            shots.push(Shot { output: output.clone(), size: (w, h), rgba: Arc::new(rgba) });
+        }
+        info!(?outputs, ms = started.elapsed().as_millis() as u64, "a screenshot");
+        Ok(shots)
+    }
+
+    /// Say that there is no picture.
+    pub fn annotate_failed(&mut self, err: &str) {
+        warn!(err, "no screenshot");
+        let event = serde_json::json!({ "event": "screenshot_failed", "error": err });
+        crate::ipc::broadcast_trusted(self, &event);
+    }
+
+    /// Draw on these pictures, each on its panel (`across`: they lay side by side when they were
+    /// taken); `file`: where they are written already.
+    pub fn annotate_open(&mut self, shots: Vec<Shot>, across: bool, file: Option<PathBuf>, by_pen: bool) {
+        if shots.is_empty() {
+            return;
+        }
         // a pen taken up for a new picture writes
         self.pens.shot.tool = Tool::Draw;
+        let front = self.keys_panel();
+        let bar = shots.iter().position(|s| s.output == front).unwrap_or(0);
         self.annotate.on = Some(On {
-            output: output.to_owned(),
-            size,
-            rgba: Arc::new(rgba),
-            picture,
-            done: ink_buffer(size),
-            live: ink_buffer(size),
-            live_covers: 1.0,
-            live_by: (0.0, 0.0),
-            live_area: Area::default(),
-            sketch: Sketch::default(),
-            doing: Doing::Nothing,
+            across,
+            sheets: shots.into_iter().map(Sheet::new).collect(),
+            at: 0,
+            bar,
+            turns: Vec::new(),
+            file,
             by_pen,
             pressed: None,
             finger: None,
-            items: Vec::new(),
         });
         self.events_dirty = true;
         self.queue_redraw_all();
+    }
+
+    /// Whether the pictures' panels are side by side (else one above the other).
+    pub fn shots_across(&self, shots: &[Shot]) -> bool {
+        let places: Vec<_> = shots
+            .iter()
+            .filter_map(|s| self.output_by_name(&s.output).and_then(|o| self.space.output_geometry(&o)))
+            .collect();
+        match places.as_slice() {
+            [a, b, ..] => (a.loc.x - b.loc.x).abs() >= (a.loc.y - b.loc.y).abs(),
+            _ => true,
+        }
     }
 
     /// Put the picture away; `keep`: into its file and the clipboard, with its ink.
@@ -493,7 +615,8 @@ impl DuoWc {
             return;
         };
         on.up();
-        info!(why, keep, strokes = on.sketch.strokes.len(), "the screenshot drawn on is done");
+        let drawn = on.drawn();
+        info!(why, keep, drawn, panels = on.sheets.len(), "the screenshot drawn on is done");
         if let Some((slot, _)) = on.pressed {
             self.touch_slots.remove(&slot);
         }
@@ -502,46 +625,101 @@ impl DuoWc {
         }
         self.events_dirty = true;
         self.queue_redraw_all();
-        if keep {
-            self.annotate_keep(on.rgba, on.size, on.sketch.strokes);
+        // one that is in its file already and has nothing on it stays as it is
+        if keep && (drawn || on.file.is_none()) {
+            let parts = on.sheets.into_iter().map(|s| (s.shot, s.sketch.strokes)).collect();
+            self.annotate_keep(parts, on.across, on.file, false);
         }
     }
 
-    /// Write the picture with its ink to a file, in a thread; then say so.
-    fn annotate_keep(&mut self, rgba: Arc<Vec<u8>>, size: (i32, i32), strokes: Vec<Stroke>) {
-        let (tell, told) = channel::channel::<Result<(PathBuf, Vec<u8>), String>>();
-        let inserted = self.loop_handle.insert_source(told, |event, _, state: &mut DuoWc| {
+    /// Write the picture with its ink (into `file`, or a new one: -> which), in a thread; then say
+    /// so (`quiet`: to nobody but who shows it, [`crate::shotcard`]).
+    pub fn annotate_keep(
+        &mut self,
+        parts: Vec<(Shot, Vec<Stroke>)>,
+        across: bool,
+        file: Option<PathBuf>,
+        quiet: bool,
+    ) -> Option<PathBuf> {
+        let path = match file.map_or_else(new_file, Ok) {
+            Ok(path) => path,
+            Err(err) => {
+                self.annotate_failed(&format!("{err:#}"));
+                return None;
+            }
+        };
+        let (tell, told) = channel::channel::<Result<Vec<u8>, String>>();
+        let to = path.clone();
+        let inserted = self.loop_handle.insert_source(told, move |event, _, state: &mut DuoWc| {
             let channel::Event::Msg(written) = event else {
                 return;
             };
-            let event = match written {
-                Ok((path, png)) => {
-                    info!(path = %path.display(), "screenshot written");
-                    state.annotate.copied = Some(Arc::new(png));
-                    smithay::wayland::selection::data_device::set_data_device_selection(
-                        &state.display_handle,
-                        &state.seat,
-                        vec![PNG.to_owned()],
-                        Copied::Picture,
-                    );
-                    serde_json::json!({ "event": "screenshot_saved", "path": path, "copied": true })
-                }
+            state.shot_written(&to, written.is_ok());
+            let png = match written {
+                Ok(png) => png,
                 Err(err) => {
-                    warn!(err, "the screenshot could not be written");
-                    serde_json::json!({ "event": "screenshot_failed", "error": err })
+                    state.annotate_failed(&err);
+                    return;
                 }
             };
+            if state.annotate.binned.as_ref() == Some(&to) {
+                return;
+            }
+            info!(path = %to.display(), "screenshot written");
+            state.annotate.copied = Some(Arc::new(png));
+            smithay::wayland::selection::data_device::set_data_device_selection(
+                &state.display_handle,
+                &state.seat,
+                vec![PNG.to_owned()],
+                Copied::Picture,
+            );
+            let mut event = serde_json::json!({ "event": "screenshot_saved", "path": to, "copied": true });
+            if quiet {
+                event["quiet"] = true.into();
+            }
             crate::ipc::broadcast_trusted(state, &event);
         });
         if let Err(err) = inserted {
             warn!(%err, "the screenshot cannot be followed");
-            return;
+            return None;
         }
+        let before = self.annotate.writer.take();
+        let to = path.clone();
         let spawned = std::thread::Builder::new().name("duo-wc-sketch".into()).spawn(move || {
-            let _ = tell.send(write(&rgba, size, &strokes).map_err(|e| format!("{e:#}")));
+            if let Some(before) = before {
+                let _ = before.join();
+            }
+            let _ = tell.send(write(&to, &parts, across).map_err(|e| format!("{e:#}")));
         });
-        if let Err(err) = spawned {
-            warn!(%err, "no thread for the screenshot");
+        match spawned {
+            Ok(writer) => self.annotate.writer = Some(writer),
+            Err(err) => {
+                self.annotate_failed(&err.to_string());
+                return None;
+            }
+        }
+        Some(path)
+    }
+
+    /// Put a picture that was written (or is being written) in the bin, and out of the clipboard.
+    pub fn annotate_bin(&mut self, path: PathBuf) {
+        self.annotate.copied = None;
+        self.annotate.binned = Some(path.clone());
+        let before = self.annotate.writer.take();
+        let spawned = std::thread::Builder::new().name("duo-wc-bin".into()).spawn(move || {
+            if let Some(before) = before {
+                let _ = before.join();
+            }
+            let mut gio = std::process::Command::new("gio");
+            gio.arg("trash").arg(&path).envs(crate::shadeinfo::session_env());
+            match gio.status() {
+                Ok(s) if s.success() => info!(path = %path.display(), "screenshot put in the bin"),
+                other => warn!(?other, path = %path.display(), "the screenshot is not in the bin"),
+            }
+        });
+        match spawned {
+            Ok(writer) => self.annotate.writer = Some(writer),
+            Err(err) => warn!(%err, "the screenshot is not in the bin"),
         }
     }
 
@@ -557,26 +735,23 @@ impl DuoWc {
     }
 
     pub fn annotate_undo(&mut self) {
-        let Some(on) = self.annotate.on.as_mut() else {
-            return;
-        };
-        on.up();
-        if let Some(area) = on.sketch.undo() {
-            on.redraw(area, &[]);
+        if let Some(on) = self.annotate.on.as_mut() {
+            on.undo();
+            self.queue_redraw_all();
         }
-        self.queue_redraw_all();
     }
 
-    /// `at` (global) in the picture's pixels, and how many of them a logical px is.
+    /// `at` (global) in the pixels of the sheet drawn on, and how many of them a logical px is.
     fn annotate_point(&self, at: Point<f64, Logical>) -> Option<((f32, f32), f64)> {
         let on = self.annotate.on.as_ref()?;
-        let output = self.output_by_name(&on.output)?;
+        let shot = &on.sheets.get(on.at)?.shot;
+        let output = self.output_by_name(&shot.output)?;
         let g = self.space.output_geometry(&output)?;
         let scale = output.current_scale().fractional_scale();
         let panel = (g.size.w as f64, g.size.h as f64);
-        let place = fit(on.size, panel, scale);
+        let place = fit(shot.size, panel, scale);
         // where it was taken a logical px is `scale` of its own, whatever the sizes round to
-        let k = if place.x == 0.0 && place.y == 0.0 { scale } else { on.size.0 as f64 / place.w };
+        let k = if place.x == 0.0 && place.y == 0.0 { scale } else { shot.size.0 as f64 / place.w };
         let x = (at.x - g.loc.x as f64 - place.x) * k;
         let y = (at.y - g.loc.y as f64 - place.y) * k;
         Some(((x as f32, y as f32), k))
@@ -584,6 +759,10 @@ impl DuoWc {
 
     /// The button at `at` (global).
     fn annotate_button(&self, output: &str, at: Point<f64, Logical>) -> Option<Do> {
+        let on = self.annotate.on.as_ref()?;
+        if on.sheets.get(on.bar)?.shot.output != output {
+            return None;
+        }
         let g = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o))?;
         let (x, y) = (at.x - g.loc.x as f64, at.y - g.loc.y as f64);
         buttons((g.size.w as f64, g.size.h as f64))
@@ -608,22 +787,33 @@ impl DuoWc {
         if let Some(on) = self.annotate.on.as_mut() {
             on.by_pen = true;
         }
-        self.annotate_down(at, pressure, rubber)
+        self.annotate_down(output, at, pressure, rubber)
     }
 
-    fn annotate_down(&mut self, at: Point<f64, Logical>, pressure: f64, rubber: bool) -> bool {
+    fn annotate_down(&mut self, output: &str, at: Point<f64, Logical>, pressure: f64, rubber: bool) -> bool {
+        if let Some(on) = self.annotate.on.as_mut() {
+            on.up();
+            match on.sheets.iter().position(|s| s.shot.output == output) {
+                Some(i) if i != on.at => {
+                    // what the lasso took on the other panel is let go
+                    on.sheets.iter_mut().for_each(|s| s.sketch.chosen.clear());
+                    on.at = i;
+                }
+                _ => {}
+            }
+        }
         let Some(((x, y), k)) = self.annotate_point(at) else {
             return false;
         };
         let pen = self.pens.shot;
         let tool = if rubber { Tool::Eraser } else { pen.tool };
-        let Some(on) = self.annotate.on.as_mut() else {
+        let Some(on) = self.annotate.on.as_mut().and_then(|on| on.sheets.get_mut(on.at)) else {
             return false;
         };
         let stroke = Stroke {
             kind: pen.kind,
             rgb: pen.colour().rgb().map(|c| (c * 255.0).round() as u8),
-            width: (pen.line() * on.size.0.min(on.size.1) as f64) as f32,
+            width: (pen.line() * on.shot.size.0.min(on.shot.size.1) as f64) as f32,
             points: Vec::new(),
         };
         on.down(tool, stroke, (x, y, pressure as f32), (ERASER * k) as f32);
@@ -636,7 +826,7 @@ impl DuoWc {
             return;
         };
         let accent = crate::look::palette().accent.map(|c| (c * 255.0).round() as u8);
-        let Some(on) = self.annotate.on.as_mut() else {
+        let Some(on) = self.annotate.on.as_mut().and_then(|on| on.sheets.get_mut(on.at)) else {
             return;
         };
         let line = Stroke {
@@ -646,7 +836,7 @@ impl DuoWc {
             points: Vec::new(),
         };
         on.moved((x, y, pressure as f32), (ERASER * k) as f32, &line);
-        let output = on.output.clone();
+        let output = on.shot.output.clone();
         if let Some(o) = self.output_by_name(&output) {
             self.queue_redraw_output(&o);
         }
@@ -677,10 +867,10 @@ impl DuoWc {
         } else if (fingers_write || !on.by_pen)
             && slot != crate::tablet::PEN_TOUCH_SLOT
             && on.finger.is_none()
-            && matches!(on.doing, Doing::Nothing)
+            && !on.busy()
         {
             on.finger = Some(slot);
-            self.annotate_down(at, 0.5, false);
+            self.annotate_down(output, at, 0.5, false);
         }
         self.queue_redraw_all();
         true
@@ -702,7 +892,8 @@ impl DuoWc {
             self.annotate_pen_motion(at, 0.5);
         } else if let Some((s, Some(what))) = on.pressed {
             // slid off its button, it presses nothing
-            if s == slot && self.annotate_button(&on.output, at) != Some(what) {
+            let bar = on.sheets.get(on.bar).map(|s| s.shot.output.clone()).unwrap_or_default();
+            if s == slot && self.annotate_button(&bar, at) != Some(what) {
                 if let Some(on) = self.annotate.on.as_mut() {
                     on.pressed = Some((slot, None));
                 }
@@ -750,22 +941,23 @@ impl DuoWc {
         let Some(on) = self.annotate.on.as_ref() else {
             return;
         };
-        let name = on.output.clone();
-        let drawn = !on.sketch.strokes.is_empty() || matches!(on.doing, Doing::Drawing(..));
-        if self.lock.locked || self.ambient.is_some() || !self.is_lit(&name) {
+        let drawn = on.drawn();
+        let names: Vec<String> = on.sheets.iter().map(|s| s.shot.output.clone()).collect();
+        if self.lock.locked || self.ambient.is_some() || names.iter().any(|n| !self.is_lit(n)) {
             self.annotate_end(drawn, "the screen went");
             return;
         }
-        let place = self.output_by_name(&name).and_then(|o| {
+        let place = |name: &String| {
+            let o = self.output_by_name(name)?;
             let g = self.space.output_geometry(&o)?;
             Some((o.current_scale().fractional_scale(), (g.size.w as f64, g.size.h as f64)))
-        });
-        let Some((scale, panel)) = place else {
+        };
+        let Some(places) = names.iter().map(place).collect::<Option<Vec<(f64, (f64, f64))>>>() else {
             self.annotate_end(drawn, "its panel went");
             return;
         };
         let p = crate::look::palette();
-        let px = (ICON * scale).round().max(1.0) as u32;
+        let px = (ICON * places[0].0).round().max(1.0) as u32;
         let wanted: std::cell::RefCell<Vec<(String, Glyph, [u8; 3])>> = Default::default();
         let glyph = |g: Glyph, colour: Rgb| {
             let rgb = colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -776,44 +968,17 @@ impl DuoWc {
         let Some(on) = self.annotate.on.as_mut() else {
             return;
         };
-        // round the edge: a picture is in front of the apps
-        let (w, h) = panel;
-        let edges =
-            [(0.0, 0.0, w, EDGE), (0.0, h - EDGE, w, EDGE), (0.0, 0.0, EDGE, h), (w - EDGE, 0.0, EDGE, h)];
-        let mut items: Vec<Item> = edges
-            .into_iter()
-            .map(|(x, y, w, h)| Item::Box {
-                rect: Rect::new(x, y, w, h),
-                radius: 0.0,
-                fill: p.accent,
-                alpha: 1.0,
-                edge: None,
-                skin: Skin::Plain,
-            })
-            .collect();
-        let chosen = on.sketch.chosen_area();
-        if !chosen.is_empty() {
-            // what the lasso took
-            let at = fit(on.size, panel, scale);
-            let k = at.w / on.size.0 as f64;
-            let rect = Rect::new(
-                at.x + chosen.x0 as f64 * k - 4.0,
-                at.y + chosen.y0 as f64 * k - 4.0,
-                chosen.w() as f64 * k + 8.0,
-                chosen.h() as f64 * k + 8.0,
-            );
-            items.push(Item::Box {
-                rect,
-                radius: 6.0,
-                fill: p.accent,
-                alpha: 0.1,
-                edge: Some((1.5, p.accent)),
-                skin: Skin::Plain,
-            });
+        let (bar, pressed) = (on.bar, on.pressed.and_then(|(_, what)| what));
+        let (can_undo, kept) = (!on.turns.is_empty(), on.file.is_some());
+        let mut changed = false;
+        for (i, (sheet, (scale, panel))) in on.sheets.iter_mut().zip(places).enumerate() {
+            let mut items = frame(sheet, scale, panel, &p);
+            if i == bar {
+                items.extend(view(panel, pressed, can_undo, kept, &p, &glyph));
+            }
+            changed |= items != sheet.items;
+            sheet.items = items;
         }
-        items.extend(view(panel, on.pressed.and_then(|(_, what)| what), on.sketch.can_undo(), &p, &glyph));
-        let changed = items != on.items;
-        on.items = items;
         for (key, g, rgb) in wanted.into_inner() {
             if !self.annotate.painter.has_image(&key) {
                 if let Some(pixels) = crate::lineicons::render(g, px, rgb) {
@@ -832,24 +997,108 @@ impl DuoWc {
     }
 }
 
-/// The picture with its ink, as a PNG file; -> where, and its bytes.
-fn write(rgba: &[u8], size: (i32, i32), strokes: &[Stroke]) -> anyhow::Result<(PathBuf, Vec<u8>)> {
-    use anyhow::Context as _;
-    let mut picture = rgba.to_vec();
-    if !strokes.is_empty() {
-        let mut ink = vec![0u8; rgba.len()];
-        sketch::redraw(&mut ink, size, Area::of_size(size), strokes.iter());
-        sketch::flatten(&mut picture, &ink);
+/// Round a sheet: the line that says this is a picture, and what the lasso took.
+fn frame(sheet: &Sheet, scale: f64, panel: (f64, f64), p: &Palette) -> Vec<Item> {
+    let (w, h) = panel;
+    let edges =
+        [(0.0, 0.0, w, EDGE), (0.0, h - EDGE, w, EDGE), (0.0, 0.0, EDGE, h), (w - EDGE, 0.0, EDGE, h)];
+    let mut items: Vec<Item> = edges
+        .into_iter()
+        .map(|(x, y, w, h)| Item::Box {
+            rect: Rect::new(x, y, w, h),
+            radius: 0.0,
+            fill: p.accent,
+            alpha: 1.0,
+            edge: None,
+            skin: Skin::Plain,
+        })
+        .collect();
+    let chosen = sheet.sketch.chosen_area();
+    if !chosen.is_empty() {
+        let at = fit(sheet.shot.size, panel, scale);
+        let k = at.w / sheet.shot.size.0 as f64;
+        let rect = Rect::new(
+            at.x + chosen.x0 as f64 * k - 4.0,
+            at.y + chosen.y0 as f64 * k - 4.0,
+            chosen.w() as f64 * k + 8.0,
+            chosen.h() as f64 * k + 8.0,
+        );
+        items.push(Item::Box {
+            rect,
+            radius: 6.0,
+            fill: p.accent,
+            alpha: 0.1,
+            edge: Some((1.5, p.accent)),
+            skin: Skin::Plain,
+        });
     }
-    // a screen is opaque, whatever its picture's alpha says
-    picture.chunks_exact_mut(4).for_each(|px| px[3] = 255);
-    let png = crate::screenshot::png_bytes(size.0, size.1, &picture)?;
+    items
+}
+
+/// How big pictures of these sizes are as one.
+pub fn joined_size(sizes: impl Iterator<Item = (i32, i32)>, across: bool) -> (i32, i32) {
+    sizes.fold((0, 0), |(w, h), s| if across { (w + s.0, h.max(s.1)) } else { (w.max(s.0), h + s.1) })
+}
+
+/// Pictures (RGBA, opaque) as one, side by side or one above the other, as the panels are.
+pub fn join(parts: &[((i32, i32), &[u8])], across: bool) -> ((i32, i32), Vec<u8>) {
+    let size = joined_size(parts.iter().map(|p| p.0), across);
+    let row = size.0 as usize * 4;
+    // black where one is smaller than the other
+    let mut out: Vec<u8> = [0, 0, 0, 255].repeat(size.0 as usize * size.1 as usize);
+    let (mut x, mut y) = (0usize, 0usize);
+    for ((w, h), pixels) in parts {
+        let line = *w as usize * 4;
+        for (i, from) in pixels.chunks_exact(line.max(1)).take(*h as usize).enumerate() {
+            let at = (y + i) * row + x * 4;
+            out[at..at + line].copy_from_slice(from);
+        }
+        if across {
+            x += *w as usize;
+        } else {
+            y += *h as usize;
+        }
+    }
+    (size, out)
+}
+
+/// Where the next screenshot goes.
+fn new_file() -> anyhow::Result<PathBuf> {
+    use anyhow::Context as _;
     let home = std::env::var_os("HOME").map(PathBuf::from).context("no HOME")?;
     let dir = home.join("Pictures").join("Screenshots");
-    std::fs::create_dir_all(&dir).with_context(|| format!("failed to make {}", dir.display()))?;
-    let path = file_name(&dir, &crate::shadestate::now_as("%Y-%m-%d %H-%M-%S"), |p| p.exists());
-    std::fs::write(&path, &png).with_context(|| format!("failed to write {}", path.display()))?;
-    Ok((path, png))
+    Ok(file_name(&dir, &crate::shadestate::now_as("%Y-%m-%d %H-%M-%S"), |p| p.exists()))
+}
+
+/// The pictures with their ink, as one PNG in `path`; -> its bytes.
+fn write(path: &Path, parts: &[(Shot, Vec<Stroke>)], across: bool) -> anyhow::Result<Vec<u8>> {
+    use anyhow::Context as _;
+    let inked: Vec<((i32, i32), Vec<u8>)> = parts
+        .iter()
+        .map(|(shot, strokes)| {
+            let mut picture = shot.rgba.to_vec();
+            if !strokes.is_empty() {
+                let mut ink = vec![0u8; picture.len()];
+                sketch::redraw(&mut ink, shot.size, Area::of_size(shot.size), strokes.iter());
+                sketch::flatten(&mut picture, &ink);
+            }
+            // a screen is opaque, whatever its picture's alpha says
+            picture.chunks_exact_mut(4).for_each(|px| px[3] = 255);
+            (shot.size, picture)
+        })
+        .collect();
+    let (size, picture) = match inked.as_slice() {
+        [_] => inked.into_iter().next().context("no picture")?,
+        all => join(&all.iter().map(|(s, p)| (*s, p.as_slice())).collect::<Vec<_>>(), across),
+    };
+    let png = crate::screenshot::png_bytes(size.0, size.1, &picture)?;
+    let dir = path.parent().context("no folder")?;
+    std::fs::create_dir_all(dir).with_context(|| format!("failed to make {}", dir.display()))?;
+    // whole or not at all: it may be written over the picture without the ink
+    let new = path.with_extension("png.new");
+    std::fs::write(&new, &png).with_context(|| format!("failed to write {}", path.display()))?;
+    std::fs::rename(&new, path).with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(png)
 }
 
 #[cfg(test)]
@@ -882,6 +1131,62 @@ mod tests {
     }
 
     #[test]
+    fn two_panels_make_one_picture_as_they_lie() {
+        // 2 x 1 red, 2 x 2 green
+        let (red, green) = ([9, 0, 0, 255].repeat(2), [0, 9, 0, 255].repeat(4));
+        let parts = [((2, 1), red.as_slice()), ((2, 2), green.as_slice())];
+        let first = |p: &[u8]| -> String {
+            let name =
+                |c: &[u8]| ["r", "g"].into_iter().zip(c).find(|(_, v)| **v > 0).map_or(".", |(n, _)| n);
+            p.chunks_exact(4).map(name).collect()
+        };
+        let (size, across) = join(&parts, true);
+        assert_eq!((size, first(&across).as_str()), ((4, 2), "rrgg..gg"));
+        let (size, down) = join(&parts, false);
+        assert_eq!((size, first(&down).as_str()), ((2, 3), "rrgggg"));
+        assert!(across.chunks_exact(4).all(|c| c[3] == 255), "opaque where nothing was, too");
+    }
+
+    #[test]
+    fn undo_goes_back_over_both_panels_in_order() {
+        let sheet = |name: &str| {
+            Sheet::new(Shot { output: name.into(), size: (40, 40), rgba: Arc::new(vec![0; 40 * 40 * 4]) })
+        };
+        let mut on = On {
+            sheets: vec![sheet("DSI-1"), sheet("DSI-2")],
+            at: 0,
+            bar: 0,
+            turns: Vec::new(),
+            across: true,
+            file: None,
+            by_pen: true,
+            pressed: None,
+            finger: None,
+        };
+        let pen = Stroke { kind: crate::pentool::Kind::Pen, rgb: [0, 0, 0], width: 3.0, points: Vec::new() };
+        for at in [0, 1, 0] {
+            on.at = at;
+            on.sheets[at].down(Tool::Draw, pen.clone(), (5.0, 5.0, 0.5), 4.0);
+            on.sheets[at].moved((30.0, 30.0, 0.5), 4.0, &pen);
+            on.up();
+        }
+        let counts = |on: &On| on.sheets.iter().map(|s| s.sketch.strokes.len()).collect::<Vec<_>>();
+        assert_eq!((counts(&on), on.drawn()), (vec![2, 1], true));
+        on.undo();
+        assert_eq!(counts(&on), [1, 1]);
+        on.undo();
+        assert_eq!(counts(&on), [1, 0]);
+        on.undo();
+        assert_eq!((counts(&on), on.drawn()), (vec![0, 0], false));
+        // nothing left: nothing happens
+        on.undo();
+        // a touch that did nothing is nothing to undo
+        on.sheets[0].down(Tool::Eraser, pen.clone(), (5.0, 5.0, 0.5), 4.0);
+        on.up();
+        assert!(on.turns.is_empty());
+    }
+
+    #[test]
     fn a_second_one_in_the_same_second_gets_a_number() {
         let dir = Path::new("/x");
         let one = file_name(dir, "2026-12-13 10-00-00", |_| false);
@@ -898,7 +1203,7 @@ mod tests {
         let sheet = bar(&buttons(size));
         for p in [Palette::AFFLUENT, Palette::AFFLUENT_DARK] {
             for undo in [false, true] {
-                let mut items = view(size, Some(Do::Undo), undo, &p, &name);
+                let mut items = view(size, Some(Do::Undo), undo, !undo, &p, &name);
                 for i in items.iter_mut().skip(1) {
                     let r = *i.rect_mut();
                     assert!(sheet.contains_rect(r), "{i:?}");

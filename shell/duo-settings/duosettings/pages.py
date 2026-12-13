@@ -6,7 +6,7 @@ import time
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from . import bluetooth, conf, pen, region, sim, system, touchcal, wallpaper, wifi
+from . import bluetooth, clockformat, conf, pen, region, sim, system, touchcal, wallpaper, wifi
 from .main import (
     Page,
     SliderRow,
@@ -1638,6 +1638,19 @@ class DateTimePage(Page):
         self.zone.set_activatable(True)
         self.zone.connect("activated", lambda _r: self.pick_zone())
         g.add(self.zone)
+        # Every clock: the home screen's, the taskbar's, the lock screen's, GNOME's apps'.
+        self.clock = clockformat.settings()
+        self.hours = combo_row(
+            _("Clock"),
+            [_(title) for _w, title in clockformat.CHOICES],
+            on_select=self.pick_hours,
+        )
+        self.hours.set_visible(self.clock is not None)
+        g.add(self.hours)
+
+    def pick_hours(self, i):
+        clockformat.choose(self.clock, clockformat.CHOICES[i][0])
+        self.refresh()
 
     def shown(self):
         self.every(15, self.refresh)
@@ -1646,7 +1659,9 @@ class DateTimePage(Page):
         td = system.timedate()
         dt = GLib.DateTime.new_now_local()
         self.now.set_title(dt.format("%A, %d %B %Y"))
-        self.now.set_subtitle(dt.format("%H:%M"))
+        hours = clockformat.chosen(self.clock)
+        self.now.set_subtitle(clockformat.text(dt.get_hour(), dt.get_minute(), hours))
+        select_quietly(self.hours, [w for w, _t in clockformat.CHOICES].index(hours))
         set_quietly(self.ntp, td.get("NTP") is True)
         self.ntp.set_sensitive(td.get("CanNTP", True) is not False)
         self.ntp.set_subtitle(
@@ -2194,6 +2209,7 @@ from .aboutpage import AboutPage  # noqa: E402
 from .androidpage import AndroidPage  # noqa: E402
 from .appearancepage import AppearancePage  # noqa: E402
 from .batterypage import BatteryPage  # noqa: E402
+from .buttonspage import ButtonsPage  # noqa: E402
 from .developerpage import DeveloperPage  # noqa: E402
 from .displayspage import ExternalDisplayPage  # noqa: E402
 from .dockpage import DockPage  # noqa: E402
@@ -2227,6 +2243,7 @@ PAGES = [
     DateTimePage,
     RegionPage,
     KeyboardPage,
+    ButtonsPage,
     PenPage,
     TouchPage,
     UpdatesPage,

@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -13,6 +14,31 @@ class TimeFmt(unittest.TestCase):
         self.assertTrue(timefmt.uses_24h("%H:%M:%S"))
         self.assertFalse(timefmt.uses_24h("%r"))  # en_US
         self.assertFalse(timefmt.uses_24h("%I:%M:%S %p"))
+
+    def test_the_clock_on_24_and_on_12_hours(self):
+        import datetime
+        import time
+
+        for hour, long, short in ((0, "00:05", "12:05 AM"), (12, "12:05", "12:05 PM")):
+            t = datetime.datetime(2026, 12, 13, hour, 5)
+            self.assertEqual(timefmt.clock(t, True), long)
+            self.assertEqual(timefmt.clock(t, False), short)
+            self.assertEqual(timefmt.clock(t.timetuple(), False), short)  # a struct_time
+        at = time.strptime("17:55", "%H:%M")
+        self.assertEqual((timefmt.clock(at, True), timefmt.clock(at, False)), ("17:55", "5:55 PM"))
+        self.assertEqual(timefmt.halves("5:55 PM"), ("5:55", "PM"))
+        self.assertEqual(timefmt.halves("17:55"), ("17:55", ""))
+
+    def test_the_owners_choice_before_the_locales(self):
+        with unittest.mock.patch.dict(os.environ, {timefmt.ENV: "12h"}):
+            self.assertEqual(timefmt.chosen(), "12h")
+            self.assertFalse(timefmt.is_24h())
+        with unittest.mock.patch.dict(os.environ, {timefmt.ENV: "24h"}):
+            self.assertTrue(timefmt.is_24h())
+        with unittest.mock.patch.dict(os.environ, {timefmt.ENV: "auto"}):
+            self.assertIsNone(timefmt.chosen())
+            by_locale = timefmt.uses_24h(timefmt.locale.nl_langinfo(timefmt.locale.T_FMT))
+            self.assertEqual(timefmt.is_24h(), by_locale)
 
     def test_month_first(self):
         self.assertTrue(timefmt.month_first("%m/%d/%y"))  # en_US

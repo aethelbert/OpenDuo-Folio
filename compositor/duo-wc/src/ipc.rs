@@ -93,6 +93,14 @@ pub enum SimPress {
     Short,
     /// Held for [`crate::power::LONG_PRESS_MS`].
     Long,
+    /// Two short ones, one after the other.
+    Double,
+    /// With volume down: a screenshot.
+    Shot,
+    /// Down, and down until `up`.
+    Down,
+    /// Let go.
+    Up,
 }
 
 /// A request.
@@ -253,6 +261,22 @@ pub enum Request {
         /// The panel.
         output: String,
     },
+    /// A screenshot as power and volume down take it (crate::shotcard): every lit panel, with a
+    /// card to draw on it from.
+    TakeScreenshot,
+    /// The power menu as the held power key brings it (crate::powermenu); there already, away.
+    PowerMenu,
+    /// What the power key does pressed twice (crate::powerkeys), live (the config's
+    /// `power_twice_open`, `power_twice_shut`): either of them.
+    SetPowerTwice {
+        /// `off`, `torch`, `camera`, `screenshot`, `dnd`, `play`, `tasks`, `apps` or
+        /// `app:NAME.desktop`.
+        #[serde(default)]
+        open: Option<String>,
+        /// `off`, `torch`, `dnd` or `play`.
+        #[serde(default)]
+        shut: Option<String>,
+    },
     /// Whether idle inhibitors and the shell's idle hold count at all (the
     /// config's `idle_inhibit`), live.
     SetIdleInhibit {
@@ -357,6 +381,12 @@ pub enum Request {
     SetNotifications {
         /// The list.
         notes: serde_json::Value,
+    },
+    /// How the time is written (the shell, as Settings has it): on 12 hours with AM or PM, or
+    /// on 24.
+    SetClock {
+        /// 12 or 24.
+        hours: u8,
     },
     /// Make a panel the active one and give the keyboard to what is in front
     /// there (the status bar's keyboard button: the on-screen keyboard comes
@@ -711,6 +741,9 @@ pub fn class(request: &Request) -> Class {
         | Request::PenMenu { .. }
         | Request::SetPenTool { .. }
         | Request::Annotate { .. }
+        | Request::TakeScreenshot
+        | Request::PowerMenu
+        | Request::SetPowerTwice { .. }
         | Request::Grant { .. }
         | Request::Redeem { .. }
         | Request::SetAnimations { .. }
@@ -722,6 +755,7 @@ pub fn class(request: &Request) -> Class {
         | Request::ClaimKeyboard { .. }
         | Request::SetKeyboardSuggestions { .. }
         | Request::SetNotifications { .. }
+        | Request::SetClock { .. }
         | Request::PutKeyboardAway => Class::Privileged,
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { .. } => Class::Privileged,
@@ -1182,7 +1216,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
     match request {
         #[cfg(feature = "windowed")]
         Request::SimPowerKey { press } => {
-            crate::input::sim_power_key(state, press == SimPress::Long);
+            crate::input::sim_power_key(state, press);
             Ok(serde_json::json!({}))
         }
         Request::GetOutputs => {
@@ -1258,7 +1292,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 .deadline()
                 .filter(|_| !lit.is_empty())
                 .map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs());
-            Ok(serde_json::json!({
+            let mut all = serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "hinge_gap": state.hinge_gap,
                 "hinge_gap_px": crate::layout::HINGE_GAP_PX,
@@ -1302,7 +1336,12 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 "annotate": state.annotate.summary(),
                 // Back to front.
                 "windows": windows,
-            }))
+            });
+            // (json!'s recursion is at its limit)
+            all["shot"] = state.shot.summary();
+            all["power_menu"] = state.powermenu.summary();
+            all["power_twice"] = state.power_twice.summary();
+            Ok(all)
         }
         Request::SetHingeGap { gap } => {
             state.set_hinge_gap(gap);
@@ -1429,6 +1468,37 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 anyhow::bail!("no screenshot of {output} now");
             }
             Ok(serde_json::json!({ "annotate": state.annotate.summary() }))
+        }
+        Request::TakeScreenshot => {
+            if !state.shot_possible() {
+                anyhow::bail!("the screen is off");
+            }
+            state.shot_take("asked to");
+            Ok(serde_json::json!({ "shot": state.shot.summary() }))
+        }
+        Request::PowerMenu => {
+            if state.power_menu_up() {
+                state.power_menu_close("asked to");
+            } else {
+                let output = state.keys_panel();
+                state.power_menu_open(&output);
+                state.power_menu_update();
+            }
+            Ok(serde_json::json!({ "power_menu": state.powermenu.summary() }))
+        }
+        Request::SetPowerTwice { open, shut } => {
+            use crate::powerkeys::Twice;
+            let mut to = state.power_twice.clone();
+            if let Some(word) = open {
+                to.open = Twice::parse(&word).ok_or_else(|| anyhow::anyhow!("open cannot be {word}"))?;
+            }
+            if let Some(word) = shut {
+                to.shut = Twice::parse(&word)
+                    .filter(Twice::works_shut)
+                    .ok_or_else(|| anyhow::anyhow!("shut is off, torch, dnd or play, not {word}"))?;
+            }
+            state.power_twice = to;
+            Ok(state.power_twice.summary())
         }
         Request::SetIdleInhibit { idle_inhibit } => {
             state.set_idle_inhibit_enabled(idle_inhibit == Power::On);
@@ -1837,6 +1907,13 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             state.set_shade_notes(&notes);
             Ok(serde_json::json!({}))
         }
+        Request::SetClock { hours } => {
+            if hours != 12 && hours != 24 {
+                anyhow::bail!("12 or 24 hours, not {hours}");
+            }
+            state.set_clock_hours(hours);
+            Ok(serde_json::json!({ "clock": crate::shadestate::clock() }))
+        }
         Request::Shade { action, output } => {
             let output = output.or_else(|| state.active_output.clone()).unwrap_or_else(|| "DSI-1".to_owned());
             match action.as_str() {
@@ -2169,6 +2246,9 @@ mod tests {
             r#"{"request":"set_idle_hold","holds":[{"app":"firefox","pid":1}]}"#,
             r#"{"request":"set_idle_inhibit","idle_inhibit":"off"}"#,
             r#"{"request":"set_pen","button":"off"}"#,
+            r#"{"request":"take_screenshot"}"#,
+            r#"{"request":"power_menu"}"#,
+            r#"{"request":"set_power_twice","open":"app:foot.desktop","shut":"play"}"#,
             r#"{"request":"set_pen","dot":"off"}"#,
             r#"{"request":"set_pen","input":"all","apps":"krita, rnote"}"#,
             r#"{"request":"trusted_socket","kind":"wayland"}"#,

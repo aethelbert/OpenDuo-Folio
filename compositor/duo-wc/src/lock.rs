@@ -195,6 +195,22 @@ pub fn policy_locks(text: &str, event: LockEvent) -> bool {
     }
 }
 
+/// Whether the policy's text says the lock has a PIN (pure).
+fn pin_in(text: &str) -> bool {
+    text.lines()
+        .filter_map(|l| l.split('#').next().unwrap_or("").trim().split_once('='))
+        .rfind(|(key, _)| key.trim() == "pin")
+        .is_some_and(|(_, value)| value.trim() == "yes")
+}
+
+/// Whether the lock has a PIN; taken for one when that cannot be read.
+pub fn policy_has_pin() -> bool {
+    match std::fs::read_to_string(POLICY_FILE) {
+        Ok(text) => pin_in(&text),
+        Err(err) => err.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// The size a lock surface is configured to: its output's logical size,
 /// as it is NOW (after any rotation; pure).
 pub fn lock_size(output: Size<i32, Logical>) -> Size<u32, Logical> {
@@ -518,6 +534,8 @@ mod tests {
 
     #[test]
     fn the_rules_as_the_shell_reads_them() {
+        assert!(pin_in("pin = yes\nlock_on_blank = on\n") && !pin_in("") && !pin_in("pin = no # yes"));
+        assert!(!pin_in("pin = yes\npin = no\n"), "the last one counts");
         assert!(policy_locks("", LockEvent::Close), "lock_on_close is on by default");
         assert!(!policy_locks("", LockEvent::Blank), "no PIN: no lock on blank");
         let text = "# duo2-lock\npin = yes\nlock_on_blank = on\nlock_on_close = off\n";

@@ -35,6 +35,8 @@ pub fn frame(state: &mut DuoWc) {
         || state.dock_animating()
         || state.shade_animating()
         || state.pen_menu_animating()
+        || state.shot_animating()
+        || state.power_menu_animating()
         || state.taskbar_animating();
     let x11_popups = state.x11_overlays();
     let outputs: Vec<Option<Output>> = PANEL_NAMES.iter().map(|n| state.output_by_name(n)).collect();
@@ -103,11 +105,15 @@ pub fn frame(state: &mut DuoWc) {
                 (&mut state.dock.blur, dock_glass),
             ],
         );
+        let size = size.map(|s| (s.w as f64, s.h as f64));
         if !state.lock.locked && ambient == Ambient::Off {
             state.shade.put_in_front(renderer, output, &mut elements);
-            let size = size.map(|s| (s.w as f64, s.h as f64));
             state.annotate.put_in_front(renderer, output, size, &mut elements);
             state.penmenu.put_in_front(renderer, output, &mut elements);
+        }
+        if ambient == Ambient::Off {
+            state.shot.put_in_front(renderer, output, size, &mut elements);
+            state.powermenu.put_in_front(renderer, output, size, &mut elements);
         }
         if sim.wanted.as_deref() == Some(name.as_str()) {
             sim.taken = Some(crate::screenshot::capture(renderer, output, &elements));

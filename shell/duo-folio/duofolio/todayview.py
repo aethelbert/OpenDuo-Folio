@@ -1,6 +1,7 @@
 """Today: the glance beside the Journal (the canvas's 1 + 2, "the journal home, with a hinge").
 
-A big serif clock, the day, the next calendar event, then three tabs:
+A big clock (a tap opens the alarms, a hold its menu: 24 hours, or AM and PM), the day, the
+next alarm and the next calendar event, then three tabs:
 
 - Days: the Journal's pages as days, newest first ("Today" on top); a tap opens one.
 - Agenda: today's calendar events in order and the open tasks (your own ink), each with a
@@ -122,6 +123,8 @@ class TodayView(Gtk.Box):
         self.on_task_open: Callable[[str], None] = lambda _id: None
         self.on_clip_event: Callable[[str, str, str], None] = lambda _s, _l, _t: None
         self.on_clip_ink: Callable[[str, str, Clip], None] = lambda _s, _l, _c: None
+        self.on_alarms: Callable[[], None] = lambda: None
+        self.on_clock_format: Callable[[str], None] = lambda _format: None  # "24h" or "12h"
         self.task_rows: list[tuple[str, Gtk.Button]] = []
         self.day_rows: dict[int, Gtk.Button] = {}
         self.clips: dict[str, Gtk.Button] = {}  # a clip button by what it clips (its source)
@@ -146,11 +149,33 @@ class TodayView(Gtk.Box):
         self.dayline.set_max_width_chars(26)
         head.append(self.clock)
         head.append(self.dayline)
+        self.clock_menu = self._clock_menu()
+        for label in (self.clock, self.dayline):
+            tap = Gtk.GestureClick()
+            tap.connect("released", lambda _g, _n, _x, _y: self.on_alarms())
+            label.add_controller(tap)
+        hold = Gtk.GestureLongPress()
+        hold.connect("pressed", self._clock_held)
+        self.clock.add_controller(hold)
+        # The next alarm of GNOME Clocks; a tap opens them all, hidden when none is set.
+        self.alarm_row = Gtk.Button()
+        self.alarm_row.add_css_class("folio-alarm")
+        self.alarm_row.set_focus_on_click(False)
+        self.alarm_row.set_margin_top(MOCK(4))
+        alarm = Gtk.Box(spacing=8)
+        alarm.append(Gtk.Image.new_from_icon_name("alarm-symbolic"))
+        self.alarm_label = _label("", "folio-event")
+        self.alarm_label.set_max_width_chars(26)
+        self.alarm_label.set_hexpand(True)
+        alarm.append(self.alarm_label)
+        self.alarm_row.set_child(alarm)
+        self.alarm_row.connect("clicked", lambda _b: self.on_alarms())
+        head.append(self.alarm_row)
         # The next calendar event (Outlook's, through Android's calendar): a small accent dot
         # and one line, under the date; hidden when there is none.
         self.event_row = Gtk.Box(spacing=8)
         self.event_row.set_margin_top(MOCK(6))
-        dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
+        dot = self.event_dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
         dot.add_css_class("folio-event-dot")
         self.event_row.append(dot)
         self.event_label = _label("", "folio-event")
@@ -190,6 +215,7 @@ class TodayView(Gtk.Box):
 
         self.set_day(datetime.date.today(), None)
         self.set_clock("")
+        self.set_alarm(None)
         self.set_event(None)
         self.set_days([], {}, None)
         self.set_agenda([], [])
@@ -232,9 +258,66 @@ class TodayView(Gtk.Box):
         self.head.set_size_request(MOCK(190) if wide else -1, -1)
         self.main.set_margin_top(0 if wide else MOCK(16))
 
+    def _clock_menu(self) -> Gtk.Popover:
+        """The clock held: how it is written (the one in use ticked), and the alarms."""
+        menu = Gtk.Popover(has_arrow=False, halign=Gtk.Align.START)
+        menu.add_css_class("folio-menu")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.clock_ticks: dict[str, Gtk.Image] = {}
+        for word, label, chosen in (
+            ("24h", "24-hour clock", lambda: self.on_clock_format("24h")),
+            ("12h", "AM and PM", lambda: self.on_clock_format("12h")),
+            ("", "Alarms", lambda: self.on_alarms()),
+        ):
+            row = Gtk.Box(spacing=MOCK(12))
+            row.append(Gtk.Label(label=label, xalign=0, hexpand=True))
+            if word:
+                tick = self.clock_ticks[word] = Gtk.Image(icon_name="object-select-symbolic")
+                row.append(tick)
+            button = Gtk.Button(child=row)
+            button.add_css_class("folio-menu-item")
+            button.set_focus_on_click(False)
+            button.connect("clicked", lambda _b, f=chosen: (menu.popdown(), f()))
+            box.append(button)
+        menu.set_child(box)
+        menu.set_parent(self.clock)
+        menu.set_position(Gtk.PositionType.BOTTOM)
+        self.connect("destroy", lambda _w: menu.unparent())
+        return menu
+
+    def _clock_held(self, gesture: Gtk.GestureLongPress, _x: float, _y: float) -> None:
+        # claimed: the finger lifting is no tap on the clock
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self.show_clock_menu()
+
+    def show_clock_menu(self) -> None:
+        # under the clock's digits: its label is as wide as the panel
+        at = Gdk.Rectangle()
+        at.x, at.y, at.width, at.height = 0, 0, 1, self.clock.get_height()
+        self.clock_menu.set_pointing_to(at)
+        written = "12h" if " " in getattr(self, "_clock_text", "") else "24h"
+        for word, tick in self.clock_ticks.items():
+            tick.set_opacity(1 if word == written else 0)
+        self.clock_menu.popup()
+
     def set_clock(self, text: str) -> None:
-        """The time, as duo-shell formats it (timefmt.hm: the owner's 12 or 24 hours)."""
-        self.clock.set_text(text)
+        """The time, as duo-shell writes it (timefmt.clock: the owner's 12 or 24 hours); AM or PM
+        small after it."""
+        if text == getattr(self, "_clock_text", None):
+            return
+        self._clock_text = text
+        hm, _space, half = text.partition(" ")
+        small = '<span size="42%%"> %s</span>' % GLib.markup_escape_text(half) if half else ""
+        self.clock.set_markup(GLib.markup_escape_text(hm) + small)
+
+    def set_alarm(self, line: str | None) -> None:
+        """The next alarm's line (todaymodel.alarm_line); `None` hides the row."""
+        if line != self.alarm_label.get_text():
+            self.alarm_label.set_text(line or "")
+        self.alarm_row.set_visible(bool(line))
+        # the event's dot under the middle of the alarm's icon, so the two lines begin together
+        self.event_dot.set_margin_start(4 if line else 0)
+        self.event_dot.set_margin_end(5 if line else 0)
 
     def set_day(self, d: datetime.date, weather: str | None) -> None:
         self.dayline.set_text(day_line(d, weather))

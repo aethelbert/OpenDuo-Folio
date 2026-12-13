@@ -1,10 +1,13 @@
 """Today's content rules (pure): the day's words, the Journal's pages as days, the "Next"
-list, the calendar's events (the next one, and today's as an agenda)."""
+list, the calendar's events (the next one, and today's as an agenda), the alarms."""
 
 import datetime
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .clips import Clip
+
+Clock = Callable[[datetime.datetime], str]  # writes a time on 12 or 24 hours
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = (
@@ -181,22 +184,41 @@ def calendar_span(now: datetime.datetime) -> tuple[int, int]:
     return int(begin.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-def _when(ms: int, now: datetime.datetime, hm: str) -> str:
+def _at(t: datetime.datetime, now: datetime.datetime, clock: Clock) -> str:
     """ "at 14:00", "tomorrow at 09:00" or "Monday at 09:00"."""
-    t = datetime.datetime.fromtimestamp(ms / 1000, tz=now.tzinfo)
     days = (t.date() - now.date()).days
     day = "" if days <= 0 else "tomorrow " if days == 1 else weekday(t.date()) + " "
-    return "%sat %s" % (day, t.strftime(hm))
+    return "%sat %s" % (day, clock(t))
 
 
-def event_line(ev: CalendarEvent, now: datetime.datetime, hm: str) -> str:
+def _when(ms: int, now: datetime.datetime, clock: Clock) -> str:
+    return _at(datetime.datetime.fromtimestamp(ms / 1000, tz=now.tzinfo), now, clock)
+
+
+def _short(title: str) -> str:
+    return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1] + "…"
+
+
+def alarm_line(
+    rings: list[tuple[datetime.datetime, str]], now: datetime.datetime, clock: Clock
+) -> str | None:
+    """Today's line for the alarms that will ring (duo-shell's alarmsmodel.will_ring, the
+    soonest first): "Alarm at 07:00", "Work tomorrow at 07:00 · 2 more"; None without any."""
+    if not rings:
+        return None
+    when, name = rings[0]
+    line = "%s %s" % (_short(name or "Alarm"), _at(when, now, clock))
+    return line if len(rings) == 1 else "%s · %d more" % (line, len(rings) - 1)
+
+
+def event_line(ev: CalendarEvent, now: datetime.datetime, clock: Clock) -> str:
     """Today's line for the event: "Design review at 14:00", "... until 15:00" while it is
-    on, "... tomorrow at 09:00". `hm` is duo-shell's clock format (timefmt.hm)."""
-    title = ev.title if len(ev.title) <= TITLE_MAX else ev.title[: TITLE_MAX - 1] + "…"
+    on, "... tomorrow at 09:00". `clock` writes a time (duo-shell's timefmt.clock)."""
+    title = _short(ev.title)
     if ev.begin_ms <= now.timestamp() * 1000:
-        when = _when(ev.end_ms, now, hm)
+        when = _when(ev.end_ms, now, clock)
         return "%s until %s" % (title, when[3:] if when.startswith("at ") else when)
-    return "%s %s" % (title, _when(ev.begin_ms, now, hm))
+    return "%s %s" % (title, _when(ev.begin_ms, now, clock))
 
 
 # -- today's agenda (the canvas's 1 + 2) ---------------------------------------------
@@ -229,17 +251,17 @@ def today_events(
     return [(e, False) for e in whole] + [(e, e.end_ms <= now_ms) for e in timed]
 
 
-def agenda_time(ev: CalendarEvent, now: datetime.datetime, hm: str) -> str:
+def agenda_time(ev: CalendarEvent, now: datetime.datetime, clock: Clock) -> str:
     """The Agenda's time column: "14:00", "All day", or "until 11:00" for one that began
-    before today. `hm` is duo-shell's clock format (timefmt.hm)."""
+    before today. `clock` writes a time (duo-shell's timefmt.clock)."""
     start = _midnight(now.date(), now.tzinfo).timestamp() * 1000
     end = start + 24 * 3600 * 1000
     if ev.all_day or (ev.begin_ms < start and ev.end_ms >= end):
         return "All day"
     if ev.begin_ms < start:
         until = datetime.datetime.fromtimestamp(ev.end_ms / 1000, tz=now.tzinfo)
-        return "until " + until.strftime(hm)
-    return datetime.datetime.fromtimestamp(ev.begin_ms / 1000, tz=now.tzinfo).strftime(hm)
+        return "until " + clock(until)
+    return clock(datetime.datetime.fromtimestamp(ev.begin_ms / 1000, tz=now.tzinfo))
 
 
 def next_and_todo(

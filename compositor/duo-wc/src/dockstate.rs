@@ -782,6 +782,11 @@ impl DuoWc {
     }
 
     /// Start an app, or bring its window forward when it has one.
+    /// Whether `app` (its desktop file's name) is there to launch.
+    pub fn dock_has_app(&self, app: &str) -> bool {
+        self.dock.apps.as_ref().is_some_and(|a| a.get(app).is_some())
+    }
+
     pub fn dock_launch(&mut self, app: &str, output: &str) {
         self.dock_hide("an app was chosen");
         let apps = self.dock.apps.as_ref().map(|a| a.list.clone()).unwrap_or_default();
@@ -848,6 +853,7 @@ impl DuoWc {
         self.shade_restyle();
         self.pen_menu_restyle();
         self.annotate_restyle();
+        self.power_menu_restyle();
         self.queue_redraw_all();
     }
 
@@ -1455,8 +1461,8 @@ mod tests {
 
     #[test]
     fn what_comes_in_front_puts_the_drawer_away() {
-        // a banner, the power menu, a question, the shade pulled down: in front
-        for ns in ["duo-banner", "duo-folio-power", "duo-confirm", "duo-sim-pin", "duo-android-start"] {
+        // a banner, a question, the shade pulled down: in front
+        for ns in ["duo-banner", "duo-confirm", "duo-sim-pin", "duo-android-start"] {
             assert!(in_front(ns, false), "{ns}");
         }
         assert!(in_front("duo-folio-shade", true));

@@ -6,7 +6,7 @@ penmodel.py).
   panel (a running one brought forward), a screenshot of that panel (duo-wc's
   `screenshot` on the session's trusted connection, written to
   ~/Pictures/Screenshots, a notification that opens it), or the quick menu.
-  `drawn_on(message)`: the same notification for a screenshot drawn on, which
+  `drawn_on(message)`: the same notification for a screenshot duo-wc took, which
   duo-wc takes and writes by itself (its pen menu).
 - `PenBattery.update(pens)`: the paired pens' battery (penmodel.pens, from
   dbus.Bluetooth) -> "Pen battery low" once at or below penmodel.LOW per cent;
@@ -100,7 +100,10 @@ class PenButton:
 
     def drawn_on(self, message):
         """duo-wc's `screenshot_saved` / `screenshot_failed`: one drawn on (the pen menu's
-        Screenshot, crate::annotate) is written, and in the clipboard."""
+        Screenshot, crate::annotate) or taken with the keys is written, and in the clipboard.
+        `quiet`: duo-wc shows it on a card of its own (crate::shotcard)."""
+        if message.get("quiet") is True:
+            return
         if message.get("event") == "screenshot_failed":
             self.screenshot_done(None, str(message.get("error") or "It could not be written."))
         elif isinstance(message.get("path"), str):

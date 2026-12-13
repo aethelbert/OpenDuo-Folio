@@ -454,6 +454,11 @@ pub struct DuoWc {
     pub atomic_off: bool,
     /// Short and long power-key presses.
     pub power_key: PowerKey,
+    /// The power key and volume down together (crate::powerkeys).
+    pub chord: crate::powerkeys::Chord,
+    /// What a double press of the power key does (the config's `power_twice_open`,
+    /// `power_twice_shut`).
+    pub power_twice: crate::powerkeys::Choices,
     /// Keys whose press was not delivered (the screen was dark): their release
     /// is not delivered either.
     pub suppressed_keys: HashSet<u32>,
@@ -548,6 +553,10 @@ pub struct DuoWc {
     pub pens: crate::pentool::Pens,
     /// The screenshot being drawn on (crate::annotate).
     pub annotate: crate::annotate::Annotate,
+    /// A screenshot just taken (crate::shotcard).
+    pub shot: crate::shotcard::ShotCard,
+    /// The power key's menu (crate::powermenu).
+    pub powermenu: crate::powermenu::PowerMenu,
     /// Folio's taskbar at the device's absolute bottom (crate::taskbar).
     pub taskbar: crate::taskbar::Bar,
     /// The strips kept clear for the taskbar at the panels' absolute bottoms (crate::handle), per
@@ -1148,32 +1157,6 @@ impl DuoWc {
                 }
             }
         }
-    }
-
-    /// The power key pressed twice (the first press already acted): on a closed phone
-    /// the torch (the glance stays lit, so the hand sees something happened), on an
-    /// open one the camera, the screen woken for it. The shell does both
-    /// (`{"event":"power_double","action":"torch"|"camera"}`).
-    pub fn power_key_double(&mut self) {
-        use crate::ambient::DoubleAction;
-        let action = crate::ambient::double_action(self.posture.as_deref());
-        match action {
-            DoubleAction::Torch => {
-                info!("power key twice on a closed phone: the torch");
-                if self.ambient.is_none() {
-                    self.ambient_start(crate::ambient::Kind::Glance);
-                }
-            }
-            DoubleAction::Camera => {
-                info!("power key twice: the camera");
-                self.ambient_end("power key twice");
-                if self.screen_dark() {
-                    self.wake("power key twice");
-                }
-            }
-        }
-        let name = if action == DoubleAction::Torch { "torch" } else { "camera" };
-        crate::ipc::broadcast(self, &serde_json::json!({ "event": "power_double", "action": name }));
     }
 
     /// duo-posed says how the phone is folded now: kept for the event stream
@@ -1916,6 +1899,12 @@ impl DuoWc {
             let size = self.space.output_geometry(output).map(|g| (g.size.w as f64, g.size.h as f64));
             self.annotate.put_in_front(&mut device.renderer, output, size, &mut elements);
             self.penmenu.put_in_front(&mut device.renderer, output, &mut elements);
+        }
+        // the screenshot's flash and card, the power menu: on a locked phone too
+        if self.ambient.is_none() {
+            let size = self.space.output_geometry(output).map(|g| (g.size.w as f64, g.size.h as f64));
+            self.shot.put_in_front(&mut device.renderer, output, size, &mut elements);
+            self.powermenu.put_in_front(&mut device.renderer, output, size, &mut elements);
         }
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);

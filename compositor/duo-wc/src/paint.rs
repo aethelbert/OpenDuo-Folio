@@ -12,6 +12,7 @@ use smithay::backend::renderer::element::Kind as ElementKind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
+use crate::lineicons::Glyph;
 use crate::look::Theme;
 use crate::material::{Described, Skin};
 use crate::overview::Rect;
@@ -96,7 +97,40 @@ pub struct Painter {
     images: HashMap<String, (MemoryRenderBuffer, (i32, i32))>,
 }
 
+/// The line icons a view asks for ([`crate::lineicons`]), `px` square, made once it is known which.
+pub struct Wanted {
+    px: u32,
+    asked: std::cell::RefCell<Vec<(String, Glyph, [u8; 3])>>,
+}
+
+impl Wanted {
+    /// Icons `size` logical px square at `scale`.
+    pub fn new(size: f64, scale: f64) -> Self {
+        Wanted { px: (size * scale).round().max(1.0) as u32, asked: Default::default() }
+    }
+
+    /// The key `g` in `colour` is drawn with.
+    pub fn key(&self, g: Glyph, colour: Rgb) -> String {
+        let rgb = colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let key = crate::lineicons::key(g, self.px, rgb);
+        self.asked.borrow_mut().push((key.clone(), g, rgb));
+        key
+    }
+}
+
 impl Painter {
+    /// Make the icons asked for that are not there yet.
+    pub fn make(&mut self, wanted: Wanted) {
+        let px = wanted.px;
+        for (key, g, rgb) in wanted.asked.into_inner() {
+            if !self.has_image(&key) {
+                if let Some(pixels) = crate::lineicons::render(g, px, rgb) {
+                    self.set_image(&key, &pixels, (px as i32, px as i32));
+                }
+            }
+        }
+    }
+
     /// Keep an image (premultiplied BGRA, `size` pixels) under `key`.
     pub fn set_image(&mut self, key: &str, pixels: &[u8], size: (i32, i32)) {
         if pixels.len() != size.0.max(0) as usize * size.1.max(0) as usize * 4 {

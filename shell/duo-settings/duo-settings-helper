@@ -14,8 +14,12 @@
                                                 off), pen_button menu|right_click|off,
                                                 pen_dot on|off, pen_input apps|all,
                                                 pen_apps "rnote, krita" (app ids,
-                                                comma separated); all but scale are
-                                                applied live too
+                                                comma separated), power_twice_open
+                                                camera|torch|screenshot|dnd|play|tasks|
+                                                apps|app:NAME.desktop|off (the power key
+                                                pressed twice, the phone open),
+                                                power_twice_shut torch|dnd|play|off; all
+                                                but scale are applied live too
     duo-settings-helper pen palm both|panel|off the pen's palm rejection (on both
                                                 screens, the pen's screen, off):
                                                 /etc/duo2/pen.conf, which duo2-touchd
@@ -172,7 +176,13 @@ WC_KEYS = {
     "pen_dot": lambda v: v in ("on", "off"),
     "pen_input": lambda v: v in ("apps", "all"),
     "pen_apps": lambda v: pen_apps_ok(v),
+    "power_twice_open": lambda v: v in POWER_TWICE_OPEN or app_word_ok(v),
+    "power_twice_shut": lambda v: v in POWER_TWICE_SHUT,
 }
+# What the power key pressed twice does (compositor/duo-wc/src/powerkeys.rs, `Twice`).
+POWER_TWICE_SHUT = ("torch", "dnd", "play", "off")
+POWER_TWICE_OPEN = (*POWER_TWICE_SHUT, "camera", "screenshot", "tasks", "apps")
+APP_WORD_RE = re.compile(r"app:[A-Za-z0-9_+@-][A-Za-z0-9._+@-]*\.desktop")
 
 
 def is_ascii_number(value):
@@ -190,6 +200,11 @@ def pen_apps_ok(value):
         return False
     ok = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-, ")
     return set(value) <= ok
+
+
+def app_word_ok(value):
+    """`app:NAME.desktop`, the way duo-wc takes it. Pure."""
+    return len(value) <= 204 and APP_WORD_RE.fullmatch(value) is not None
 
 
 POSED_KEYS = ("enabled", "auto_rotate", "auto_pose")
@@ -537,11 +552,18 @@ WC_LIVE = {
     "pen_dot": ("set_pen", lambda v: {"dot": v}),
     "pen_input": ("set_pen", lambda v: {"input": v}),
     "pen_apps": ("set_pen", lambda v: {"apps": v}),
+    "power_twice_open": ("set_power_twice", lambda v: {"open": v}),
+    "power_twice_shut": ("set_power_twice", lambda v: {"shut": v}),
 }
 # Keys an older duo-wc does not know: one in duo-wc.conf would stop it from
 # starting. They are written only after the running duo-wc took them live
 # (its answer names the field).
-WC_NEW = {"pen_input": "input", "pen_apps": "apps"}
+WC_NEW = {
+    "pen_input": "input",
+    "pen_apps": "apps",
+    "power_twice_open": "open",
+    "power_twice_shut": "shut",
+}
 
 
 def laptop_request(args):

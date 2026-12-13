@@ -86,7 +86,7 @@ class AmbientView(Gtk.Window):
         # language (the owner, 2026-11-08); shorter forms of the date, and
         # the time alone, for a strip with no room (_draw_glance picks).
         text = ambientmodel.strip_lines(
-            now.format(timefmt.hm()) or "",
+            timefmt.clock(now),
             [now.format(f) or "" for f in timefmt.full_date_formats()],
         )
         marker, icons = ambientmodel.notes_marker(
@@ -98,7 +98,7 @@ class AmbientView(Gtk.Window):
         elif caller:
             # A call rings in: who calls, then the time (no date, battery or
             # notifications: the one thing that matters now).
-            data = ("call", (plan, caller, now.format(timefmt.hm()) or ""))
+            data = ("call", (plan, caller, timefmt.clock(now)))
         else:
             data = ("line", (plan, text, state.get("battery", (None, None)), marker, icons))
         if self.get_child() is not self.area:
@@ -135,12 +135,12 @@ class AmbientView(Gtk.Window):
         if side:
             # Narrow and tall: the hours over the minutes.
             clock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            for part in (now.format(timefmt.hm().split(":")[0]), now.format("%M")):
+            for part in timefmt.halves(timefmt.clock(now))[0].split(":"):
                 label = Gtk.Label(label=part)
                 label.add_css_class("clock")
                 clock.append(label)
         else:
-            clock = Gtk.Label(label=now.format(timefmt.hm()))
+            clock = Gtk.Label(label=timefmt.clock(now))
             clock.add_css_class("clock")
         strip.append(clock)
         percent, charge = state.get("battery", (None, None))

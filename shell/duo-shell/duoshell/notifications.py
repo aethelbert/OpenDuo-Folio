@@ -87,7 +87,7 @@ def card(n, on_dismiss, on_tap, on_action, up=False, css="notification"):
     app.add_css_class("app")
     app.set_ellipsize(Pango.EllipsizeMode.END)
     app.set_hexpand(True)
-    when = Gtk.Label(label=GLib.DateTime.new_from_unix_local(int(n.at)).format(timefmt.hm()) or "")
+    when = Gtk.Label(label=timefmt.clock(GLib.DateTime.new_from_unix_local(int(n.at))))
     when.add_css_class("when")
     head.append(app)
     head.append(when)

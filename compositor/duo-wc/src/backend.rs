@@ -702,6 +702,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         || state.dock_animating()
         || state.shade_animating()
         || state.pen_menu_animating()
+        || state.shot_animating()
+        || state.power_menu_animating()
         || state.taskbar_animating();
     let carry = state
         .tty
@@ -922,6 +924,12 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             let size = state.space.output_geometry(&output).map(|g| (g.size.w as f64, g.size.h as f64));
             state.annotate.put_in_front(&mut device.renderer, &output, size, &mut elements);
             state.penmenu.put_in_front(&mut device.renderer, &output, &mut elements);
+        }
+        // the screenshot's flash and card, the power menu: on a locked phone too
+        if state.ambient.is_none() {
+            let size = state.space.output_geometry(&output).map(|g| (g.size.w as f64, g.size.h as f64));
+            state.shot.put_in_front(&mut device.renderer, &output, size, &mut elements);
+            state.powermenu.put_in_front(&mut device.renderer, &output, size, &mut elements);
         }
         // The touchpad panel's veil (crate::trackpad), in front of its scene.
         if let Some(size) = state.space.output_geometry(&output).map(|g| g.size) {

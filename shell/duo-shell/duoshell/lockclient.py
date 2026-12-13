@@ -668,7 +668,18 @@ class LockClient:
             ctx.fill()
         ctx.set_source_rgb(0.95, 0.953, 0.96)
         ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        put(ctx, time.strftime(timefmt.hm(), now), spot.x, spot.clock_y, spot.clock_size)
+        hm, half = timefmt.halves(timefmt.clock(now))
+        if not half:
+            put(ctx, hm, spot.x, spot.clock_y, spot.clock_size)
+        else:  # AM or PM small after the time, the two where the time alone would go
+            small = spot.clock_size * 0.36
+            ctx.set_font_size(small)
+            after = ctx.text_extents(half).x_advance + small * 0.45
+            ctx.set_font_size(spot.clock_size)
+            long = ctx.text_extents(hm).x_advance
+            x = spot.x if spot.align == "left" else spot.x - (long + after) / 2
+            left_text(ctx, hm, x, spot.clock_y, spot.clock_size)
+            left_text(ctx, half, x + long + small * 0.45, spot.clock_y, small)
         ctx.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         ctx.set_source_rgba(0.95, 0.953, 0.96, 0.62)
         put(ctx, time.strftime(timefmt.date_long("%d"), now), spot.x, spot.date_y, spot.date_size)

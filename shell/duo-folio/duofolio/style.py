@@ -66,6 +66,8 @@ TODAY = """
 .folio-today.wide .folio-clock { %(d64)s }
 .folio-dateline { font-size: %(p14)dpx; color: %(MIST)s; }
 .folio-event-dot { background: %(TIDE)s; border-radius: %(corner)dpx; min-width: 7px; min-height: 7px; }
+.folio-alarm { min-height: 0; padding: %(p6)dpx 0; border: none; box-shadow: none; background: transparent;
+  color: %(TIDE)s; border-radius: 0; font-weight: 400; }
 .folio-event { font-size: %(p13)dpx; color: %(TEXT)s; }
 .folio-tab { min-height: 0; padding: %(p6)dpx %(p12)dpx; border-radius: %(corner)dpx; font-size: %(p13)dpx;
   font-weight: 500; %(button)s }
@@ -120,15 +122,7 @@ BAR = """
 .folio-more { color: %(MIST)s; font-size: %(p11)dpx; }
 """
 
-POWER = """
-.folio-power-window { background: transparent; }
-.folio-power { background: alpha(%(NIGHT)s, 0.88); color: %(TEXT)s; font-family: %(font)s; }
-.folio-power-item { border-radius: %(corner)dpx; padding: 10px 26px 10px 10px; min-width: 220px;
-  %(button)s }
-.folio-power-item:active { %(pressed)s }
-.folio-power-round { background: alpha(%(TEXT)s, 0.08); border-radius: %(corner)dpx; min-width: 52px; min-height: 52px; }
-.folio-power-item.danger .folio-power-round { background: %(AMBER)s; color: %(ON_AMBER)s; }
-.folio-power-label { font-size: %(p16)dpx; font-weight: 600; }
+NOTEBOOK = """
 .folio-notebook-gap { background: #000000; }
 """
 
@@ -197,4 +191,4 @@ def _values() -> dict:
 
 def css() -> str:
     values = _values()
-    return (JOURNAL + TODAY + BAR + POWER + CLASSIC) % values
+    return (JOURNAL + TODAY + BAR + NOTEBOOK + CLASSIC) % values

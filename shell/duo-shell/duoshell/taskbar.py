@@ -218,7 +218,7 @@ class Taskbar(Gtk.Window):
     def update(self, st):
         """The tray from the shell's state (main.Shell.state, as the bar's)."""
         now = GLib.DateTime.new_now_local()
-        self.clock.set_label(now.format(timefmt.hm()) or "")
+        self.clock.set_label(timefmt.clock(now))
         self.date.set_label(now.format("%x") or "")
         wifi = st.get("wifi") or {}
         self.wifi.set_from_icon_name(status.wifi_icon(wifi))

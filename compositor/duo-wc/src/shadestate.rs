@@ -141,7 +141,7 @@ impl Default for Shade {
 /// The shell's surfaces the shade steps aside for (they need the user now): duo-wc's
 /// question, the SIM PIN, Folio's power menu, the question about a display plugged in.
 pub fn yields_to(namespace: &str) -> bool {
-    matches!(namespace, "duo-confirm" | "duo-sim-pin" | "duo-folio-power" | "duo-display-prompt")
+    matches!(namespace, "duo-confirm" | "duo-sim-pin" | "duo-display-prompt")
 }
 
 /// The list's scroll that keeps a card where it was when the list changed: it was at
@@ -218,9 +218,34 @@ pub fn now_as(format: &str) -> String {
     }
 }
 
-/// The local time ("14:05").
+/// Whether the time is written on 12 hours with AM or PM ([`crate::ipc::Request::SetClock`]).
+static TWELVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How [`clock`] writes the time: on 12 hours with AM or PM, or on 24.
+fn clock_format(twelve: bool) -> &'static str {
+    if twelve {
+        "%-I:%M %p"
+    } else {
+        "%H:%M"
+    }
+}
+
+/// The local time ("14:05", or "2:05 PM").
 pub fn clock() -> String {
-    now_as("%H:%M")
+    now_as(clock_format(TWELVE.load(std::sync::atomic::Ordering::Relaxed)))
+}
+
+impl DuoWc {
+    /// The owner's 12 or 24 hours (the shell says which, as Settings has it): the taskbar's time
+    /// is written that way from now on.
+    pub fn set_clock_hours(&mut self, hours: u8) {
+        let twelve = hours == 12;
+        if TWELVE.swap(twelve, std::sync::atomic::Ordering::Relaxed) != twelve {
+            info!(hours, "the clock");
+            self.taskbar.clock = clock();
+            self.queue_redraw_all();
+        }
+    }
 }
 
 /// The date ("Sunday 13 December").
@@ -297,7 +322,7 @@ impl Shade {
 impl DuoWc {
     /// The panel `output` as the sheet sees it, lit and in use: the edge its taskbar is along,
     /// how deep that is there now, its size.
-    fn shade_place(&self, output: &str) -> Option<(Edge, f64, (f64, f64))> {
+    pub(crate) fn shade_place(&self, output: &str) -> Option<(Edge, f64, (f64, f64))> {
         if !output.starts_with("DSI") || !self.is_lit(output) || !self.pose.in_use(output) {
             return None;
         }
@@ -835,9 +860,14 @@ impl DuoWc {
             }
             _ => return,
         };
-        // the radios' helper words need a grant (the helper redeems it from its standard input;
+        self.shade_flip(Switch::Toggle(key.to_owned(), on));
+    }
+
+    /// Flip `switch`, on the readings thread.
+    pub(crate) fn shade_flip(&mut self, switch: Switch) {
+        self.shade_readings_start();
+        // some of the helper's words need a grant (the helper redeems it from its standard input;
         // without one it would ask the user, behind the shade)
-        let switch = Switch::Toggle(key.to_owned(), on);
         let token = crate::shadeinfo::grant_action(&switch).and_then(|action| {
             let token = crate::grants::random_token().ok()?;
             self.grants.grant(&action, token.clone(), Instant::now()).ok()?;
@@ -902,7 +932,7 @@ mod tests {
 
     #[test]
     fn it_steps_aside_for_what_needs_the_user() {
-        for ns in ["duo-confirm", "duo-sim-pin", "duo-folio-power", "duo-display-prompt"] {
+        for ns in ["duo-confirm", "duo-sim-pin", "duo-display-prompt"] {
             assert!(yields_to(ns), "{ns}");
         }
         for ns in ["duo-banner", "duo-volume", "duo-overview-labels", "duo-folio-home", "duo-taskbar"] {
@@ -940,8 +970,13 @@ mod tests {
 
     #[test]
     fn the_clock_and_the_date_as_drawn() {
-        let time = clock();
+        let time = now_as(clock_format(false));
         assert!(time.len() == 5 && time.as_bytes()[2] == b':', "{time}");
+        let time = now_as(clock_format(true));
+        let (hm, half) = time.split_once(' ').unwrap();
+        assert!(half == "AM" || half == "PM", "{time}");
+        let hour = hm.split_once(':').unwrap().0;
+        assert!(!hour.starts_with('0') && (1..=12).contains(&hour.parse::<u32>().unwrap()), "{time}");
         let date = date();
         let words: Vec<&str> = date.split(' ').collect();
         assert!(words.len() == 3 && words[0].ends_with("day"), "{date}");

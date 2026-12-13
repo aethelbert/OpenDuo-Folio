@@ -27,8 +27,10 @@
 //!
 //! **Keys.** The power key (KEY_POWER, the PMIC's "pmic_pwrkey") is the
 //! compositor's: a short press (under [`crate::power::LONG_PRESS_MS`]) switches
-//! the screen off or on, a long press does nothing (the PMIC's hardware reset
-//! lives there), and it never reaches a client. While a call rings aloud the
+//! the screen off or on, held it brings the power menu ([`crate::powermenu`];
+//! the PMIC's hardware reset lives much further on), twice does what the owner
+//! chose and with volume down it takes a screenshot ([`crate::powerkeys`]),
+//! and it never reaches a client. While a call rings aloud the
 //! first short press silences it instead ([`crate::power::RingHold`]). Other keys are delivered while
 //! anything is lit and dropped (press and its release) while the screen is dark.
 //! Every delivered touch or key restarts the idle timer.
@@ -94,6 +96,7 @@ use crate::state::{DuoWc, HeldTouch, SwipeTouch, TouchSlot};
 
 /// The evdev code of the power key (linux/input-event-codes.h).
 const KEY_POWER: u32 = 116;
+const KEY_ESC: u32 = 1;
 /// The evdev codes of the volume keys.
 const KEY_MUTE: u32 = 113;
 const KEY_VOLUMEDOWN: u32 = 114;
@@ -371,6 +374,8 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.shade_touch_cancel();
             state.pen_menu_touch_cancel();
             state.annotate_touch_cancel();
+            state.shot_touch_cancel();
+            state.power_menu_touch_cancel();
             state.taskbar_drag_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
@@ -475,6 +480,14 @@ pub(crate) fn touch_down(
         return;
     };
     state.note_activity();
+    // The power menu (crate::powermenu): every touch is its, on a locked phone too.
+    if state.power_menu_touch_down(slot_id, &output, location) {
+        return;
+    }
+    // A screenshot's card (crate::shotcard), where it is.
+    if !state.lock.locked && state.shot_touch_down(slot_id, &output, location) {
+        return;
+    }
     // The panel is the display's touchpad: the finger drives the pointer.
     if state.trackpad_takes(&output) {
         state.trackpad_down(slot_id, (location.x, location.y), time);
@@ -617,11 +630,17 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         }
         return;
     }
-    if state.pen_menu_touching(slot_id) || state.annotate_touching(slot_id) {
+    if state.pen_menu_touching(slot_id)
+        || state.annotate_touching(slot_id)
+        || state.shot_touching(slot_id)
+        || state.power_menu_touching(slot_id)
+    {
         if let Some(output) = state.touch_slots.get(&slot_id).map(|s| s.output.clone()) {
             if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
                 state.pen_menu_touch_motion(slot_id, at);
                 state.annotate_touch_motion(slot_id, at);
+                state.shot_touch_motion(slot_id, at);
+                state.power_menu_touch_motion(slot_id, &output, at);
             }
         }
         return;
@@ -1045,7 +1064,12 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         state.touch_slots.remove(&slot_id);
         return;
     }
-    if state.pen_menu_touch_up(slot_id) || state.annotate_touch_up(slot_id) || state.shade_touch_up(slot_id) {
+    if state.pen_menu_touch_up(slot_id)
+        || state.annotate_touch_up(slot_id)
+        || state.shot_touch_up(slot_id)
+        || state.power_menu_touch_up(slot_id)
+        || state.shade_touch_up(slot_id)
+    {
         return;
     }
     state.osk_keys.remove(&slot_id);
@@ -1558,20 +1582,17 @@ fn release_drawers(state: &mut DuoWc, panels: &[String], namespace: &'static str
     state.queue_redraw_all();
 }
 
-/// Held [`crate::power::POWER_MENU_MS`] with the key still down and a panel lit (not
-/// locked: the lock screen shows nothing of the shell), the shell is told to show its power
-/// menu (`{"event":"power_menu","output":..}`); the release then does nothing.
+/// Held [`crate::power::POWER_MENU_MS`] with the key still down and a panel lit, the power
+/// menu comes ([`crate::powermenu`]); the release then does nothing.
 fn arm_power_menu(state: &mut DuoWc) {
     let generation = state.power_key.generation;
     let timer = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(
         crate::power::POWER_MENU_MS,
     ));
     let inserted = state.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
-        let lit = !state.screen_dark() && state.ambient.is_none() && !state.lock.locked;
-        if lit && state.power_key.menu_due(generation) {
-            let output = state.active_output.clone();
-            info!(output, "power key held: the power menu");
-            crate::ipc::broadcast(state, &serde_json::json!({ "event": "power_menu", "output": output }));
+        if state.shot_possible() && state.power_key.menu_due(generation) {
+            let output = state.keys_panel();
+            state.power_menu_open(&output);
         }
         smithay::reexports::calloop::timer::TimeoutAction::Drop
     });
@@ -1974,16 +1995,41 @@ fn keyboard(
 /// One key of the seat (xkb keycode: evdev + 8): a plugged keyboard's, or
 /// laptop mode's keyboard panel's (crate::laptopmode), through the same
 /// rules (the power and volume keys, a dark screen, the compositor's keys).
-/// The desktop simulator's power key ([`crate::sim`]): a press and its
-/// release, as the PMIC key gives them, `long` held for
-/// [`crate::power::LONG_PRESS_MS`].
+/// The desktop simulator's power key ([`crate::sim`]): its presses and releases, as the PMIC
+/// key gives them.
 #[cfg(feature = "windowed")]
-pub(crate) fn sim_power_key(state: &mut DuoWc, long: bool) {
+pub(crate) fn sim_power_key(state: &mut DuoWc, press: crate::ipc::SimPress) {
+    use crate::ipc::SimPress;
     let down = crate::turnlog::monotonic_now().as_millis() as u32;
-    let held = if long { crate::power::LONG_PRESS_MS } else { 0 };
-    let key = smithay::input::keyboard::Keycode::new(KEY_POWER + XKB_OFFSET);
-    key_input(state, key, KeyState::Pressed, down);
-    key_input(state, key, KeyState::Released, down.wrapping_add(held));
+    let key = |code: u32| smithay::input::keyboard::Keycode::new(code + XKB_OFFSET);
+    let mut does = |code: u32, pressed: bool, after: u32| {
+        let what = if pressed { KeyState::Pressed } else { KeyState::Released };
+        key_input(state, key(code), what, down.wrapping_add(after));
+    };
+    match press {
+        SimPress::Short => {
+            does(KEY_POWER, true, 0);
+            does(KEY_POWER, false, 60);
+        }
+        SimPress::Long => {
+            does(KEY_POWER, true, 0);
+            does(KEY_POWER, false, crate::power::LONG_PRESS_MS);
+        }
+        SimPress::Double => {
+            for (pressed, after) in [(true, 0), (false, 60), (true, 160), (false, 220)] {
+                does(KEY_POWER, pressed, after);
+            }
+        }
+        SimPress::Shot => {
+            does(KEY_POWER, true, 0);
+            does(KEY_VOLUMEDOWN, true, 40);
+            does(KEY_VOLUMEDOWN, false, 200);
+            does(KEY_POWER, false, 220);
+        }
+        // held until `up`: the menu comes by its own timer
+        SimPress::Down => does(KEY_POWER, true, 0),
+        SimPress::Up => does(KEY_POWER, false, 0),
+    }
 }
 
 /// Ctrl and the key that types `sym` in the layout in force, pressed and let go in the app with
@@ -2031,11 +2077,14 @@ pub(crate) fn key_input(
         match key_state {
             KeyState::Pressed => {
                 state.power_key.press(time);
-                arm_power_menu(state);
+                if !state.power_key_chord(time) {
+                    arm_power_menu(state);
+                }
             }
             KeyState::Released => match state.power_key.release(time) {
-                PowerPress::Short => state.power_key_pressed(),
+                PowerPress::Short => state.power_key_short(),
                 PowerPress::Double => state.power_key_double(),
+                PowerPress::Taken => debug!("power key let go after a screenshot"),
                 PowerPress::Long => info!("power key held: ignored (long presses are not bound)"),
                 PowerPress::Menu => debug!("power key let go after the power menu"),
                 PowerPress::Stray => {}
@@ -2044,15 +2093,17 @@ pub(crate) fn key_input(
         return;
     }
     if let Some(key) = code.checked_sub(XKB_OFFSET).and_then(volume_key) {
-        // The ambient screen counts as dark: the volume changes, nothing shows.
-        let dark = state.screen_dark() || state.ambient.is_some();
         let pressed = key_state == KeyState::Pressed;
-        if pressed && !dark {
-            state.note_activity();
+        // volume down may be half of a screenshot (crate::powerkeys)
+        if key != "down" || !state.volume_down_key(pressed, time) {
+            tell_volume(state, key, pressed);
         }
-        let output = if dark { None } else { state.active_output().map(|o| o.name()) };
-        debug!(key, pressed, dark, ?output, "volume key");
-        crate::ipc::broadcast(state, &volume_key_event(key, pressed, output.as_deref()));
+        return;
+    }
+    // Escape puts the power menu away (a keyboard at hand).
+    if key_state == KeyState::Pressed && code == KEY_ESC + XKB_OFFSET && state.power_menu_up() {
+        state.power_menu_close("Escape");
+        state.suppressed_keys.insert(code);
         return;
     }
     match key_state {
@@ -2108,6 +2159,18 @@ pub(crate) fn key_input(
     // A plugged keyboard may have switched the layout (xkb_options grp:...):
     // laptop mode's keys show the one in force.
     state.laptop_note_group();
+}
+
+/// A volume key for the shell, which changes the volume.
+pub(crate) fn tell_volume(state: &mut DuoWc, key: &str, pressed: bool) {
+    // The ambient screen counts as dark: the volume changes, nothing shows.
+    let dark = state.screen_dark() || state.ambient.is_some();
+    if pressed && !dark {
+        state.note_activity();
+    }
+    let output = if dark { None } else { state.active_output().map(|o| o.name()) };
+    debug!(key, pressed, dark, ?output, "volume key");
+    crate::ipc::broadcast(state, &volume_key_event(key, pressed, output.as_deref()));
 }
 
 /// Ctrl+Alt+Backspace, the way out with a keyboard plugged in.

@@ -85,7 +85,7 @@ has been tried on a phone.
 | Panels, hinge gap, poses, spanning | duo-wc's own (two outputs DSI-1 / DSI-2, 1344x1892, scale 2.5) |
 | Touch | the mouse, one finger; no multi-touch |
 | Postures, rotation | the control panel, through duo-wc's control socket |
-| Power key | the control panel, F12, or `duoctl sim_power_key short\|long` |
+| Power key | the control panel, F12, or `duoctl sim_power_key short\|long\|double\|shot` (shot: with volume down; down and up for a hold) |
 | Panel power | a dark panel is drawn black |
 | Pen | none |
 | Sensors, automatic brightness, proximity | none |

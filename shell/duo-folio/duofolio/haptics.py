@@ -9,6 +9,7 @@ FEELS = {
     "overview": "button-pressed",
     "close": "window-close",
     "tap": "button-pressed",  # a taskbar button (duo-wc's taskbar)
+    "screenshot": "screen-capture",  # the shutter: felt and, where sounds are on, heard
 }
 
 

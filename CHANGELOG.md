@@ -458,6 +458,27 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   go there. The Journal and a screenshot follow all of it, other drawing
   apps the eraser and undo. `pen_button = menu` is the default now; Settings
   > Pen has Pen menu, Right click and Nothing.
+- The phone's buttons (the owner, 2026-12-13). Power with volume down takes a
+  screenshot of both screens: it is kept and copied at once, and a card shows
+  it for 6 s with Annotate (the pen's tools on both screens, Done writes the
+  same file again) and Delete. Power held brings a new power menu, the
+  compositor's own: Lock, Screenshot, Restart, Power off as large buttons in
+  the theme (Folio's GTK one is gone). Power pressed twice does what is chosen
+  in the new Settings > Buttons, one thing while the phone is open (the camera)
+  and another while it is shut (the flashlight); on an open phone the screen
+  now waits 0.3 s for a second press before it goes off.
+- The clock is on 24 hours or with AM and PM, as Settings > Date & time or the
+  held clock on Today says (before, only as the region has it): Today, the
+  taskbar, the notifications, the lock screen. Today shows the next alarm of
+  GNOME Clocks under the date.
+  Tested with host tests (duo-wc 720, Folio 201, shell 445, Settings 232),
+  rustfmt and clippy for the phone and the simulator, the GTK tests in
+  containers, the simulator in all seven themes and stacked. Tried on the
+  phone side by side with a scripted key device: the screenshot, its card, the
+  menu, both double presses, the locked phone, the two Settings pages, the
+  AM/PM clocks and two made-up alarms. Not tried: the real keys, Restart and
+  Power off from the new menu, a camera app (none is installed), an alarm
+  ringing.
 - The Journal opens on a page of today, always, and shows nothing but the
   page: no pens, eraser or arrows ("⋯" in the heading brings what is not in
   the pen's menu), and the hinge's tab only while something is clipped.

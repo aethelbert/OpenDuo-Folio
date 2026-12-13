@@ -1,9 +1,17 @@
-"""Clock and date formats that follow the session's locale (LC_TIME, set in
-Duo Settings > Language & region): 24-hour where the locale's time format is
-(en_GB, hu_HU, de_DE ...), 12-hour with am/pm where it is not (en_US). Formats
-are strftime / GLib.DateTime.format strings."""
+"""The clock and the dates as the owner has them.
+
+The clock (`clock`): on 24 hours or with AM and PM, as Duo Settings > Date & time
+says (GNOME's `org.gnome.desktop.interface clock-format`, so GNOME's own apps
+follow it too); not set there, as the session's locale writes it (LC_TIME, Duo
+Settings > Language & region): 24-hour in en_GB, hu_HU, de_DE ..., AM and PM in
+en_US. AM and PM are written so in every language: some have no words for them,
+and duo-wc's taskbar, which shows the same clock, has none.
+
+Dates follow the locale; their formats are strftime / GLib.DateTime.format
+strings."""
 
 import locale
+import os
 
 try:  # processes that never initialised GTK (the lock screen)
     locale.setlocale(locale.LC_TIME, "")
@@ -28,9 +36,65 @@ def month_first(d_fmt):
     return 0 <= j < i if i >= 0 and j >= 0 else False
 
 
-def hm():
-    """Hours and minutes."""
-    return "%H:%M" if uses_24h(locale.nl_langinfo(locale.T_FMT)) else "%-I:%M %p"
+SCHEMA, KEY = "org.gnome.desktop.interface", "clock-format"
+FORMATS = ("24h", "12h")
+# What the lock screen gets from the shell instead of a D-Bus connection of its own: one of
+# FORMATS, or "auto".
+ENV = "DUO_CLOCK_FORMAT"
+_settings = None  # False: looked, and there is none
+
+
+def settings():
+    """The GSettings object with the clock's format (its "changed::clock-format" says when it
+    is another), or None where there is no such schema."""
+    global _settings
+    if _settings is None:
+        _settings = False
+        try:
+            from gi.repository import Gio
+
+            source = Gio.SettingsSchemaSource.get_default()
+            if source is not None and source.lookup(SCHEMA, True) is not None:
+                _settings = Gio.Settings.new(SCHEMA)
+        except ImportError:
+            pass
+    return _settings or None
+
+
+def chosen():
+    """ "24h" or "12h" when the owner chose one, None when the locale decides."""
+    given = os.environ.get(ENV)
+    if given is None:
+        s = settings()
+        value = s.get_user_value(KEY) if s is not None else None
+        given = value.get_string() if value is not None else None
+    return given if given in FORMATS else None
+
+
+def is_24h():
+    """Whether the clock is on 24 hours now."""
+    choice = chosen()
+    return uses_24h(locale.nl_langinfo(locale.T_FMT)) if choice is None else choice == "24h"
+
+
+def clock(t, h24=None):
+    """The time as the clock shows it, "14:05" or "2:05 PM": of a datetime, a GLib.DateTime or
+    a time.struct_time. `h24`: on 24 hours or not, instead of what is set."""
+    if hasattr(t, "tm_hour"):
+        hour, minute = t.tm_hour, t.tm_min
+    elif hasattr(t, "get_hour"):
+        hour, minute = t.get_hour(), t.get_minute()
+    else:
+        hour, minute = t.hour, t.minute
+    if is_24h() if h24 is None else h24:
+        return "%02d:%02d" % (hour, minute)
+    return "%d:%02d %s" % (hour % 12 or 12, minute, "AM" if hour < 12 else "PM")
+
+
+def halves(text):
+    """`clock`'s text in two: ("2:05", "PM"), or ("14:05", "")."""
+    hm, _space, half = text.partition(" ")
+    return hm, half
 
 
 def date_long(day="%-d"):

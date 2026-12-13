@@ -67,6 +67,13 @@ pub enum Glyph {
     Check,
     /// Throw away.
     Bin,
+    /// The power key's: off, and on again.
+    Power,
+    Restart,
+    /// The phone locked.
+    Lock,
+    /// A picture of the screen: a frame's corners.
+    Frame,
 }
 
 impl Glyph {
@@ -101,6 +108,10 @@ impl Glyph {
             Glyph::Back => "back".into(),
             Glyph::Check => "check".into(),
             Glyph::Bin => "bin".into(),
+            Glyph::Power => "power".into(),
+            Glyph::Restart => "restart".into(),
+            Glyph::Lock => "lock".into(),
+            Glyph::Frame => "frame".into(),
         }
     }
 }
@@ -209,6 +220,22 @@ pub fn svg(g: Glyph) -> String {
             r#"<path d="M6.600 7l.8 11.600a1.600 1.600 0 0 0 1.600 1.400h6a1.600 1.600 0 0 0 1.600-1.400L17.400 7"/>"#
         )
         .to_owned(),
+        Glyph::Power => r#"<path d="M12 3.6v8.200"/><path d="M7.200 6.600a7.600 7.600 0 1 0 9.600 0"/>"#.to_owned(),
+        Glyph::Restart => {
+            r#"<path d="M19.600 12a7.600 7.600 0 1 1-2.500-5.600"/><path d="M19.900 3.400v4.400h-4.400"/>"#.to_owned()
+        }
+        Glyph::Lock => concat!(
+            r#"<rect x="5.200" y="10.400" width="13.600" height="9.800" rx="2.200"/>"#,
+            r#"<path d="M8.200 10.400V7.800a3.800 3.800 0 0 1 7.600 0v2.600"/>"#,
+            r#"<circle cx="12" cy="15.200" r="1.300" fill="black" stroke="none"/>"#
+        )
+        .to_owned(),
+        Glyph::Frame => concat!(
+            r#"<path d="M4 8.400V6a2 2 0 0 1 2-2h2.400M15.600 4H18a2 2 0 0 1 2 2v2.400"/>"#,
+            r#"<path d="M20 15.600V18a2 2 0 0 1-2 2h-2.400M8.400 20H6a2 2 0 0 1-2-2v-2.400"/>"#,
+            r#"<circle cx="12" cy="12" r="2.800"/>"#
+        )
+        .to_owned(),
         Glyph::Battery(p) => {
             let inner = 13.6 * (p.min(100) as f64) / 100.0;
             let level = if inner >= 0.6 {
@@ -257,7 +284,7 @@ pub fn render(g: Glyph, px: u32, rgb: [u8; 3]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const ALL: [Glyph; 30] = [
+    const ALL: [Glyph; 34] = [
         Glyph::Launcher,
         Glyph::Tasks,
         Glyph::Wifi,
@@ -288,6 +315,10 @@ mod tests {
         Glyph::Back,
         Glyph::Check,
         Glyph::Bin,
+        Glyph::Power,
+        Glyph::Restart,
+        Glyph::Lock,
+        Glyph::Frame,
     ];
 
     #[test]

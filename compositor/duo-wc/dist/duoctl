@@ -13,7 +13,7 @@
                                        power-key press silences it; it ends by itself after
                                        ttl, default 30 s; the shell sends it during a call)
     duoctl set_pose dual | single DSI-1|DSI-2 | span      (also: duoctl pose ...)
-    duoctl sim_power_key short|long    (simulator builds only, duo-wc --windowed:
+    duoctl sim_power_key short|long|double|shot|down|up   (simulator builds only, duo-wc --windowed:
                                        the power key, pressed briefly or held)
     duoctl set_rotation DSI-1|DSI-2 0|90|180|270
     duoctl set_idle_timeout SECONDS                       (0 = never)
@@ -61,6 +61,12 @@
                                        [width 0..3]   (the pen one writes with; shot: the one for
                                        screenshots)
     duoctl annotate DSI-1|DSI-2             (a screenshot of it to draw on)
+    duoctl take_screenshot                  (every lit panel, as power + volume down do it: in
+                                       ~/Pictures/Screenshots, with a card to draw on it from)
+    duoctl power_menu                       (the power menu as the held power key brings it, or away)
+    duoctl set_power_twice [open ACTION] [shut ACTION]   (the power key pressed twice on an open and
+                                       on a shut phone, until restart: off|torch|dnd|play; open
+                                       also camera|screenshot|tasks|apps|app:NAME.desktop)
     duoctl activate_window <window-id>|<app-id>
     duoctl close_window <window-id>|<app-id>    (asks it to close, like the overview's X)
     duoctl minimize_window <window-id>|<app-id> (set aside: not shown, still running)
@@ -327,8 +333,8 @@ def main():
         if len(args) > 2:
             payload["window"] = int(args[2])
     elif command == "sim_power_key":
-        if len(args) != 2 or args[1] not in ("short", "long"):
-            print("usage: duoctl sim_power_key short|long")
+        if len(args) != 2 or args[1] not in ("short", "long", "double", "shot", "down", "up"):
+            print("usage: duoctl sim_power_key short|long|double|shot|down|up")
             return 2
         payload["press"] = args[1]
     elif command == "set_power":
@@ -434,6 +440,12 @@ def main():
                 return 2
             payload[rest[0]] = rest[1]
             rest = rest[2:]
+    elif command == "set_power_twice":
+        rest = list(args[1:])
+        if not rest or len(rest) % 2 or any(key not in ("open", "shut") for key in rest[::2]):
+            print("usage: duoctl set_power_twice [open ACTION] [shut ACTION]")
+            return 2
+        payload.update(zip(rest[::2], rest[1::2], strict=True))
     elif command == "set_keyboard":
         rest = list(args[1:])
         usage = "usage: duoctl set_keyboard [layouts hu,us] [variants ,] [active next|<n>|<layout>] [add de] [variant v]"

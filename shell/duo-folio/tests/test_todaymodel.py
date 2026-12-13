@@ -13,6 +13,7 @@ from duofolio.todaymodel import (
     CalendarEvent,
     NextList,
     agenda_time,
+    alarm_line,
     calendar_span,
     date_line,
     day_line,
@@ -26,6 +27,14 @@ from duofolio.todaymodel import (
     weather_line,
     weekday,
 )
+
+
+def hours_24(t):
+    return t.strftime("%H:%M")
+
+
+def hours_12(t):
+    return t.strftime("%-I:%M %p")
 
 
 def clip(name, done=False):
@@ -172,7 +181,7 @@ class Calendar(unittest.TestCase):
 
     def test_event_line(self):
         now, now_ms = at(2026, 12, 12, 10, 0)
-        hm = "%H:%M"
+        hm = hours_24
         today = event(now_ms + 4 * HOUR, now_ms + 5 * HOUR)
         self.assertEqual(event_line(today, now, hm), "Design review at 14:00")
         running = event(now_ms - HOUR, now_ms + 5 * HOUR)
@@ -181,11 +190,22 @@ class Calendar(unittest.TestCase):
         self.assertEqual(event_line(tomorrow, now, hm), "Design review tomorrow at 09:00")
         overnight = event(now_ms - HOUR, now_ms + 23 * HOUR)
         self.assertEqual(event_line(overnight, now, hm), "Design review until tomorrow at 09:00")
-        self.assertEqual(event_line(today, now, "%-I:%M %p"), "Design review at 2:00 PM")
+        self.assertEqual(event_line(today, now, hours_12), "Design review at 2:00 PM")
+
+    def test_alarm_line(self):
+        now, _ = at(2026, 12, 12, 22, 30)
+        tonight = now.replace(hour=23, minute=15)
+        morning = now.replace(day=13, hour=7, minute=0)
+        monday = now.replace(day=14, hour=6, minute=30)
+        self.assertIsNone(alarm_line([], now, hours_24))
+        self.assertEqual(alarm_line([(tonight, "")], now, hours_24), "Alarm at 23:15")
+        line = alarm_line([(morning, "Work"), (monday, ""), (monday, "Gym")], now, hours_12)
+        self.assertEqual(line, "Work tomorrow at 7:00 AM · 2 more")
+        self.assertEqual(alarm_line([(monday, "")], now, hours_24), "Alarm Monday at 06:30")
 
     def test_a_long_title_is_cut(self):
         now, now_ms = at(2026, 12, 12, 10, 0)
-        line = event_line(event(now_ms + HOUR, now_ms + 2 * HOUR, "a" * 60), now, "%H:%M")
+        line = event_line(event(now_ms + HOUR, now_ms + 2 * HOUR, "a" * 60), now, hours_24)
         self.assertEqual(line, "a" * 39 + "\u2026 at 11:00")
 
 
@@ -221,7 +241,7 @@ class Agenda(unittest.TestCase):
         self.assertEqual(today_events([], self.now), [])
 
     def test_the_time_column(self):
-        hm = "%H:%M"
+        hm = hours_24
         two = event(ms(2026, 12, 12, 14, 0), ms(2026, 12, 12, 15, 0))
         self.assertEqual(agenda_time(two, self.now, hm), "14:00")
         whole = event(ms(2026, 12, 12, 0, 0), ms(2026, 12, 13, 0, 0), all_day=True)

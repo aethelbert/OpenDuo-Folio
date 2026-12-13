@@ -379,9 +379,9 @@ impl Sketch {
         }
     }
 
-    /// Whether there is something to undo.
-    pub fn can_undo(&self) -> bool {
-        !self.did.is_empty()
+    /// How many things there are to undo.
+    pub fn steps(&self) -> usize {
+        self.did.len()
     }
 
     /// Undo the last thing; -> where the ink changed.
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn undo_takes_back_one_thing_at_a_time() {
         let mut s = Sketch::default();
-        assert!(!s.can_undo() && s.undo().is_none());
+        assert!(s.steps() == 0 && s.undo().is_none());
         s.add(line(Kind::Pen, [1, 2, 3], (10.0, 10.0), (110.0, 10.0)));
         let one = all(&s);
         s.add(line(Kind::Pen, [1, 2, 3], (10.0, 40.0), (110.0, 40.0)));
@@ -525,7 +525,7 @@ mod tests {
         s.undo();
         assert_eq!(all(&s), one);
         s.undo();
-        assert!(s.strokes.is_empty() && !s.can_undo());
+        assert!(s.strokes.is_empty() && s.steps() == 0);
     }
 
     #[test]

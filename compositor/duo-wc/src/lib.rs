@@ -42,6 +42,8 @@ pub mod overview;
 pub mod pacing;
 pub mod pose;
 pub mod power;
+mod powerkeys;
+mod powermenu;
 pub mod rotation;
 pub mod shadeinfo;
 pub mod shademodel;
@@ -90,6 +92,7 @@ mod screenshot;
 mod session;
 mod shadestate;
 mod shadeview;
+mod shotcard;
 mod sketch;
 mod state;
 mod tablet;
@@ -281,6 +284,8 @@ pub fn run(options: cli::Options) -> Result<()> {
         atomic_wake: config.atomic_wake,
         atomic_off: config.atomic_off,
         power_key: Default::default(),
+        chord: Default::default(),
+        power_twice: config.power_twice.clone(),
         suppressed_keys: Default::default(),
         touch_slots: Default::default(),
         touch_frame_delivered: false,
@@ -348,6 +353,8 @@ pub fn run(options: cli::Options) -> Result<()> {
         penmenu: Default::default(),
         pens: Default::default(),
         annotate: Default::default(),
+        shot: Default::default(),
+        powermenu: Default::default(),
         taskbar: Default::default(),
         handle_rooms: Vec::new(),
         handle_tints: Vec::new(),
@@ -648,6 +655,9 @@ pub fn run(options: cli::Options) -> Result<()> {
             // The pen's menu (crate::penmenu) and the screenshot drawn on (crate::annotate).
             state.pen_menu_update();
             state.annotate_update();
+            // The screenshot just taken (crate::shotcard), the power key's menu (crate::powermenu).
+            state.shot_update();
+            state.power_menu_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })

@@ -190,7 +190,7 @@ fn config_home() -> PathBuf {
 }
 
 /// The session's environment for the commands (session.env's exports).
-fn session_env() -> Vec<(String, String)> {
+pub(crate) fn session_env() -> Vec<(String, String)> {
     let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/duo-wc".to_owned());
     let text = std::fs::read_to_string(Path::new(&run).join("session.env")).unwrap_or_default();
     ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
@@ -252,10 +252,7 @@ fn read_quick(r: &mut Readings) {
 
 /// The slow readings (commands); BlueZ's adapter powered.
 fn read_slow(r: &mut Readings) -> Option<bool> {
-    let env = session_env();
-    let mut gs = Command::new("gsettings");
-    gs.args(["get", "org.gnome.desktop.notifications", "show-banners"]).envs(env.iter().map(|(k, v)| (k, v)));
-    r.dnd = output(&mut gs).is_some_and(|o| o.trim() == "false");
+    r.dnd = read_dnd();
     r.mobile =
         output(Command::new("mmcli").args(["-m", "any", "-J"])).map(|j| mmcli_mobile(&j)).unwrap_or_default();
     // the tile is the switch, not the connection (the shell's quick menu was the same)
@@ -270,10 +267,21 @@ fn read_slow(r: &mut Readings) -> Option<bool> {
         "Powered",
     ]))
     .and_then(|o| bluez_powered(&o));
-    r.player = None;
-    let Some(addr) = env.iter().find(|(k, _)| k == "DBUS_SESSION_BUS_ADDRESS").map(|(_, v)| v.clone()) else {
-        return powered;
-    };
+    r.player = read_player();
+    powered
+}
+
+/// Do not disturb is on: no banners.
+fn read_dnd() -> bool {
+    let mut gs = Command::new("gsettings");
+    gs.args(["get", "org.gnome.desktop.notifications", "show-banners"]).envs(session_env());
+    output(&mut gs).is_some_and(|o| o.trim() == "false")
+}
+
+/// What plays.
+fn read_player() -> Option<Player> {
+    let env = session_env();
+    let addr = env.iter().find(|(k, _)| k == "DBUS_SESSION_BUS_ADDRESS").map(|(_, v)| v.clone())?;
     let busctl = |args: &[&str]| {
         let mut c = Command::new("busctl");
         c.arg(format!("--address={addr}")).arg("--json=short").args(args);
@@ -295,12 +303,12 @@ fn read_slow(r: &mut Readings) -> Option<bool> {
         let (Some(status), meta, pos) = (prop("PlaybackStatus"), prop("Metadata"), prop("Position")) else {
             continue;
         };
-        if let Some(p) = mpris_player(&bus, &status, &meta.unwrap_or_default(), &pos.unwrap_or_default()) {
-            r.player = Some(p);
-            break;
+        let player = mpris_player(&bus, &status, &meta.unwrap_or_default(), &pos.unwrap_or_default());
+        if player.is_some() {
+            return player;
         }
     }
-    powered
+    None
 }
 
 /// A switch the shade flips.
@@ -312,6 +320,15 @@ pub enum Switch {
     Brightness(u32),
     /// Play or pause (the player's bus name).
     PlayPause(String),
+    /// The torch the other way round from what it is as the thread gets to it. For the power key
+    /// ([`crate::powerkeys`]), as the next two: the last reading is old on a dark phone.
+    TorchOver,
+    /// Do not disturb, the other way round.
+    DndOver,
+    /// What plays, paused or going on.
+    PlayOver,
+    /// Restart (`reboot`) or switch the phone off (`poweroff`).
+    Power(&'static str),
 }
 
 /// The command for a switch (pure: what `flip` runs), or None (done another way or unknown).
@@ -352,17 +369,18 @@ pub fn switch_command(s: &Switch) -> Option<Vec<String>> {
             _ => None,
         },
         Switch::Brightness(p) => Some(helper(&["brightness", &p.clamp(&1, &100).to_string()])),
-        Switch::PlayPause(_) => None,
+        Switch::Power(how) => Some(helper(&[how])),
+        Switch::PlayPause(_) | Switch::TorchOver | Switch::DndOver | Switch::PlayOver => None,
     }
 }
 
-/// The helper's words a switch needs a grant for (the helper's GRANTED: the radios), as
+/// The helper's words a switch needs a grant for (the helper's GRANTED: the radios, the power), as
 /// duo-wc's `grant` takes them ("wifi off"); None: no grant needed.
 pub fn grant_action(s: &Switch) -> Option<String> {
     let argv = switch_command(s)?;
     let words = argv.get(3..)?;
-    matches!(words.first().map(String::as_str), Some("wifi" | "bluetooth" | "mobile-data" | "airplane"))
-        .then(|| words.join(" "))
+    const GRANTED: [&str; 6] = ["wifi", "bluetooth", "mobile-data", "airplane", "reboot", "poweroff"];
+    words.first().is_some_and(|w| GRANTED.contains(&w.as_str())).then(|| words.join(" "))
 }
 
 /// Airplane mode from the helper's switch file (`/var/lib/duo2/airplane`: on | off).
@@ -517,6 +535,17 @@ impl Info {
 /// standard input).
 fn flip(s: &Switch, token: Option<&str>) {
     match s {
+        Switch::TorchOver => {
+            if let Some(on) = torch_on(torch_led(Path::new("/sys/class/leds")).as_deref()) {
+                flip(&Switch::Toggle("torch".into(), !on), None);
+            }
+        }
+        Switch::DndOver => flip(&Switch::Toggle("dnd".into(), !read_dnd()), None),
+        Switch::PlayOver => {
+            if let Some(player) = read_player() {
+                flip(&Switch::PlayPause(player.bus), None);
+            }
+        }
         Switch::Toggle(key, on) if key == "torch" => {
             if let Some(led) = torch_led(Path::new("/sys/class/leds")) {
                 let max = read(&led.join("max_brightness")).and_then(|m| m.parse::<u32>().ok()).unwrap_or(1);
@@ -597,6 +626,9 @@ mod tests {
         assert_eq!(t("airplane", true).as_deref(), Some("airplane on"));
         assert_eq!(t("rotate", true), None, "the helper asks nobody for these");
         assert_eq!(grant_action(&Switch::Brightness(40)), None);
+        assert_eq!(grant_action(&Switch::Power("reboot")).as_deref(), Some("reboot"));
+        assert_eq!(grant_action(&Switch::Power("poweroff")).as_deref(), Some("poweroff"));
+        assert_eq!(grant_action(&Switch::TorchOver), None);
     }
 
     #[test]

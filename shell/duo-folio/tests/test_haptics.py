@@ -21,6 +21,9 @@ class Feels(unittest.TestCase):
         # duo-wc's taskbar (2026-12-12): the launcher, multitasking, an app, the status
         self.assertEqual(haptics.event_for("tap"), "button-pressed")
 
+    def test_a_screenshot_is_the_shutters(self):
+        self.assertEqual(haptics.event_for("screenshot"), "screen-capture")
+
     def test_anything_else_plays_nothing(self):
         for feel in (None, "", "ring", 3, "phone-incoming-call"):
             self.assertIsNone(haptics.event_for(feel))

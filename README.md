@@ -85,7 +85,7 @@ screenshots):
 
 | | OpenDuo | OpenDuo-Folio |
 |---|---|---|
-| **Home** | a home screen with apps on each panel | an ink **Journal** for the pen on one panel, always on today's page and with nothing but the page, and **Today** on the other: the clock, your days, the agenda, clippings. The hinge keeps what you clip until you place it; lasso ink to make a task of it |
+| **Home** | a home screen with apps on each panel | an ink **Journal** for the pen on one panel, always on today's page and with nothing but the page, and **Today** on the other: the clock (24 hours, or AM and PM), your next alarm, your days, the agenda, clippings. The hinge keeps what you clip until you place it; lasso ink to make a task of it |
 | **Bars** | a status bar per panel, and a dock | one **taskbar** along the bottom: the launcher, multitasking, your favourites and the open apps (a dot under each), then the clock, the battery and an icon per app with news. Half the apps on each panel; slide them across the hinge to either one, or let them make way by themselves when an app opens |
 | **App launching** | duo-shell's app grid, which covers its panel | an **app drawer** that never covers the whole device: favourites first, search, hide, your own grid and icon size. One panel above the other, it floats in the middle |
 | **Notifications** | the quick menu, opened from a panel's status bar | a sheet out of the taskbar's clock, or with a swipe down from the top: notifications, brightness, a button for dark, the switches |
@@ -95,7 +95,8 @@ screenshots):
 | **The pen** | a right click, where there is a pointer | its side button opens a **ring of tools** round the pen over any app: pen type, colour, width, eraser, lasso, undo, and a screenshot that is ready to draw on ([how](compositor/duo-wc/README.md#the-pens-menu-and-a-screenshot-drawn-on-2026-12-13)) |
 | **Looks** | each toolkit's own | seven **themes** (Affluent, Skeuomorphic, Neumorphic, Currier, Doors 95, Metronome, Ink), light, dark or by the clock, with colours of your own on top; GTK and Qt apps follow. Square windows, no title-bar buttons |
 | **Browsers** | the desktop's pages everywhere | Firefox and Chromium load a site's **phone page on one screen and its desktop page across both**, zoomed to fit, however the phone is held; a button switches one site for good ([how](shell/duo-apps/README.md#phone-pages-on-one-screen-desktop-pages-across-both)) |
-| **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger; power key twice for the torch (closed) or the camera (open) |
+| **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger |
+| **Buttons** | the power key twice: the torch or the camera | power with volume down takes a **screenshot** of both screens, ready to write on; power held brings a menu; power twice does what you choose, one thing while the phone is open and another while it is shut ([how](compositor/duo-wc/README.md#the-power-keys-presses-2026-12-13)) |
 | **A desktop simulator** | none | `scripts/sim/duo-sim --shell folio` runs the compositor and Folio in a window on a PC |
 
 The compositor, [duo-wc](compositor/duo-wc/README.md), draws the taskbar, the

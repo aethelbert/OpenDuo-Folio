@@ -244,6 +244,11 @@ impl DuoWc {
         self.osk.rooms.iter().find(|(o, _)| o == output).map(|(_, r)| r.round() as i32).unwrap_or(0)
     }
 
+    /// Where the keyboard is on `output` (on the panel), while it is there.
+    pub fn osk_rect(&self, output: &str) -> Option<crate::overview::Rect> {
+        self.osk.views.get(output)?.first().map(|v| v.ground)
+    }
+
     /// Keep the settings (and know the file's time, so a change by another
     /// writer, the Settings app, is told from our own).
     fn osk_save(&mut self) {
