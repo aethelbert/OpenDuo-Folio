@@ -52,9 +52,12 @@ not define). The SoC side is the Titan 580 (CAMSS SM8350).
   each time it starts). PipeWire, which stays open, then got `Failed to setup
   link ... Device or resource busy` for every camera but the last one listed.
   Patched in the libcamera packages (`~duo2.4`): all the links are set each
-  time. Tried on the phone with the new library from a folder of its own (all
-  four cameras start after another program listed them, and deliver frames);
-  not yet installed there, so not tried through PipeWire.
+  time. Tried on the phone: all four cameras start through PipeWire after
+  another program listed them, and GNOME Snapshot runs live.
+- PipeWire logs `SharedFD ... Failed to close file descriptor ... Bad file
+  descriptor` eight times whenever a camera stops, with the old packages too:
+  a buffer's descriptors are closed twice. Not looked into; no fault seen
+  from it.
 - **Probe race.** At boot the four sensors probe at once on two CCIs; one
   read can time out, and a missing sensor stalled the whole CAMSS media graph.
   The `imx48x` driver therefore rereads three times, then returns

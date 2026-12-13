@@ -40,6 +40,15 @@
 - After `duo2-tone` has run, it takes the path down (WSA muxes to ZERO); the
   PipeWire sink stays silent until `systemctl --user restart wireplumber`
   re-runs the UCM.
+- **No sound above 48 kHz through feedbackd.** libcanberra (feedbackd) playing
+  a 96 kHz file through PipeWire's ALSA plugin stops the speaker after about
+  0.2 s: `hw_ptr` stands still while the state says `RUNNING`, every later
+  sound waits too (a ringing one included), until the streams are gone or
+  PipeWire restarts. `aplay` and `paplay` play the same file well, and
+  feedbackd plays 44.1 and 48 kHz files well; why libcanberra's way stalls is
+  not known. Debian's `screen-capture` and `camera-shutter` are the two such
+  sounds: `shell/duo-folio/install-files.sh` puts 48 kHz copies into
+  `/usr/local/share/sounds/freedesktop`, which is searched first.
 - `pw-play --raw` exits early here; use a WAV, `pw-cat` or `paplay`.
 - The speaker bring-up scripts (`scripts/duo2-spk-silence`,
   `scripts/duo2-mic-levels`) play digital silence or only record, and do not

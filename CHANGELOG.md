@@ -584,9 +584,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - The camera app stayed black once another program had looked at the cameras
   (Chatty does each time it starts): the sensors share one input, and
   libcamera did not notice that it had been turned to another sensor. Fixed
-  in the libcamera packages (0.7.2-1~duo2.4). Tried on the phone with the new
-  library beside the installed one: all four cameras start and deliver frames;
-  not yet with the packages installed.
+  in the libcamera packages (0.7.2-1~duo2.4). Tried on the phone: through
+  PipeWire all four cameras start after another program listed them, and GNOME
+  Snapshot runs live (the pictures themselves were not looked at).
+- A screenshot's shutter sound stopped the speaker for every sound after it,
+  a ringing call's too: feedbackd's sound library jams PipeWire on a sound
+  above 48 kHz, and Debian's two shutter sounds are at 96 kHz. Folio's
+  installer puts copies at 48 kHz where sounds are looked for first. Tried on
+  the phone, muted: a ringing sound plays on after the shutter; before, it
+  did not.
 - An app brought forward again covered its own dialog: pressed twice more,
   the camera app hid the portal's question whether it may use the camera, and
   waited for ever. A window now brings its dialogs with it, the portal's too
