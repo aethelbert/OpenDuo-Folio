@@ -75,8 +75,7 @@ def read(path):
 
 def write(path, text, mode):
     tmp = path + ".new"
-    # Never through a link someone left at the temporary name (migrate writes
-    # into a user's directory as root).
+    # Never through a link someone left at the temporary name.
     try:
         os.unlink(tmp)
     except FileNotFoundError:
@@ -173,18 +172,65 @@ def check(pin, opened=None):
         return ls.WRONG
 
 
-def migratable(path):
-    """migrate takes only a user's own lock.conf (a plain file, not a link,
-    not root's): the sudoers rule leaves migrate out for the user anyway."""
+OLD_CONF = "/.config/duo-shell/lock.conf"
+
+
+def open_old_conf(path):
+    """A user's own old lock.conf, open for reading and writing, or None when it is anything
+    else: a link anywhere below the home, a file with a second name, root's. All that migrate
+    does, it does to this open file: the directories are the user's to swap meanwhile, and root
+    must not be led elsewhere."""
     import stat
 
-    if not path.endswith("/.config/duo-shell/lock.conf") or os.path.realpath(path) != path:
-        return False
+    if not path.endswith(OLD_CONF) or os.path.realpath(path) != path:
+        return None
+    flags = os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = None
     try:
-        st = os.lstat(path)
+        here = os.open(path[: -len(OLD_CONF)], os.O_RDONLY | os.O_DIRECTORY | flags)
+        try:
+            owner = os.fstat(here).st_uid
+            *dirs, name = OLD_CONF.strip("/").split("/")
+            for d in dirs:
+                below = os.open(d, os.O_RDONLY | os.O_DIRECTORY | flags, dir_fd=here)
+                os.close(here)
+                here = below
+            fd = os.open(name, os.O_RDWR | os.O_NONBLOCK | flags, dir_fd=here)
+        finally:
+            os.close(here)
+        st = os.fstat(fd)
+        if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == owner != 0:
+            return os.fdopen(fd, "r+")
     except OSError:
-        return False
-    return stat.S_ISREG(st.st_mode) and st.st_uid != 0
+        pass
+    if fd is not None:
+        os.close(fd)
+    return None
+
+
+def migrate(conf):
+    """The PIN and its rules out of a user's old lock.conf (open) into root's store."""
+    text = conf.read(65536)
+    old = lockpad.parse_conf(text)
+    p = policy()
+    if old.get("pin") and not stored_pin():
+        store()
+        write(ls.PIN_FILE, old["pin"].strip() + "\n", 0o600)
+        p["pin"] = "yes"
+        for key in ls.POLICY_KEYS:
+            if old.get(key) in ("on", "off"):
+                p[key] = old[key]
+    elif old.get("lock_on_close") in ("on", "off") and read(ls.POLICY_FILE) is None:
+        p["lock_on_close"] = old["lock_on_close"]
+    p["pin"] = "yes" if stored_pin() else "no"
+    save_policy(p)
+    if old.get("pin"):
+        # The hash leaves the user's file (any app could read it there).
+        kept = (line for line in text.splitlines(True) if line.split("=", 1)[0].strip() != "pin")
+        os.fchmod(conf.fileno(), 0o600)
+        conf.seek(0)
+        conf.write("".join(kept))
+        conf.truncate()
 
 
 def stdin_lines(n):
@@ -382,31 +428,12 @@ def main(argv):
         return ls.OK
     if argv[:1] == ["home"]:
         return home_command(argv[1:])
-    if len(argv) == 2 and argv[0] == "migrate" and migratable(argv[1]):
-        old = lockpad.parse_conf(read(argv[1]) or "")
-        p = policy()
-        if old.get("pin") and not stored_pin():
-            store()
-            write(ls.PIN_FILE, old["pin"].strip() + "\n", 0o600)
-            p["pin"] = "yes"
-            for key in ls.POLICY_KEYS:
-                if old.get(key) in ("on", "off"):
-                    p[key] = old[key]
-        elif old.get("lock_on_close") in ("on", "off") and read(ls.POLICY_FILE) is None:
-            p["lock_on_close"] = old["lock_on_close"]
-        p["pin"] = "yes" if stored_pin() else "no"
-        save_policy(p)
-        if old.get("pin"):
-            # The hash leaves the user's file (any app could read it there).
-            text = "".join(
-                line
-                for line in (read(argv[1]) or "").splitlines(True)
-                if line.split("=", 1)[0].strip() != "pin"
-            )
-            st = os.stat(argv[1])
-            write(argv[1], text, 0o600)
-            os.chown(argv[1], st.st_uid, st.st_gid)
-        return ls.OK
+    if len(argv) == 2 and argv[0] == "migrate":
+        conf = open_old_conf(argv[1])
+        if conf is not None:
+            with conf:
+                migrate(conf)
+            return ls.OK
     print(__doc__.strip(), file=sys.stderr)
     return ls.INVALID
 

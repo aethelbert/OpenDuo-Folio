@@ -78,8 +78,7 @@ class Helper(unittest.TestCase):
         return code, out.getvalue()
 
     def test_write_does_not_follow_a_planted_link(self):
-        """migrate writes as root into a user's directory: a link left at the
-        temporary name must not carry the write elsewhere."""
+        """A link left at the temporary name must not carry root's write elsewhere."""
         target = os.path.join(self.dir.name, "victim")
         with open(target, "w") as f:
             f.write("untouched")
@@ -144,6 +143,45 @@ class Helper(unittest.TestCase):
         with open(conf) as f:
             self.assertNotIn("pin", f.read())
         self.assertEqual(ls.read_policy(os.path.join(self.store, "policy"))["lock_on_close"], "off")
+
+    def old_conf(self):
+        """A user's old lock.conf with a PIN in it: (its directory, the file)."""
+        if os.getuid() == 0:
+            self.skipTest("run as a user (migrate refuses root's files)")
+        home = os.path.join(self.dir.name, "home", ".config", "duo-shell")
+        os.makedirs(home)
+        conf = os.path.join(home, "lock.conf")
+        with open(conf, "w") as f:
+            f.write("pin = %s\nkept = yes\n" % self._hash("9753", None, 1000))
+        return home, conf
+
+    def test_migrate_stays_with_the_file_it_checked(self):
+        """The directory is the user's: one swapped for a link while migrate runs must not
+        carry root's write to where the link leads."""
+        home, conf = self.old_conf()
+        elsewhere = os.path.join(self.dir.name, "elsewhere")
+        os.makedirs(elsewhere)
+        save = self.h.save_policy
+
+        def swapped(p):
+            save(p)
+            os.rename(home, home + ".was")
+            os.symlink(elsewhere, home)
+
+        with mock.patch.object(self.h, "save_policy", swapped):
+            self.run_helper(["migrate", conf])
+        self.assertEqual(os.listdir(elsewhere), [])
+        with open(os.path.join(home + ".was", "lock.conf")) as f:
+            self.assertEqual(f.read(), "kept = yes\n")
+
+    def test_migrate_takes_no_link_and_no_second_name(self):
+        home, conf = self.old_conf()
+        os.link(conf, os.path.join(self.dir.name, "other-name"))
+        self.assertEqual(self.run_helper(["migrate", conf])[0], ls.INVALID)
+        os.unlink(os.path.join(self.dir.name, "other-name"))
+        os.rename(home, home + ".was")
+        os.symlink(home + ".was", home)
+        self.assertEqual(self.run_helper(["migrate", conf])[0], ls.INVALID)
 
 
 class HomeEncrypted(Helper):
