@@ -82,7 +82,7 @@ impl DuoWc {
                 continue;
             };
             let now = Instant::now();
-            let busy = self.taskview.open
+            let busy = self.overview_there()
                 || self.carry.drag.is_some()
                 || self.dock_up()
                 || self.shade_on(&name)

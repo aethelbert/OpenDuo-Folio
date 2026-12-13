@@ -6,6 +6,8 @@
 //! from DejaVu Sans. Without the fonts there is no text, and nothing else is
 //! lost (the keys still type).
 
+use std::sync::{Arc, Mutex};
+
 use fontdue::{Font, FontSettings};
 
 /// The faces, in order of preference (Debian's fonts-inter, fonts-manrope,
@@ -24,20 +26,53 @@ pub const SERIF: [&str; 3] = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
 
+/// What was read for each path, kept: whoever asks first reads it, the others wait for it.
+struct Kept<T> {
+    all: Mutex<Vec<(String, Option<Arc<T>>)>>,
+}
+
+impl<T> Kept<T> {
+    const fn new() -> Kept<T> {
+        Kept { all: Mutex::new(Vec::new()) }
+    }
+
+    fn get(&self, path: &str, read: impl FnOnce(&str) -> Option<T>) -> Option<Arc<T>> {
+        let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, face)) = all.iter().find(|(p, _)| p == path) {
+            return face.clone();
+        }
+        let face = read(path).map(Arc::new);
+        all.push((path.to_owned(), face.clone()));
+        face
+    }
+}
+
+static READ: Kept<Font> = Kept::new();
+
+fn read(path: &str) -> Option<Font> {
+    Font::from_bytes(std::fs::read(path).ok()?, FontSettings::default()).ok()
+}
+
+/// Read every face off the main thread as duo-wc starts: each took up to 90 ms at the first text
+/// that wanted it, in the middle of a drawer or of multitasking coming in.
+pub fn read_ahead() {
+    let _ = std::thread::Builder::new().name("duo-wc-fonts".into()).spawn(|| {
+        let started = std::time::Instant::now();
+        Fonts::load(&FACES);
+        Fonts::load(&SERIF);
+        tracing::info!(ms = started.elapsed().as_millis() as u64, "the fonts are ready");
+    });
+}
+
 /// The fonts that could be read.
 pub struct Fonts {
-    faces: Vec<Font>,
+    faces: Vec<Arc<Font>>,
 }
 
 impl Fonts {
     /// The faces in `paths` that read (none: no text).
     pub fn load(paths: &[&str]) -> Fonts {
-        let faces = paths
-            .iter()
-            .filter_map(|p| std::fs::read(p).ok())
-            .filter_map(|bytes| Font::from_bytes(bytes, FontSettings::default()).ok())
-            .collect();
-        Fonts { faces }
+        Fonts { faces: paths.iter().filter_map(|p| READ.get(p, read)).collect() }
     }
 
     /// How many faces could be read.
@@ -52,7 +87,7 @@ impl Fonts {
     }
 
     fn face_for(&self, c: char) -> Option<&Font> {
-        self.faces.iter().find(|f| f.lookup_glyph_index(c) != 0).or(self.faces.first())
+        self.faces.iter().find(|f| f.lookup_glyph_index(c) != 0).or(self.faces.first()).map(|f| &**f)
     }
 
     /// `text` in `colour` (straight RGB), `px` physical pixels high: its
@@ -116,6 +151,26 @@ mod tests {
                 .into_iter()
                 .find(|p| std::path::Path::new(p).exists())?;
         Some(Fonts::load(&[found]))
+    }
+
+    #[test]
+    fn a_face_is_read_once_for_everyone() {
+        // a face takes up to 90 ms to read on the phone, and Folio's taskbar, keyboard and shade
+        // each read their own, at the first text they drew
+        let kept = Kept::new();
+        let reads = std::cell::Cell::new(0);
+        let read = |there: bool| {
+            reads.set(reads.get() + 1);
+            there.then(|| "a face".to_owned())
+        };
+        let a = kept.get("inter", |_| read(true)).unwrap();
+        let b = kept.get("inter", |_| read(true)).unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(reads.get(), 1);
+        // one that is not there is not looked for again at every text
+        assert!(kept.get("manrope", |_| read(false)).is_none());
+        assert!(kept.get("manrope", |_| read(false)).is_none());
+        assert_eq!(reads.get(), 2);
     }
 
     #[test]

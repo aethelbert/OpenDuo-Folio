@@ -1843,6 +1843,7 @@ impl DuoWc {
             // Laptop mode's keyboard panel: its keys and touchpad only.
             return Ok(self.laptop_scene(output, front));
         }
+        self.overview_tick();
         let plan = self.overview_plan(output);
         let split = self.split_plan(output);
         let ambient = self.ambient_for(&output.name());
@@ -1851,7 +1852,6 @@ impl DuoWc {
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
         let taskbar = self.taskbar_plan(&output.name());
-        let folio_glass = self.folio_shell();
         let device = self.tty.device.as_mut().ok_or_else(|| anyhow::anyhow!("no device opened"))?;
         // The pointer's cursor, in front of everything (crate::pointer).
         let cursor = crate::pointer::cursor_elements(
@@ -1871,8 +1871,8 @@ impl DuoWc {
         );
         osk.extend(self.osk.elements(&mut device.renderer, output));
         osk.extend(self.dock.elements(&mut device.renderer, output));
-        let mut osk_end = None;
-        let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, plan));
+        let mut behind = crate::render::Behind::default();
+        let overview = plan.as_ref().map(|plan| (&mut self.taskview.gfx, &mut self.dock.painter, plan));
         let split = split.as_ref().map(|plan| (&mut self.split_gfx, plan));
         let carry = carry.as_ref().map(|plan| (&mut self.carry.gfx, plan));
         let mut elements = crate::render::elements(
@@ -1887,52 +1887,23 @@ impl DuoWc {
             front,
             &x11_popups,
             osk,
-            &mut osk_end,
+            &mut behind,
         );
-        if let Some(at) = osk_end {
-            let scale = output.current_scale().fractional_scale();
-            let size = self.space.output_geometry(output).map(|g| g.size.to_physical_precise_round(scale));
-            if let (Some((rect, strength)), Some(phys)) = (self.osk.blur_area(&output.name()), size) {
-                if let Some(blur) = self.osk.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    crate::blur::Glass::plain(rect, strength),
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-            // Folio's multitasking: the same glass behind its cards (the home screen blurred)
-            if let (Some(plan), Some(phys), true) = (plan.as_ref(), size, folio_glass) {
-                let rect = plan.area();
-                if let Some(blur) = self.taskview.gfx.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    crate::blur::Glass::plain(rect, 0.6),
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-            // Folio's dock and app drawer have the same glass (crate::dockstate), carried with
-            // them while they slide
-            if let (Some(glass), Some(phys)) = (self.dock.blur_area(&output.name()), size) {
-                if let Some(blur) = self.dock.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    glass,
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-        }
+        // The glass behind Folio's keyboard, its drawer and its multitasking (crate::blur).
+        let osk_glass = self.osk.blur_area(&output.name()).map(|(r, s)| crate::blur::Glass::plain(r, s));
+        let dock_glass = self.dock.blur_area(&output.name());
+        crate::render::put_glass(
+            &mut device.renderer,
+            output,
+            self.space.output_geometry(output).map(|g| g.size),
+            &mut elements,
+            behind,
+            [
+                (&mut self.taskview.gfx.blur, plan.as_ref().and_then(|p| p.glass())),
+                (&mut self.osk.blur, osk_glass),
+                (&mut self.dock.blur, dock_glass),
+            ],
+        );
         // Folio's notification shade in front of everything (crate::shadestate)
         if !self.lock.locked && self.ambient.is_none() {
             self.shade.put_in_front(&mut device.renderer, output, &mut elements);
@@ -2193,9 +2164,12 @@ impl DuoWc {
     /// The room of a window maximized on an output (in the output's frame):
     /// less every exclusive zone, but while the task overview is open not the
     /// on-screen keyboard's (it is not shown then: the windows keep their
-    /// size, and the cards do not shift if the keyboard comes or goes).
+    /// size, and the cards do not shift if the keyboard comes or goes). With Folio's they keep
+    /// the size they have, the keyboard's room too (crate::fkstate holds it meanwhile): a window
+    /// laid out again as it shrinks into its card is a jump.
     pub fn window_zone(&self, output: &Output) -> Rectangle<i32, Logical> {
-        if self.taskview.open || self.osk_hidden() {
+        let overview = self.taskview.open && self.taskview.folio.is_none();
+        if overview || self.osk_hidden() {
             self.zone_of(output, true, false)
         } else {
             let mut zone = layer_map_for_output(output).non_exclusive_zone();

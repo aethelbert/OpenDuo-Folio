@@ -120,11 +120,41 @@ impl RoundedBox {
     }
 }
 
+/// The rounded-box shader, kept with the renderer it was compiled for (25 ms on the phone, and
+/// the first card, the first drawer and the first shade each waited for their own); None: it did
+/// not compile.
+#[derive(Clone)]
+struct Rounded(Option<GlesPixelProgram>);
+
+/// The rounded-box shader, compiled at the first call (as the renderer starts: crate::backend).
+pub fn rounded_program(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
+    if let Some(Rounded(program)) = renderer.egl_context().user_data().get::<Rounded>() {
+        return program.clone();
+    }
+    let program = renderer
+        .compile_custom_pixel_shader(
+            ROUNDED_SRC,
+            &[
+                UniformName::new("fill", UniformType::_4f),
+                UniformName::new("edge", UniformType::_4f),
+                UniformName::new("radius", UniformType::_1f),
+                UniformName::new("border", UniformType::_1f),
+                UniformName::new("soft", UniformType::_1f),
+                UniformName::new("invert", UniformType::_1f),
+                UniformName::new("scale", UniformType::_1f),
+            ],
+        )
+        .inspect_err(|err| {
+            warn!(?err, "the rounded-box shader did not compile: plain rectangles instead");
+        })
+        .ok();
+    renderer.egl_context().user_data().insert_if_missing(|| Rounded(program.clone()));
+    program
+}
+
 /// What the effects draw with, kept across frames.
 #[derive(Default)]
 pub struct Gfx {
-    rounded: Option<GlesPixelProgram>,
-    compile_failed: bool,
     /// Elements by name, reused while what they show stays the same (so
     /// damage tracking sees nothing new).
     boxes: HashMap<String, (RoundedBox, PixelShaderElement)>,
@@ -141,33 +171,9 @@ fn phys(r: Rect, scale: f64) -> Rectangle<i32, Physical> {
 }
 
 impl Gfx {
-    fn program(&mut self, renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
-        if self.rounded.is_none() && !self.compile_failed {
-            match renderer.compile_custom_pixel_shader(
-                ROUNDED_SRC,
-                &[
-                    UniformName::new("fill", UniformType::_4f),
-                    UniformName::new("edge", UniformType::_4f),
-                    UniformName::new("radius", UniformType::_1f),
-                    UniformName::new("border", UniformType::_1f),
-                    UniformName::new("soft", UniformType::_1f),
-                    UniformName::new("invert", UniformType::_1f),
-                    UniformName::new("scale", UniformType::_1f),
-                ],
-            ) {
-                Ok(program) => self.rounded = Some(program),
-                Err(err) => {
-                    warn!(?err, "the rounded-box shader did not compile: plain rectangles instead");
-                    self.compile_failed = true;
-                }
-            }
-        }
-        self.rounded.clone()
-    }
-
     /// A rounded box (the key keeps one element per thing drawn).
     pub fn rounded(&mut self, renderer: &mut GlesRenderer, key: &str, b: RoundedBox, scale: f64) -> Element {
-        let Some(program) = self.program(renderer) else {
+        let Some(program) = rounded_program(renderer) else {
             let id = self.solids.entry(key.to_owned()).or_insert_with(Id::new).clone();
             return Element::Solid(SolidColorRenderElement::new(
                 id,

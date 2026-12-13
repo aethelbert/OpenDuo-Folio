@@ -239,7 +239,10 @@ impl Tty {
 
         let egl_display = unsafe { EGLDisplay::new(gbm.clone()) }.context("EGLDisplay::new")?;
         let egl_context = EGLContext::new(&egl_display).context("EGLContext::new")?;
-        let renderer = unsafe { GlesRenderer::new(egl_context) }.context("GlesRenderer::new")?;
+        let mut renderer = unsafe { GlesRenderer::new(egl_context) }.context("GlesRenderer::new")?;
+        crate::glyphs::read_ahead();
+        crate::fx::rounded_program(&mut renderer);
+        crate::blur::warm(&mut renderer);
 
         self.device = Some(Device { drm, gbm, renderer, surfaces: Vec::new() });
         self.notifier = Some(notifier);
@@ -692,6 +695,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     // The overview's cards are flying to their places: the next vblank
     // draws again.
     state.carry_tick();
+    state.overview_tick();
     let mut animating = state.overview_animating()
         || state.carry_animating()
         || crate::drawer::animating_now()
@@ -807,7 +811,6 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         .map(|s| s.output.clone());
     let mirror = mirror_output.and_then(|o| state.mirror_elements(&o));
     // Folio's multitasking has the glass behind its cards (read before the device is borrowed)
-    let folio_glass = state.folio_shell();
     let Some(device) = state.tty.device.as_mut() else {
         return;
     };
@@ -850,7 +853,6 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     }
 
     let output = surface.output.clone();
-    let overview = plan.as_ref().map(|plan| (&mut state.taskview.gfx, plan));
     let split = split.as_ref().map(|plan| (&mut state.split_gfx, plan));
     let carry = carry.as_ref().map(|plan| (&mut state.carry.gfx, plan));
     let elements = if black {
@@ -881,12 +883,12 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         );
         osk.extend(state.osk.elements(&mut device.renderer, &output));
         osk.extend(state.dock.elements(&mut device.renderer, &output));
-        let mut osk_end = None;
+        let mut behind = crate::render::Behind::default();
         let mut elements = crate::render::elements(
             &mut device.renderer,
             &state.space,
             &output,
-            overview,
+            plan.as_ref().map(|plan| (&mut state.taskview.gfx, &mut state.dock.painter, plan)),
             split,
             locked,
             ambient_now,
@@ -894,53 +896,23 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             front,
             &x11_popups,
             osk,
-            &mut osk_end,
+            &mut behind,
         );
-        // The blur under Folio's keyboard (crate::blur), behind its elements.
-        if let Some(at) = osk_end {
-            let scale = output.current_scale().fractional_scale();
-            let size = state.space.output_geometry(&output).map(|g| g.size.to_physical_precise_round(scale));
-            if let (Some((rect, strength)), Some(phys)) = (state.osk.blur_area(&output.name()), size) {
-                if let Some(blur) = state.osk.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    crate::blur::Glass::plain(rect, strength),
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-            // Folio's multitasking: the same glass behind its cards (the home screen blurred)
-            if let (Some(plan), Some(phys), true) = (plan.as_ref(), size, folio_glass) {
-                let rect = plan.area();
-                if let Some(blur) = state.taskview.gfx.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    crate::blur::Glass::plain(rect, 0.6),
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-            // Folio's dock and app drawer have the same glass (crate::dockstate), carried with
-            // them while they slide
-            if let (Some(glass), Some(phys)) = (state.dock.blur_area(&output.name()), size) {
-                if let Some(blur) = state.dock.blur.element(
-                    &mut device.renderer,
-                    &output.name(),
-                    phys,
-                    scale,
-                    &elements[at..],
-                    glass,
-                ) {
-                    elements.insert(at, blur);
-                }
-            }
-        }
+        // The glass behind Folio's keyboard, its drawer and its multitasking (crate::blur).
+        let osk_glass = state.osk.blur_area(&output.name()).map(|(r, s)| crate::blur::Glass::plain(r, s));
+        let dock_glass = state.dock.blur_area(&output.name());
+        crate::render::put_glass(
+            &mut device.renderer,
+            &output,
+            state.space.output_geometry(&output).map(|g| g.size),
+            &mut elements,
+            behind,
+            [
+                (&mut state.taskview.gfx.blur, plan.as_ref().and_then(|p| p.glass())),
+                (&mut state.osk.blur, osk_glass),
+                (&mut state.dock.blur, dock_glass),
+            ],
+        );
         // Folio's notification shade in front of everything (crate::shadestate)
         if !state.lock.locked && state.ambient.is_none() {
             state.shade.put_in_front(&mut device.renderer, &output, &mut elements);
@@ -1108,13 +1080,18 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         // A dropped window's flight (crate::windrag), timed the same way.
         let flying = state.flight_running();
         state.carry.flight_logs.frame_queued(&name, ms, build_ms, lag_ms, busy, flying);
+        // Multitasking coming in and going (crate::taskview), timed the same way.
+        let moving = state.overview_moving();
+        state.taskview.timing.frame_queued(&name, ms, build_ms, lag_ms, busy, moving);
         if !busy {
             let commit_ms = (ms - build_ms - draw_ms).max(0.0);
             state.rotation_anim.logs.frame_parts(&name, draw_ms, commit_ms, went_ahead);
             state.carry.flight_logs.frame_parts(&name, draw_ms, commit_ms, went_ahead);
+            state.taskview.timing.frame_parts(&name, draw_ms, commit_ms, went_ahead);
         }
     }
     state.flight_check();
+    state.overview_timing_check();
 
     let held = crate::render::send_frames(state, &output);
     // Their fifo barriers are released with the frame callbacks: the
@@ -1209,6 +1186,7 @@ pub fn on_drm_event(
                     );
                 }
                 state.flight_flipped(&name, at, sequence);
+                state.overview_flipped(&name, at, sequence);
             }
             let mut blackout_step = None;
             // The first picture since the panel came on is on screen: it is

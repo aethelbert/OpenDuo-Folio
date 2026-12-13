@@ -202,7 +202,7 @@ impl DuoWc {
         if !self.osk.draw || !self.keyboard_claim.held(std::time::Instant::now()) {
             return None;
         }
-        if self.taskview.open
+        if self.overview_there()
             || self.lock.locked
             || self.laptop_on()
             || self.ambient.is_some()
@@ -335,7 +335,10 @@ impl DuoWc {
         // typed into the drawer's search (crate::dockstate): over the apps, which keep their room
         // typed into an Android app: Android makes the room itself (crate::androidkbd)
         let rooms = if self.dock_typing() || self.android_typing() { Vec::new() } else { rooms };
-        if self.osk.adjust == Adjust::No && rooms != self.osk.rooms {
+        // Multitasking, until it has gone: the windows keep their size (window_zone). As it closed
+        // the app asked for the keyboard a moment later: they were laid out without it, then
+        // with it again, under the cards flying back.
+        if self.osk.adjust == Adjust::No && rooms != self.osk.rooms && !self.overview_there() {
             self.osk.rooms = rooms;
             self.place_all();
         }

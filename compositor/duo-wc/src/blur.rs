@@ -135,13 +135,58 @@ struct Made {
     at: Instant,
 }
 
-/// The blur's shader and its last picture.
+/// The shaders, kept with the renderer they were compiled for: every [`Blur`] draws with them.
+/// None: that one did not compile.
+#[derive(Clone)]
+struct Programs {
+    blur: Option<GlesTexProgram>,
+    /// Cuts the picture to a rounded window; without it the glass is square.
+    corners: Option<GlesTexProgram>,
+}
+
+fn programs(renderer: &mut GlesRenderer) -> Programs {
+    if let Some(p) = renderer.egl_context().user_data().get::<Programs>() {
+        return p.clone();
+    }
+    let blur = renderer.compile_custom_texture_shader(
+        SRC,
+        &[UniformName::new("region", UniformType::_4f), UniformName::new("step", UniformType::_2f)],
+    );
+    let corners = renderer.compile_custom_texture_shader(
+        CORNERS_SRC,
+        &[
+            UniformName::new("area", UniformType::_4f),
+            UniformName::new("shape", UniformType::_4f),
+            UniformName::new("radius", UniformType::_1f),
+        ],
+    );
+    let programs = Programs {
+        blur: blur.inspect_err(|err| warn!(?err, "the blur shader did not compile: no blur")).ok(),
+        corners: corners
+            .inspect_err(|err| warn!(?err, "the glass corners shader did not compile: square glass"))
+            .ok(),
+    };
+    renderer.egl_context().user_data().insert_if_missing(|| programs.clone());
+    programs
+}
+
+/// Compile the shaders and blur a few pixels, as the renderer starts: the first glass after a
+/// restart came 80 ms late (the owner's "janky", 2026-12-13: the first frame of multitasking).
+pub fn warm(renderer: &mut GlesRenderer) {
+    let started = Instant::now();
+    if let Some(program) = programs(renderer).blur {
+        if let Err(err) =
+            Blur::default().make(renderer, &program, (16, 16).into(), 1.0, &[], (0, 0, 16, 16), 50)
+        {
+            warn!(?err, "the first blur failed");
+        }
+    }
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "the blur is ready");
+}
+
+/// The blur's last pictures.
 #[derive(Default)]
 pub struct Blur {
-    program: Option<GlesTexProgram>,
-    failed: bool,
-    corners: Option<GlesTexProgram>,
-    corners_failed: bool,
     /// Per output: the look drawn last and its id.
     looks: Vec<(String, LookKey, Id)>,
     made: Vec<Made>,
@@ -194,44 +239,6 @@ fn pass(
 }
 
 impl Blur {
-    fn program(&mut self, renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
-        if self.program.is_none() && !self.failed {
-            match renderer.compile_custom_texture_shader(
-                SRC,
-                &[UniformName::new("region", UniformType::_4f), UniformName::new("step", UniformType::_2f)],
-            ) {
-                Ok(p) => self.program = Some(p),
-                Err(err) => {
-                    warn!(?err, "the blur shader did not compile: no blur under the keyboard");
-                    self.failed = true;
-                }
-            }
-        }
-        self.program.clone()
-    }
-
-    /// The program that cuts the picture to a rounded window; none if it did not compile (the
-    /// glass is square then, nothing else is lost).
-    fn corners(&mut self, renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
-        if self.corners.is_none() && !self.corners_failed {
-            match renderer.compile_custom_texture_shader(
-                CORNERS_SRC,
-                &[
-                    UniformName::new("area", UniformType::_4f),
-                    UniformName::new("shape", UniformType::_4f),
-                    UniformName::new("radius", UniformType::_1f),
-                ],
-            ) {
-                Ok(p) => self.corners = Some(p),
-                Err(err) => {
-                    warn!(?err, "the glass corners shader did not compile: square glass");
-                    self.corners_failed = true;
-                }
-            }
-        }
-        self.corners.clone()
-    }
-
     /// The blurred picture of what `behind` (the output's elements behind the
     /// keyboard, front first) shows within `rect` (output-local logical), as
     /// an element to go just behind the keyboard; `strength` 0 .. 1.
@@ -245,11 +252,9 @@ impl Blur {
         glass: Glass,
     ) -> Option<Element> {
         let Glass { area: rect, shift, strength, shape, alpha } = glass;
-        let program = self.program(renderer)?;
-        let corners = match shape {
-            Some((_, radius)) if radius > 0.0 => self.corners(renderer),
-            _ => None,
-        };
+        let Programs { blur, corners } = programs(renderer);
+        let program = blur?;
+        let corners = corners.filter(|_| shape.is_some_and(|(_, radius)| radius > 0.0));
         let r = (
             (rect.x * scale).round() as i32,
             (rect.y * scale).round() as i32,

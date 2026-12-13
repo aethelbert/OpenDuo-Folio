@@ -389,7 +389,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
                     state.shade_release();
                 }
             }
-            state.taskview.touches.clear();
+            state.overview_touches_cancelled();
             if state.divider.take().is_some() {
                 state.queue_redraw_all();
             }
@@ -869,7 +869,11 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                     held.strip,
                     from.as_ref(),
                 );
+                // over Folio's multitasking it takes nothing: let go, multitasking goes
+                // (swipe_finished)
+                let over = state.taskview.open;
                 let carry_window = (edge == crate::gesture::Edge::Bottom
+                    && !over
                     && !drawer_closing
                     && open_now.is_none()
                     && folio
@@ -887,6 +891,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
                 // Folio's home screen (or held sideways, anywhere): the swipe pulls the drawer
                 // (crate::dockstate)
                 let dock_pull = folio
+                    && !over
                     && edge == crate::gesture::Edge::Bottom
                     && carry_window.is_none()
                     && drawer.is_none()
@@ -1275,7 +1280,7 @@ fn arm_hold(state: &mut DuoWc, slot_id: u32) {
         if let Some(touch) = held {
             if touch.carry {
                 // Held still while carrying the app: it goes back, the overview opens.
-                state.carry_put_back("held still: the overview");
+                state.taskview.came_from = state.carry_put_back("held still: the overview");
             }
             if let Some(ns) = touch.drawer {
                 // Held still: the overview, and the drawer slides away.
@@ -1332,6 +1337,10 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
             to = Some("dock");
         }
         SwipeKind::Back => to = Some(go_back(state, &touch.output)),
+        // in from the taskbar with Folio's multitasking open: it goes (a long one goes home, above)
+        SwipeKind::Short if state.taskview.folio.is_some() => {
+            state.overview_close("a swipe from the taskbar")
+        }
         _ => {}
     }
     info!(
@@ -1723,6 +1732,10 @@ fn begin_touch(
     location: Point<f64, Logical>,
     time: u32,
 ) -> bool {
+    // Folio side by side: multitasking on the other screen goes, the finger is this one's app's
+    if state.overview_beside(output) {
+        state.overview_close("the other screen");
+    }
     if let Some(out) = state.output_by_name(output) {
         if state.overview_takes(&out, location) {
             state.touch_slots.insert(slot_id, TouchSlot::held(output, location, time));

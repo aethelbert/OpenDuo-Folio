@@ -4,8 +4,7 @@
 //! the owner holds them, the bottom of both side by side).
 //!
 //! - **The row**: the app drawer's button, multitasking's, a divider and the apps (the
-//!   favourites, the drawer's `dock.json` `pinned`, then whatever else runs, each with a line on
-//!   its outer side while it runs, longer and in the accent while it has the keyboard), in order
+//!   favourites, the drawer's `dock.json` `pinned`, then whatever else is open), in order
 //!   from the start panel (the lower one stacked, the left one side by side) to the end one. It
 //!   is split along both strips as the canvas's 3 splits it (the owner, 2026-12-12: "by default
 //!   the dock should split the apps like we see in mockup 3 (but only 1 app launcher icon). the
@@ -15,6 +14,10 @@
 //!   the strips moves it across the hinge with it, and it settles at the nearest of the three
 //!   ([`along`], [`settle`]); a window opening on one panel while the other is free sends all of
 //!   it there ([`follow_split`]). A strip it left is bare but for a grip.
+//! - **An open app** has a dot under its icon, drawn out and in the accent while it has the
+//!   keyboard ([`dot`]; the owner, 2026-12-13: "taskbar should show currently open applications,
+//!   indicating these with a dot underneath, similar to Windows 11 or Windows 10X"). A row too
+//!   full drops the favourites that are not open first ([`make_room`]).
 //! - **The end panel** holds the status at its far end (stacked the top, side by side the right):
 //!   the time, the battery, the network and, past a thin line, the icons of up to three apps
 //!   whose notifications wait (the canvas's "B: Out of the clock", the owner, 2026-12-13; as
@@ -27,7 +30,7 @@
 //! to read on it ([`crate::lineicons`]). A tap is a button's; a swipe in from the strip is still
 //! the app drawer's (crate::input holds a finger there as at the edge); held still, multitasking.
 //! Windows keep clear of it ([`THICK`]) and Folio's keyboard sits above it ([`nav_depth`]);
-//! hidden locked, in multitasking and under a fullscreen window.
+//! hidden locked and under a fullscreen window. Multitasking leaves it there ([`crate::deck`]).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -52,6 +55,10 @@ pub const SLOT: f64 = 52.0;
 pub const SLOT_MIN: f64 = 43.0;
 /// An app's icon.
 pub const ICON: f64 = 34.0;
+/// The dot under an open app's icon.
+pub const DOT: f64 = 5.0;
+/// The focused app's, drawn out.
+pub const DOT_LONG: f64 = 15.0;
 /// A glyph (the buttons', the status').
 pub const GLYPH: f64 = 24.0;
 /// The lit plate behind a button whose surface is open (the drawer, the shade).
@@ -481,9 +488,9 @@ pub struct Look {
     pub hairline: Option<Rgb>,
     /// Glyphs and text.
     pub fg: Rgb,
-    /// A running app's line, the divider.
+    /// An open app's dot, the divider.
     pub dim: Rgb,
-    /// The focused app's line, the dot for waiting notifications.
+    /// The focused app's dot, the dot for waiting notifications.
     pub accent: Rgb,
 }
 
@@ -634,15 +641,36 @@ fn centred(r: Rect, s: f64) -> Rect {
     Rect::new(cx - s / 2.0, cy - s / 2.0, s, s)
 }
 
-/// A running app's line on the outer side of its slot, `len` long.
-fn indicator(edge: Edge, slot: Rect, len: f64) -> Rect {
-    let (cx, cy) = slot.center();
-    match edge {
-        Edge::Bottom => Rect::new(cx - len / 2.0, slot.y + slot.h - 5.0, len, 3.0),
-        Edge::Top => Rect::new(cx - len / 2.0, slot.y + 2.0, len, 3.0),
-        Edge::Right => Rect::new(slot.x + slot.w - 5.0, cy - len / 2.0, 3.0, len),
-        Edge::Left => Rect::new(slot.x + 2.0, cy - len / 2.0, 3.0, len),
+/// An app's icon on a strip with slots `step` long: down a side, where the dots come between the
+/// icons, a little smaller in a tight row.
+fn icon_size(edge: Edge, step: f64) -> f64 {
+    if across(edge) {
+        ICON
+    } else {
+        ICON.min(step - 13.0)
     }
+}
+
+/// The mark under an open app's `icon`: a dot, the focused one's drawn out, as Windows 11 has
+/// them. Under the icon down a side too.
+fn dot(icon: Rect, focused: bool) -> Rect {
+    let long = if focused { DOT_LONG } else { DOT };
+    Rect::new(icon.center().0 - long / 2.0, icon.y + icon.h + 2.5, long, DOT)
+}
+
+/// The apps of a row that holds `holds`: an open one before a favourite that is not (the last of
+/// those go), then the ones used last (`recent`, the last first).
+fn make_room(mut apps: Vec<AppItem>, holds: usize, recent: &[String]) -> Vec<AppItem> {
+    let age = |a: &AppItem| recent.iter().position(|r| *r == a.id).unwrap_or(recent.len());
+    while apps.len() > holds {
+        let idle = apps.iter().rposition(|a| !a.running);
+        let oldest = || (0..apps.len()).max_by_key(|i| age(&apps[*i]));
+        let Some(out) = idle.or_else(oldest) else {
+            break;
+        };
+        apps.remove(out);
+    }
+    apps
 }
 
 /// The status' length along a strip on `edge`.
@@ -858,13 +886,13 @@ pub fn view(
             continue;
         };
         let slot = run(edge, size, a, step);
-        items.push(image(centred(slot, ICON), app_key(&app.id)));
+        let icon = centred(slot, icon_size(edge, step));
+        items.push(image(icon, app_key(&app.id)));
         if app.running {
-            let (long, colour) = if app.focused { (18.0, look.accent) } else { (8.0, look.dim) };
             items.push(Item::Box {
-                rect: indicator(edge, slot, long),
-                radius: 1.5,
-                fill: colour,
+                rect: dot(icon, app.focused),
+                radius: DOT / 2.0,
+                fill: if app.focused { look.accent } else { look.dim },
                 alpha: 1.0,
                 edge: None,
             });
@@ -1013,8 +1041,7 @@ impl crate::state::DuoWc {
 
     /// Whether the strip shows on `output` now.
     pub fn taskbar_shows(&self, output: &str) -> bool {
-        let blocked =
-            self.lock.locked || self.taskview.open || self.ambient.is_some() || self.handle_room(output) <= 0;
+        let blocked = self.lock.locked || self.ambient.is_some() || self.handle_room(output) <= 0;
         if blocked {
             return false;
         }
@@ -1186,31 +1213,35 @@ impl crate::state::DuoWc {
         }
     }
 
-    /// The apps on the strip: the favourites, then the other running ones.
-    fn taskbar_apps(&self) -> Vec<AppItem> {
+    /// The apps on the strip: the favourites, then the other open ones in the order they came
+    /// (one brought to the front keeps its place); with the open ones' IDs, the last used first.
+    fn taskbar_apps(&self) -> (Vec<AppItem>, Vec<String>) {
         let list = self.dock_app_list();
         let ids_of = |w: &smithay::desktop::Window| {
             let id = crate::state::app_id_and_title(w).0.unwrap_or_default();
             crate::apps::match_window(&list, &id)
         };
         let focused = self.focused_window().and_then(|w| ids_of(&w));
-        let mut running: Vec<String> = Vec::new();
-        for w in self.space.elements() {
+        let mut open: Vec<(u64, String)> = Vec::new();
+        for w in self.space.elements().rev() {
             if let Some(id) = ids_of(w) {
-                if !running.contains(&id) {
-                    running.push(id);
+                let came = crate::state::window_data(w).id;
+                match open.iter_mut().find(|(_, o)| *o == id) {
+                    Some(o) => o.0 = o.0.min(came),
+                    None => open.push((came, id)),
                 }
             }
         }
-        let item = |id: &str| AppItem {
-            id: id.to_owned(),
-            running: running.iter().any(|r| r == id),
-            focused: focused.as_deref() == Some(id),
+        let recent: Vec<String> = open.iter().map(|(_, id)| id.clone()).collect();
+        open.sort();
+        let item = |id: &String| AppItem {
+            id: id.clone(),
+            running: recent.contains(id),
+            focused: focused.as_ref() == Some(id),
         };
         let pinned = self.dock_favourites();
-        let mut out: Vec<AppItem> = pinned.iter().map(|id| item(id)).collect();
-        out.extend(running.iter().filter(|r| !pinned.contains(r)).map(|r| item(r)));
-        out
+        let others = open.iter().map(|(_, id)| id).filter(|id| !pinned.contains(id));
+        (pinned.iter().chain(others).map(item).collect(), recent)
     }
 
     /// The status now (the waiting apps' images aside: the strip that shows them has them made).
@@ -1295,7 +1326,7 @@ impl crate::state::DuoWc {
         }
         let scale = self.output_by_name(output).map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0);
         let edge = self.home_edge(output);
-        let apps = self.taskbar_apps();
+        let (mut apps, recent) = self.taskbar_apps();
         let mut status = self.taskbar_status();
         let waiting = self.shade_waiting();
         // two panels: the apps along both strips as split now; one: all that fit on it
@@ -1310,7 +1341,8 @@ impl crate::state::DuoWc {
                     status: status_len(eedge),
                     waiting: self.taskbar_make_room(icons, now),
                 };
-                self.taskbar.count = apps.len().min(track.holds());
+                apps = make_room(apps, track.holds(), &recent);
+                self.taskbar.count = apps.len();
                 self.taskbar.track = Some(track);
                 self.taskbar_follow(&panels);
                 let p = self.taskbar_p(now);
@@ -1324,6 +1356,8 @@ impl crate::state::DuoWc {
             }
             None => {
                 self.taskbar.track = None;
+                let fits = layout_one(edge, (rect.w, rect.h), part, apps.len()).apps.len();
+                apps = make_room(apps, fits, &recent);
                 layout_one(edge, (rect.w, rect.h), part, apps.len())
             }
         };
@@ -1347,7 +1381,7 @@ impl crate::state::DuoWc {
                 })
                 .collect();
         }
-        let icon_px = (ICON * scale).round().max(1.0) as u32;
+        let icon_px = (icon_size(edge, layout.slot) * scale).round().max(1.0) as u32;
         let ids: Vec<String> =
             layout.apps.iter().filter_map(|(i, _)| apps.get(*i)).map(|a| a.id.clone()).collect();
         let app_key = self.dock_want_icons(&ids, icon_px);
@@ -1394,6 +1428,9 @@ impl crate::state::DuoWc {
         if hit != Hit::Status {
             self.shade_close("the taskbar");
         }
+        // multitasking goes for whatever was asked for; its own button puts it away again
+        let was_open = self.taskview.open;
+        self.overview_close("the taskbar");
         match hit {
             Hit::Launcher => {
                 if self.dock_up() {
@@ -1402,7 +1439,10 @@ impl crate::state::DuoWc {
                     self.drawer_open(output);
                 }
             }
+            Hit::Tasks if was_open => {}
             Hit::Tasks => {
+                // on the screen whose button it was (side by side it is on one: overview::folio_mode)
+                self.taskview.summoned = Some(output.to_owned());
                 self.dock_vanish("multitasking from the taskbar");
                 self.overview_open("taskbar");
             }
@@ -1809,18 +1849,68 @@ mod tests {
         assert!(((top + bottom) / 2.0 - 269.0).abs() < 1.0, "centred: {top} {bottom}");
         // no status on the start panel
         assert!(!order.contains(&Hit::Status));
-        // the running ones have their line, the focused one's longer
-        let lines: Vec<Rect> = items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Box { rect, radius, .. } if *radius == 1.5 => Some(*rect),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[0].h > lines[1].h);
-        // on the outer side (towards the screen's edge)
-        assert!(lines.iter().all(|r| r.x > s.x + THICK / 2.0));
+        // under the open ones' icons a dot, the focused one's drawn out in the accent
+        let marks = marks(&items);
+        let icons = images(&items);
+        let open: Vec<&Rect> = marks.iter().map(|(r, _)| r).collect();
+        assert_eq!(open.len(), 2);
+        assert_eq!((open[0].w, open[0].h), (DOT_LONG, DOT));
+        assert_eq!((open[1].w, open[1].h), (DOT, DOT));
+        assert_eq!((marks[0].1, marks[1].1), (look.accent, look.dim));
+        for (mark, app) in open.iter().zip(["app/files", "app/firefox"]) {
+            let icon = icons.iter().find(|(k, _)| k == app).unwrap().1;
+            // under it down the side too, in its middle, nearer to it than to the next one
+            assert!(mark.y > icon.y + icon.h && mark.y - icon.y - icon.h < 5.0, "{mark:?} {icon:?}");
+            assert!((mark.center().0 - icon.center().0).abs() < 0.01);
+        }
+    }
+
+    /// The marks of the open apps among `items`, with their colours.
+    fn marks(items: &[Item]) -> Vec<(Rect, Rgb)> {
+        let mark = |i: &Item| match i {
+            Item::Box { rect, radius, fill, .. } if *radius == DOT / 2.0 => Some((*rect, *fill)),
+            _ => None,
+        };
+        items.iter().filter_map(mark).collect()
+    }
+
+    #[test]
+    fn a_dot_is_plainly_its_own_icon_s_where_the_row_is_tight() {
+        // on the phone with six apps, 2026-12-13: half-way between two icons it was either's
+        for step in [SLOT_MIN, 46.0, SLOT] {
+            let slot = Rect::new(0.0, 0.0, THICK, step);
+            let icon = centred(slot, icon_size(Edge::Right, step));
+            let mark = dot(icon, false);
+            let (own, other) = (mark.y - icon.y - icon.h, icon.y + step - mark.y - mark.h);
+            assert!(own >= 1.5 && other >= 2.0 * own, "{step}: {own} {other}");
+        }
+        // across the bottom it is below them all: the icons keep their size
+        assert_eq!(icon_size(Edge::Bottom, SLOT_MIN), ICON);
+        assert_eq!(icon_size(Edge::Right, SLOT), ICON);
+    }
+
+    #[test]
+    fn every_open_app_has_its_place_before_a_favourite_that_is_not() {
+        // the owner, 2026-12-13: "taskbar should show currently open applications"
+        let ids = |apps: Vec<AppItem>| apps.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        let row = || {
+            vec![
+                app("files", true, false),
+                app("firefox", false, false),
+                app("foot", false, false),
+                app("clocks", true, false),
+                app("maps", true, true),
+            ]
+        };
+        let recent = ["maps".to_owned(), "files".to_owned(), "clocks".to_owned()];
+        let make_room = |apps, holds| make_room(apps, holds, &recent);
+        assert_eq!(ids(make_room(row(), 5)), ["files", "firefox", "foot", "clocks", "maps"]);
+        // the last favourites that are not open make way
+        assert_eq!(ids(make_room(row(), 4)), ["files", "firefox", "clocks", "maps"]);
+        assert_eq!(ids(make_room(row(), 3)), ["files", "clocks", "maps"]);
+        // more open than it holds: the ones used last
+        assert_eq!(ids(make_room(row(), 2)), ["files", "maps"]);
+        assert_eq!(ids(make_room(row(), 0)), [""; 0]);
     }
 
     #[test]

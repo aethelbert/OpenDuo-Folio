@@ -9,6 +9,12 @@
 //! card (switching to it), a card dropped on a half of its panel (a split,
 //! [`crate::tiling`]), a tap on the background, Escape, a new window, the
 //! screen going off, or `duoctl overview close`.
+//!
+//! With Folio it has a form of its own, a column of cards on springs: [`deckview`]
+//! ([`crate::deck`] its pure part). The carrying of a card (the snap targets, the hinge) is
+//! shared.
+
+mod deckview;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -94,8 +100,8 @@ pub struct CardTouch {
     /// The carried card's picture (global), on springs: under the finger,
     /// or across the hinge ahead of it when the other panel is the target.
     pub ghost: Option<crate::spring::RectSpring>,
-    /// Folio: the panel's column scroll when it went down.
-    pub scroll0: f64,
+    /// Folio: its way so far (crate::taskview::deckview).
+    pub way: deckview::Way,
 }
 
 impl CardTouch {
@@ -122,13 +128,6 @@ pub struct CardLanding {
 /// at least the stitch window, while it may be picked up again).
 const LANDING_MS: u64 = 650;
 
-/// The scroll key of Folio's one column over stacked panels.
-const STACK_SCROLL: &str = "stack";
-
-/// Folio stacked: the cards of the one column (each with its panel and window), the
-/// column's length and the length seen.
-type StackCards = (Vec<(Output, Window, Card)>, f64, f64);
-
 /// The overview's state.
 #[derive(Default)]
 pub struct TaskView {
@@ -146,13 +145,17 @@ pub struct TaskView {
     lift_gen: u64,
     /// When it opened, for the cards' flight to their places.
     opened_at: Option<Instant>,
-    /// Folio: how far each panel's column of cards is scrolled (px), by panel
-    /// ([`STACK_SCROLL`]: the one column over stacked panels).
-    pub scroll: HashMap<String, f64>,
+    /// Folio's: its cards and their springs, from its opening until it has gone.
+    pub folio: Option<deckview::Folio>,
+    /// Folio: the picture a window has as multitasking opens (a finger had it: global).
+    pub came_from: Option<(u64, Rect)>,
     /// Folio: the panel it was summoned on (a swipe there), where it shows side by side.
     pub summoned: Option<String>,
     /// What it draws with.
     pub gfx: Gfx,
+    /// The frames of it coming in or going, per panel (crate::turnlog), and which of the two.
+    pub timing: crate::turnlog::TurnLogs,
+    timed: Option<&'static str>,
 }
 
 /// Ids for the solid rectangles (so damage tracking sees the same element
@@ -216,6 +219,8 @@ pub struct PlannedCard {
     /// Asked to close; and if it did not answer.
     closing: bool,
     stuck: bool,
+    /// Folio's: its label (the app's icon image, the title) and how much of it shows.
+    label: Option<(String, String, f32)>,
 }
 
 /// One panel's overview this frame, in the panel's logical frame.
@@ -229,12 +234,23 @@ pub struct Plan {
     /// The span pad while a card is carried (panel frame), and whether it
     /// is the target.
     pad: Option<(Rect, bool)>,
+    /// Folio's: how far it is in, and what it says when nothing is open.
+    folio: Option<deckview::Veil>,
 }
 
 impl Plan {
     /// The area it covers on its panel (below the status bar), output-local.
     pub fn area(&self) -> Rect {
         Rect::new(0.0, self.top, self.panel.0, self.panel.1 - self.top)
+    }
+
+    /// Folio's glass behind it (crate::blur); None: the classic overview has none.
+    pub fn glass(&self) -> Option<crate::blur::Glass> {
+        let veil = self.folio.as_ref()?;
+        Some(crate::blur::Glass {
+            alpha: veil.share,
+            ..crate::blur::Glass::plain(self.area(), deckview::BLUR)
+        })
     }
 }
 
@@ -246,7 +262,52 @@ fn phys(r: Rect, scale: f64) -> Rectangle<i32, Physical> {
     Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
-/// The elements of a panel's overview, front to back.
+/// Where a carried card would go: the span pad and the target's area, put into `out` at `at`
+/// (behind the carried card, over the others).
+fn drop_marks(
+    renderer: &mut GlesRenderer,
+    gfx: &mut Gfx,
+    (plan, look): (&Plan, Look),
+    name: &str,
+    scale: f64,
+    out: &mut Vec<Element>,
+    at: usize,
+) {
+    if let Some((pad, hot)) = plan.pad {
+        // Behind the carried card and the preview, over the other cards.
+        let pad_elements = crate::fx::span_pad_elements(
+            renderer,
+            &mut gfx.fx,
+            &format!("{name}/ov"),
+            (pad, hot),
+            plan.panel,
+            scale,
+            (look.zone, look.accent),
+        );
+        for (i, e) in pad_elements.into_iter().enumerate() {
+            out.insert(at + i, e);
+        }
+    }
+    if let Some(p) = plan.preview {
+        let accent = look.accent;
+        let e = gfx.fx.rounded(
+            renderer,
+            &format!("{name}/preview"),
+            crate::fx::RoundedBox {
+                rect: p.inset(4.0),
+                radius: crate::look::CORNER,
+                fill: crate::fx::premul(accent, 0.20),
+                edge: crate::fx::premul(accent, 0.85),
+                border: 2.5,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        );
+        out.insert(at, e);
+    }
+}
+
 /// The overview's colours and corners: the classic shell's, or Folio's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
@@ -271,9 +332,10 @@ pub const CLASSIC: Look = Look {
     zone: crate::fx::ZONE_CLASSIC,
 };
 
-/// Folio's, in the interface's colours ([`crate::look`]): Night glass behind (half Night over
-/// the blur of the home screen: the owner, 2026-11-21, multitasking felt cut off from the rest),
-/// Surface placeholders, the accent; square cards, as Folio's windows are square on the panels.
+/// Folio's, in the interface's colours ([`crate::look`]): a light veil of the ground's colour over
+/// the home screen, a little blurred (the owner, 2026-12-13: "The blur is a bit strong - feels
+/// like getting taken out of what I'm doing"; it was 0.62 of it over a strong blur), Surface
+/// placeholders, the accent; square cards, as Folio's windows are square on the panels.
 pub fn folio() -> Look {
     let ui = crate::look::palette();
     // Night's glance surface; another palette's between its background and its surface
@@ -283,9 +345,9 @@ pub fn folio() -> Look {
         crate::look::mix(ui.background, ui.surface, 0.4)
     };
     // a light palette (Mica) frosts the home screen instead of darkening it (premultiplied)
-    let (shade, alpha) = if ui.is_light() { (0.62, 0.62) } else { (0.5, 0.5) };
+    let alpha = if ui.is_light() { 0.38 } else { 0.36 };
     Look {
-        background: [night[0] * shade, night[1] * shade, night[2] * shade, alpha],
+        background: [night[0] * alpha, night[1] * alpha, night[2] * alpha, alpha],
         placeholder: crate::look::rgba(ui.surface, 1.0),
         accent: crate::look::rgba(ui.accent, 1.0),
         radius: 0.0,
@@ -302,15 +364,19 @@ pub fn look_of<'a>(mut namespaces: impl Iterator<Item = &'a str>) -> Look {
     }
 }
 
-/// The overview's elements on `output`, in `look` (the caller reads it from the layer map it
+/// The elements of a panel's overview, front to back, in `look` (the caller reads it from the layer map it
 /// holds for the frame: this must not take that map's lock again).
 pub fn elements(
     renderer: &mut GlesRenderer,
     gfx: &mut Gfx,
+    painter: &mut crate::paint::Painter,
     plan: &Plan,
     output: &Output,
     look: Look,
 ) -> Vec<Element> {
+    if let Some(veil) = &plan.folio {
+        return deckview::elements(renderer, gfx, painter, (plan, veil), output, look);
+    }
     let scale = output.current_scale().fractional_scale();
     let name = output.name();
     let mut out = Vec::new();
@@ -416,42 +482,8 @@ pub fn elements(
         }
     }
 
-    if let Some((pad, hot)) = plan.pad {
-        // Behind the carried card and the preview, over the other cards.
-        let at = dragged_elements.unwrap_or(out.len());
-        let pad_elements = crate::fx::span_pad_elements(
-            renderer,
-            &mut gfx.fx,
-            &format!("{name}/ov"),
-            (pad, hot),
-            plan.panel,
-            scale,
-            (look.zone, look.accent),
-        );
-        for (i, e) in pad_elements.into_iter().enumerate() {
-            out.insert(at + i, e);
-        }
-    }
-    if let Some(p) = plan.preview {
-        // Behind the carried card (it is first), over the others.
-        let at = dragged_elements.unwrap_or(out.len());
-        let accent = look.accent;
-        let e = gfx.fx.rounded(
-            renderer,
-            &format!("{name}/preview"),
-            crate::fx::RoundedBox {
-                rect: p.inset(4.0),
-                radius: crate::look::CORNER,
-                fill: crate::fx::premul(accent, 0.20),
-                edge: crate::fx::premul(accent, 0.85),
-                border: 2.5,
-                soft: 0.0,
-                invert: false,
-            },
-            scale,
-        );
-        out.insert(at, e);
-    }
+    let at = dragged_elements.unwrap_or(out.len());
+    drop_marks(renderer, gfx, (plan, look), &name, scale, &mut out, at);
 
     // Everything below the status bar.
     let (w, h) = plan.panel;
@@ -503,25 +535,6 @@ impl DuoWc {
         self.folio_mode_of(&self.overview_lit())
     }
 
-    /// Where the hinge is from `output` for Folio's swipes on its cards: side by side
-    /// towards the other lit panel (the column's axis: a swipe across it, either way, closes),
-    /// stacked none (one column over both: sideways closes).
-    fn folio_toward(&self, output: &Output) -> Option<Dir> {
-        match self.folio_mode() {
-            Some(FolioMode::Stack { .. }) => None,
-            Some(FolioMode::One(_)) => {
-                let other = self.overview_lit().into_iter().find(|o| o != output)?;
-                let a = self.space.output_geometry(output)?;
-                let b = self.space.output_geometry(&other)?;
-                let rect = |g: Rectangle<i32, Logical>| {
-                    Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64)
-                };
-                Some(overview::direction(rect(a), rect(b)))
-            }
-            None => self.overview_toward(output),
-        }
-    }
-
     /// The panel a card's move button sends its window to (Folio: the other lit panel).
     fn move_target(&self, output: &Output) -> Option<Output> {
         match self.folio_mode() {
@@ -531,62 +544,72 @@ impl DuoWc {
         }
     }
 
-    /// The key of `output`'s column scroll (Folio stacked: the one column's).
-    fn scroll_key(&self, output: &Output) -> String {
-        match self.folio_mode() {
-            Some(FolioMode::Stack { .. }) => STACK_SCROLL.to_owned(),
-            _ => output.name(),
-        }
-    }
-
-    /// Folio stacked: every card of the one column over both panels, by panel (global
-    /// coordinates), its windows, and the column's length and view.
-    fn stack_cards(&self) -> Option<StackCards> {
-        let Some(FolioMode::Stack { upper, lower }) = self.folio_mode() else {
-            return None;
-        };
-        let panels: Vec<Output> = [upper, lower].iter().filter_map(|n| self.output_by_name(n)).collect();
-        let mut rects = Vec::new();
-        for p in &panels {
-            let g = self.space.output_geometry(p)?;
-            let r = Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64);
-            rects.push((r, self.top_inset(p)));
-        }
-        let areas = overview::stack_areas(&rects);
-        let g = self.space.output_geometry(panels.first()?)?;
-        let fallback = (g.size.w as f64, g.size.h as f64);
-        let windows: Vec<Window> =
-            self.space.elements().rev().filter(|w| !self.is_accessory(w)).cloned().collect();
-        let sizes: Vec<(u64, f64, f64)> = windows.iter().map(|w| self.card_size(w, fallback)).collect();
-        let scroll = self.taskview.scroll.get(STACK_SCROLL).copied().unwrap_or(0.0);
-        let (cards, length) = overview::chain_layout(&areas, &sizes, scroll);
-        let view: f64 = areas.iter().map(|a| a.h).sum();
-        let out = cards
-            .into_iter()
-            .filter_map(|(i, card)| {
-                let window = windows.iter().find(|w| window_data(w).id == card.id)?.clone();
-                Some((panels.get(i)?.clone(), window, card))
-            })
-            .collect();
-        Some((out, length, view))
+    /// Whether multitasking is open, or Folio's still on its way out.
+    pub fn overview_there(&self) -> bool {
+        self.taskview.open || self.taskview.folio.is_some()
     }
 
     /// Whether the cards are still flying to their places (every frame is
     /// drawn until they are).
     pub fn overview_animating(&self) -> bool {
         let now = Instant::now();
+        self.taskview.folio.as_ref().is_some_and(|f| f.deck.animating(now))
+            || self.taskview.open
+                && (self
+                    .taskview
+                    .opened_at
+                    .map(|at| at.elapsed() < Duration::from_millis(overview::OPEN_MS + 20))
+                    .unwrap_or(false)
+                    || self
+                        .taskview
+                        .touches
+                        .values()
+                        .chain(self.taskview.landing.as_ref().map(|l| &l.touch))
+                        .any(|t| t.ghost.map(|g| !g.done(now)).unwrap_or(false)))
+    }
+
+    /// Whether it is on its way in, or (Folio's) out: its frames are timed until it is there.
+    pub fn overview_moving(&self) -> bool {
+        if let Some(f) = self.taskview.folio.as_ref() {
+            return f.deck.moving(Instant::now());
+        }
         self.taskview.open
-            && (self
+            && self
                 .taskview
                 .opened_at
-                .map(|at| at.elapsed() < Duration::from_millis(overview::OPEN_MS + 20))
-                .unwrap_or(false)
-                || self
-                    .taskview
-                    .touches
-                    .values()
-                    .chain(self.taskview.landing.as_ref().map(|l| &l.touch))
-                    .any(|t| t.ghost.map(|g| !g.done(now)).unwrap_or(false)))
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(overview::OPEN_MS + 20))
+    }
+
+    /// Time its frames from now on every panel it is on (`what`: "multitasking in").
+    fn overview_timing_start(&mut self, what: &'static str, panels: Vec<String>) {
+        let now = crate::turnlog::monotonic_now();
+        for output in panels {
+            self.taskview.timing.start(&output, now, 0.0);
+        }
+        self.taskview.timed = Some(what);
+    }
+
+    /// After a frame: once it has stopped moving every panel's log of it ends.
+    pub fn overview_timing_check(&mut self) {
+        let Some(what) = self.taskview.timed.filter(|_| !self.overview_moving()) else {
+            return;
+        };
+        let names: Vec<String> = self.taskview.timing.logs.keys().cloned().collect();
+        if names.is_empty() {
+            self.taskview.timed = None;
+        }
+        for name in names {
+            if let Some((log, summary)) = self.taskview.timing.end(&name) {
+                crate::windrag::log_flight(what, &name, &log, &summary);
+            }
+        }
+    }
+
+    /// A flip on `output`: the last one of the timed frames there closes its log.
+    pub fn overview_flipped(&mut self, output: &str, at: Duration, sequence: u32) {
+        if let Some((log, summary)) = self.taskview.timing.flipped(output, at, sequence) {
+            crate::windrag::log_flight(self.taskview.timed.unwrap_or("overview"), output, &log, &summary);
+        }
     }
 
     /// Whether the overview is shown on this panel.
@@ -625,13 +648,6 @@ impl DuoWc {
     fn overview_folio(&self, output: &Output) -> bool {
         let map = layer_map_for_output(output);
         look_of(map.layers().map(|l| l.namespace())) == folio()
-    }
-
-    /// The panel's own windows' cards in Folio's column (its scroll) and the column's length.
-    fn folio_column(&self, output: &Output, area: Rect, sizes: &[(u64, f64, f64)]) -> (Vec<Card>, f64) {
-        let axis = overview::axis_for(self.folio_toward(output));
-        let scroll = self.taskview.scroll.get(&self.scroll_key(output)).copied().unwrap_or(0.0);
-        overview::column_layout(area, sizes, axis, scroll)
     }
 
     fn overview_toward(&self, output: &Output) -> Option<Dir> {
@@ -694,23 +710,8 @@ impl DuoWc {
         let Some(geometry) = self.space.output_geometry(output) else {
             return (Rect::new(0.0, 0.0, 0.0, 0.0), Vec::new());
         };
-        if let Some((all, _, _)) = self.stack_cards() {
-            // Folio stacked: this panel's part of the one column, in its own coordinates.
-            let (ox, oy) = (geometry.loc.x as f64, geometry.loc.y as f64);
-            let area = overview::area(geometry.size.w as f64, geometry.size.h as f64, self.top_inset(output));
-            let mine = all
-                .into_iter()
-                .filter(|(o, _, _)| o == output)
-                .map(|(_, w, mut c)| {
-                    c.thumb = c.thumb.offset(-ox, -oy);
-                    c.label = c.label.offset(-ox, -oy);
-                    if self.close_stuck(window_data(&w).id) {
-                        c.force = Some(c.force_button());
-                    }
-                    (w, c)
-                })
-                .collect();
-            return (area, mine);
+        if self.taskview.folio.is_some() {
+            return self.deck_cards(output);
         }
         let mut area = overview::area(geometry.size.w as f64, geometry.size.h as f64, self.top_inset(output));
         let panel_size = (geometry.size.w as f64, geometry.size.h as f64);
@@ -747,11 +748,7 @@ impl DuoWc {
         let windows = self.overview_windows(output);
         let sizes: Vec<(u64, f64, f64)> = windows.iter().map(|w| self.card_size(w, panel_size)).collect();
         let movable = self.overview_other(output).is_some();
-        let mut cards = if self.overview_folio(output) {
-            self.folio_column(output, area, &sizes).0
-        } else {
-            overview::layout(area, &sizes, movable)
-        };
+        let mut cards = overview::layout(area, &sizes, movable);
         // A spanning window has no "other panel" to go to; one that did not
         // answer its close offers to be forced.
         for (card, window) in cards.iter_mut().zip(&windows) {
@@ -780,7 +777,10 @@ impl DuoWc {
             .into_iter()
             .map(|mut p| {
                 if let Some(o) = self.output_by_name(&p.name) {
-                    let a = overview::area(p.rect.w, p.rect.h, self.top_inset(&o));
+                    let a = match self.taskview.folio {
+                        Some(_) => self.deck_area(&o),
+                        None => overview::area(p.rect.w, p.rect.h, self.top_inset(&o)),
+                    };
                     p.zone = a.offset(p.rect.x, p.rect.y);
                 }
                 p
@@ -886,17 +886,17 @@ impl DuoWc {
 
     /// What a panel's overview draws this frame, if it is open there.
     pub fn overview_plan(&self, output: &Output) -> Option<Plan> {
+        if self.taskview.folio.is_some() {
+            return self.deck_plan(output);
+        }
         if !self.overview_on(output) {
             return None;
         }
         let geometry = self.space.output_geometry(output)?;
         let panel = (geometry.size.w as f64, geometry.size.h as f64);
-        let (gx, gy) = (geometry.loc.x as f64, geometry.loc.y as f64);
         let (_, cards) = self.overview_cards(output);
         let toward = self.overview_toward(output);
-        let folio = self.overview_folio(output);
         let front = self.topmost_on(output).map(|w| window_data(&w).id);
-        let mut preview = None;
         // The opening flight: each card from its window's own place.
         let progress = self
             .taskview
@@ -925,18 +925,6 @@ impl DuoWc {
             let closing = self.taskview.closing.contains_key(&id);
             let stuck = self.close_stuck(id);
             let (offset, alpha, dragged) = match touch {
-                Some(t) if folio && t.drag == Drag::Scroll => ((0.0, 0.0), 1.0, false),
-                Some(t) if folio => {
-                    // Across the column, with the finger (away: it fades towards closing).
-                    let (dx, dy) = t.delta();
-                    let (ox, oy) = match overview::axis_for(toward) {
-                        overview::Axis::Vertical => (dx, 0.0),
-                        overview::Axis::Horizontal => (0.0, dy),
-                    };
-                    let (ix, iy) = overview::inward(toward);
-                    let away = (-(ox * ix + oy * iy)).max(0.0);
-                    ((ox, oy), overview::dismiss_alpha(away, card.thumb.w), true)
-                }
                 Some(t) => {
                     let dy = overview::dismiss_offset(t.delta().1);
                     ((0.0, dy), overview::dismiss_alpha(dy, card.thumb.h), true)
@@ -973,13 +961,31 @@ impl DuoWc {
                 settled,
                 closing,
                 stuck,
+                label: None,
             });
         }
+        let (preview, pad) = self.overview_carried(
+            Rect::new(geometry.loc.x as f64, geometry.loc.y as f64, panel.0, panel.1),
+            &mut planned,
+        );
+        Some(Plan { top: self.top_inset(output), panel, cards: planned, preview, pad, folio: None })
+    }
+
+    /// The cards fingers carry and the one just let go at the hinge, put in front of `planned`
+    /// on the panel at `panel_rect` (global); with where they would go there (the target's area,
+    /// the span pad and whether it is the target; panel frame).
+    fn overview_carried(
+        &self,
+        panel_rect: Rect,
+        planned: &mut Vec<PlannedCard>,
+    ) -> (Option<Rect>, Option<(Rect, bool)>) {
         // Carried cards, on every panel they are over (one going across the
         // hinge shows on both while it slides, then on the other one).
         let now = Instant::now();
+        let (gx, gy) = (panel_rect.x, panel_rect.y);
+        let panel = (panel_rect.w, panel_rect.h);
+        let mut preview = None;
         let mut pad = None;
-        let panel_rect = Rect::new(gx, gy, panel.0, panel.1);
         for touch in self.taskview.touches.values() {
             if !touch.drag.carries() {
                 continue;
@@ -1027,6 +1033,7 @@ impl DuoWc {
                     settled: true,
                     closing: false,
                     stuck: false,
+                    label: self.deck_label(id),
                 },
             );
             if moved {
@@ -1064,6 +1071,7 @@ impl DuoWc {
                             settled: true,
                             closing: false,
                             stuck: false,
+                            label: self.overview_landing_card().and_then(|id| self.deck_label(id)),
                         },
                     );
                 }
@@ -1087,13 +1095,14 @@ impl DuoWc {
             let y1 = (p.y + p.h).min(gy + panel.1);
             (x1 - x0 > 1.0 && y1 - y0 > 1.0).then(|| Rect::new(x0 - gx, y0 - gy, x1 - x0, y1 - y0))
         });
-        Some(Plan { top: self.top_inset(output), panel, cards: planned, preview, pad })
+        (preview, pad)
     }
 
     /// Where the cards' labels go on every panel the overview is on, for
     /// the event stream (the shell draws them).
     pub fn overview_labels(&self) -> Vec<crate::events::CardLabel> {
-        if !self.taskview.open || self.lock.locked {
+        // Folio's are drawn with its cards (deckview): nothing for the shell to follow
+        if !self.taskview.open || self.lock.locked || self.taskview.folio.is_some() {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -1124,6 +1133,7 @@ impl DuoWc {
 
     /// Open the overview on every lit panel.
     pub fn overview_open(&mut self, reason: &str) {
+        let came_from = self.taskview.came_from.take();
         if self.taskview.open || self.lock.locked || self.overview_panels().is_empty() {
             return;
         }
@@ -1134,15 +1144,20 @@ impl DuoWc {
         // felt (Folio plays it: crate::ipc's trusted subscribers, duofolio/haptics.py)
         self.feel("overview");
         self.taskview.open = true;
-        self.taskview.opened_at = Some(Instant::now());
         self.taskview.touches.clear();
-        self.taskview.scroll.clear();
         self.overview_landing_forget();
         self.events_dirty = true;
         self.cancel_all_touches();
         self.refresh_keyboard_focus();
+        if self.folio_mode().is_some() {
+            self.deck_open(came_from);
+            return;
+        }
+        self.taskview.opened_at = Some(Instant::now());
         // The on-screen keyboard's zone no longer counts (window_zone).
         self.place_all();
+        let panels = self.overview_panels().iter().map(|o| o.name()).collect();
+        self.overview_timing_start("overview open", panels);
         self.queue_redraw_all();
     }
 
@@ -1158,6 +1173,10 @@ impl DuoWc {
             return;
         }
         info!(reason, "overview closed");
+        if self.taskview.folio.is_some() {
+            self.deck_leave();
+            return;
+        }
         // Each panel's front window grows back out of its card (the
         // overview zooms back into the windows); a window that is about to
         // fly elsewhere (a switch, a drop) is given its own flight after.
@@ -1202,7 +1221,7 @@ impl DuoWc {
             return false;
         };
         let local = location - geometry.loc.to_f64();
-        if local.y < self.top_inset(output) {
+        if self.taskview.folio.is_none() && local.y < self.top_inset(output) {
             return false;
         }
         // An overlay surface that takes input there (the dock, a banner);
@@ -1229,6 +1248,7 @@ impl DuoWc {
         self.note_activity();
         self.taskview.lift_gen += 1;
         let gen = self.taskview.lift_gen;
+        let way = self.deck_caught(location);
         self.taskview.touches.insert(
             slot,
             CardTouch {
@@ -1243,7 +1263,7 @@ impl DuoWc {
                 lifted: None,
                 arrived: None,
                 ghost: None,
-                scroll0: self.taskview.scroll.get(&self.scroll_key(output)).copied().unwrap_or(0.0),
+                way,
             },
         );
         if matches!(hit, Hit::Card(_)) {
@@ -1257,6 +1277,7 @@ impl DuoWc {
                         if touch.gen == gen && touch.drag == Drag::Pending {
                             debug!(slot, "overview: card picked up");
                             touch.drag = Drag::Lifted;
+                            state.deck_lift(slot);
                             state.events_dirty = true;
                             state.queue_redraw_all();
                         }
@@ -1278,68 +1299,18 @@ impl DuoWc {
         self.note_activity();
         let mut touch = touch;
         touch.at = (location.x, location.y);
-        let folio = self.output_by_name(&touch.output).is_some_and(|o| self.overview_folio(&o));
-        if touch.drag == Drag::Pending
-            && (matches!(touch.hit, Hit::Card(_)) || (folio && touch.hit == Hit::Empty))
-        {
-            let (dx, dy) = touch.delta();
-            touch.drag = if folio {
-                let toward = self.output_by_name(&touch.output).and_then(|o| self.folio_toward(&o));
-                match overview::classify_folio(dx, dy, overview::axis_for(toward)) {
-                    // The background only scrolls.
-                    Drag::Dismiss if touch.hit == Hit::Empty => Drag::Pending,
-                    d => d,
-                }
-            } else {
-                overview::classify(dx, dy)
-            };
-            if touch.drag != Drag::Pending {
-                self.events_dirty = true;
-            }
-        }
-        if folio && touch.drag == Drag::Scroll {
-            if let Some((_, length, view)) = self.stack_cards() {
-                // Stacked: the one column over both panels follows the finger.
-                let (_, dy) = touch.delta();
-                let scroll = overview::clamp_scroll(touch.scroll0 - dy, length, view);
-                self.taskview.scroll.insert(STACK_SCROLL.to_owned(), scroll);
-                self.taskview.touches.insert(slot, touch);
-                self.queue_redraw_all();
-                return true;
-            }
-            // The panel's column follows the finger along the hinge, within its length.
-            if let Some(output) = self.output_by_name(&touch.output) {
-                let toward = self.folio_toward(&output);
-                let (dx, dy) = touch.delta();
-                let axis = overview::axis_for(toward);
-                let along = match axis {
-                    overview::Axis::Vertical => dy,
-                    overview::Axis::Horizontal => dx,
-                };
-                if let Some(geometry) = self.space.output_geometry(&output) {
-                    let area = overview::area(
-                        geometry.size.w as f64,
-                        geometry.size.h as f64,
-                        self.top_inset(&output),
-                    );
-                    let panel_size = (geometry.size.w as f64, geometry.size.h as f64);
-                    let sizes: Vec<(u64, f64, f64)> = self
-                        .overview_windows(&output)
-                        .iter()
-                        .map(|w| self.card_size(w, panel_size))
-                        .collect();
-                    let (_, length) = overview::column_layout(area, &sizes, axis, 0.0);
-                    let view = match axis {
-                        overview::Axis::Vertical => area.h,
-                        overview::Axis::Horizontal => area.w,
-                    };
-                    let scroll = overview::clamp_scroll(touch.scroll0 - along, length, view);
-                    self.taskview.scroll.insert(output.name(), scroll);
-                }
-            }
+        let folio = self.taskview.folio.is_some();
+        if folio && self.deck_touch_moved(&mut touch) {
             self.taskview.touches.insert(slot, touch);
             self.queue_redraw_all();
             return true;
+        }
+        if !folio && touch.drag == Drag::Pending && matches!(touch.hit, Hit::Card(_)) {
+            let (dx, dy) = touch.delta();
+            touch.drag = overview::classify(dx, dy);
+            if touch.drag != Drag::Pending {
+                self.events_dirty = true;
+            }
         }
         if !folio && self.overview_dismiss_goes_across(&touch) {
             // The lower of two stacked panels: swiped up to the hinge, the
@@ -1592,6 +1563,10 @@ impl DuoWc {
     /// What a finger let go of on the overview does.
     fn overview_release(&mut self, touch: CardTouch) {
         self.events_dirty = true;
+        if self.taskview.folio.is_some() {
+            self.deck_release(touch);
+            return;
+        }
         let Some(output) = self.output_by_name(&touch.output) else {
             return;
         };
@@ -1637,12 +1612,7 @@ impl DuoWc {
                     return;
                 };
                 let card_global = card.thumb.offset(geometry.loc.x as f64, geometry.loc.y as f64);
-                let verdict = if self.overview_folio(&output) {
-                    let toward = self.folio_toward(&output);
-                    overview::release_folio(touch.drag, dx, dy, toward, card.thumb.w)
-                } else {
-                    overview::release(touch.drag, dx, dy, card.thumb.h)
-                };
+                let verdict = overview::release(touch.drag, dx, dy, card.thumb.h);
                 match verdict {
                     Release::Activate => {
                         self.overview_switch_to(&window, &output);

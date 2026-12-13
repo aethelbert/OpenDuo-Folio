@@ -33,7 +33,7 @@ use smithay::backend::renderer::element::AsRenderElements;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
-use smithay::utils::{Logical, Physical, Point, Scale};
+use smithay::utils::{Logical, Physical, Point, Scale, Size};
 use smithay::wayland::seat::WaylandFocus as _;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -74,15 +74,52 @@ pub enum Ambient {
     Strip,
 }
 
+/// Where the things with glass behind them end in a frame's elements: the glass goes there
+/// (crate::blur), over what follows ([`put_glass`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Behind {
+    /// Folio's taskbar, keyboard and drawer.
+    pub osk: Option<usize>,
+    /// Folio's multitasking, behind those.
+    pub overview: Option<usize>,
+}
+
+/// The glass behind what Folio draws on `output`, put into its frame's `elements`: each with the
+/// blur that keeps its pictures. The multitasking's first: it lies furthest back.
+pub fn put_glass(
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    size: Option<Size<i32, Logical>>,
+    elements: &mut Vec<Element>,
+    behind: Behind,
+    glasses: [(&mut crate::blur::Blur, Option<crate::blur::Glass>); 3],
+) {
+    let Some(size) = size else {
+        return;
+    };
+    let scale = output.current_scale().fractional_scale();
+    let phys = size.to_physical_precise_round(scale);
+    let [overview, osk, dock] = glasses;
+    let places = [(behind.overview, overview), (behind.osk, osk), (behind.osk, dock)];
+    for (at, (blur, glass)) in places {
+        let (Some(at), Some(glass)) = (at, glass) else {
+            continue;
+        };
+        if let Some(e) = blur.element(renderer, &output.name(), phys, scale, &elements[at..], glass) {
+            elements.insert(at, e);
+        }
+    }
+}
+
 /// The elements of one output, front to back; `overview` is the task
-/// overview's plan for it, when it is open there; `split` the panel's split,
-/// when one is in force there.
+/// overview's plan for it, when it is there (with what draws its labels); `split` the panel's
+/// split, when one is in force there.
 #[allow(clippy::too_many_arguments)] // each is one layer of the frame, from one owner
 pub fn elements(
     renderer: &mut GlesRenderer,
     space: &Space<Window>,
     output: &Output,
-    overview: Option<(&mut crate::taskview::Gfx, &crate::taskview::Plan)>,
+    overview: Option<(&mut crate::taskview::Gfx, &mut crate::paint::Painter, &crate::taskview::Plan)>,
     split: Option<(&mut crate::tiling::SplitGfx, &crate::tiling::SplitPlan)>,
     locked: Option<Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>>,
     ambient: Ambient,
@@ -90,7 +127,7 @@ pub fn elements(
     front: Option<Element>,
     x11_popups: &[crate::xwayland::Overlay],
     osk: Vec<Element>,
-    osk_end: &mut Option<usize>,
+    behind: &mut Behind,
 ) -> Vec<Element> {
     let Some(output_geometry) = space.output_geometry(output) else {
         return Vec::new();
@@ -221,19 +258,18 @@ pub fn elements(
 
     push_layers(&mut elements, renderer, Layer::Overlay);
     let showing_overview = overview.is_some();
-    if let Some((gfx, plan)) = overview {
-        elements.extend(crate::taskview::elements(renderer, gfx, plan, output, look));
-        // what follows is behind it (Folio's glass goes there: crate::blur)
-        *osk_end = Some(elements.len());
-    }
-    // Folio's keyboard drawn by duo-wc (crate::fkstate): over the apps and
-    // the status bar, under the shell's drawers; not in the overview (nor
-    // while a window is carried: fkstate leaves it out then). Not
-    // `hide_osk`: that is the stock keyboard's, hidden while Folio's claim holds.
-    if !showing_overview && !osk.is_empty() {
+    // Folio's taskbar, its keyboard and its drawer drawn by duo-wc (crate::fkstate): over the
+    // apps and the status bar, under the shell's drawers, and over multitasking (the taskbar
+    // stays; the keyboard and the drawer keep away while it is open). Not `hide_osk`: that is
+    // the stock keyboard's, hidden while Folio's claim holds.
+    if !osk.is_empty() {
         elements.extend(osk);
-        // what follows is behind it (its blur goes there: crate::blur)
-        *osk_end = Some(elements.len());
+        // what follows is behind it
+        behind.osk = Some(elements.len());
+    }
+    if let Some((gfx, painter, plan)) = overview {
+        elements.extend(crate::taskview::elements(renderer, gfx, painter, plan, output, look));
+        behind.overview = Some(elements.len());
     }
     // X11's menus and tooltips (override-redirect, crate::xwayland), where
     // the app put them: in front of the windows and the status bar.

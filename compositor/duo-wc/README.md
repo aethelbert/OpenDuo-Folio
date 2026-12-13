@@ -1256,8 +1256,12 @@ the files kept their `dock` names.
   (`Track::waiting`); past that there are fewer icons (`waiting_fit`) and at last a dot, so the
   strip holds as many apps with notifications as without. The rest is one row along both strips: the one launcher and
   multitasking, a divider, then the favourite and running apps (six with the buttons on either
-  strip alone: their slots narrow to 43 px when they must), each with a line on its outer side
-  while it runs (longer, in the accent, for the focused one). It rests in one of three places
+  strip alone: their slots narrow to 43 px when they must). Every open app is in the row with a
+  dot right under its icon, as Windows 10X and 11 had it (the owner, 2026-12-13): a 5 px dot, for
+  the focused app a 15 px pill in the accent (`dot`). Where there is not room for all of them,
+  favourites that are not open go first, then the open apps used longest ago (`make_room`); down
+  a side the icons shrink with their slot so that a dot is clearly its own icon's (`icon_size`).
+  The row rests in one of three places
   (`Split`; the owner, 2026-12-12: "the states should be 6-0, 3-3 (or half) and 0-6"): half the
   apps on each strip by default, as the canvas's board 3 splits them (the start, stacked the lower
   panel, side by side the left one, has the buttons and keeps the app over), all on the start
@@ -1289,7 +1293,7 @@ the files kept their `dock` names.
   colour (`tint.rs` samples the window just inside the strip once a second), its symbols dark or
   light on it. Folio's keyboard sits above it, held either way (`fkplace::surfaces_clear`: its
   strip is the taskbar's depth where the taskbar shows). It hides under a fullscreen window,
-  locked, in multitasking and in laptop mode. The state's `taskbar` names its room per panel
+  locked and in laptop mode; in multitasking it stays, its button putting the cards away again. The state's `taskbar` names its room per panel
   (edge and depth) for Folio, whose home screens keep clear of it. Tried on the phone stacked
   (2026-12-12, synthetic taps and slides): the launcher opening and closing the drawer, the
   clock opening the shade, the favourites on themed plates; Foot moved under the apps sent them
@@ -1308,7 +1312,27 @@ the files kept their `dock` names.
   while something animates (`backend::after_empty_frame`: another frame 8 ms later; the owner saw
   them stop half-way), and a cancelled touch lets a pulled drawer or shade settle too. Tried on
   the phone stacked: both pulled and pushed with the finger held still before the lift.
-- **Multitasking** opens after a 450 ms hold (`gesture::OVERVIEW_HOLD_MS`, a held menu's 600 ms
+- **Multitasking** (`deck.rs` pure, `taskview/deckview.rs`; written again on 2026-12-13, the owner:
+  "it feels janky still") is a column of cards on the screen it was asked for on, the other screen
+  staying as it is. Every card is on springs of its own from where its window is to its place in
+  the column and back (`deck::flight`), so a card caught, thrown or put back goes on from where it
+  is, at the speed it has. A flick scrolls the column by its speed and it rests on a card; a card
+  thrown sideways (500 px/s, or far enough) closes its window, short of that it springs back; held
+  it is carried as before. The page behind is frosted lightly (blur 0.2, a tint of about a third)
+  and the taskbar stays, so one sees where one was. Every card has a strip with its app's icon and
+  title. A tap on anything that is not a card puts it away (`background_closes`: also one that
+  drifts, and one in the gap between cards), so do the other screen, the taskbar and its button,
+  and a swipe up from it. With nothing open it says "No open apps". While it is there the windows
+  keep their size: the keyboard's room is not given back and taken again under the flying cards
+  (`overview_there`; that laid the windows out twice as it closed). On the phone, side by side,
+  three apps and the keyboard up: 48 frames in and 48 out, 11.1 ms apart, none late, mean render
+  4 to 5 ms; the shaders and the fonts are read as duo-wc starts (`fx::rounded_program`,
+  `blur::warm`, `glyphs::read_ahead`), which the first opening waited for before (a frame of
+  111 ms; one of about 40 ms is left, before anything moves). Tried with synthetic touches:
+  a tap and a drifting tap on the background, on a card, its button, the launcher and the clock
+  over it, a scroll, a card thrown, sprung back and carried to the hinge (it spans), the other
+  screen's touch, swipe and hold. Not tried: a real finger, the dark theme, a stuck app.
+- **Its hold** is 450 ms (`gesture::OVERVIEW_HOLD_MS`, a held menu's 600 ms
   felt too long), a drawer being pulled vanishes at once under it, and it is felt: duo-wc sends
   its trusted subscribers `{"event":"haptic","feel":"overview"}` (and `"close"` when a card is
   swiped away), which Folio plays through feedbackd (button-pressed, window-close).

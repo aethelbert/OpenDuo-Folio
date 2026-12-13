@@ -290,7 +290,12 @@ fn untuple(t: (f64, f64, f64, f64)) -> Rect {
 }
 
 /// One panel's line of a drop's frame timing.
-fn log_flight(output: &str, log: &crate::turnlog::TurnLog, s: &crate::turnlog::Summary) {
+pub(crate) fn log_flight(
+    what: &str,
+    output: &str,
+    log: &crate::turnlog::TurnLog,
+    s: &crate::turnlog::Summary,
+) {
     info!(
         output,
         frames = s.frames,
@@ -303,7 +308,7 @@ fn log_flight(output: &str, log: &crate::turnlog::TurnLog, s: &crate::turnlog::S
         mean_render_ms = format!("{:.1}", s.mean_render_ms),
         ahead = log.ahead,
         gaps = ?s.gaps,
-        "drop: frame timing"
+        "{what}: frame timing"
     );
 }
 
@@ -772,7 +777,7 @@ impl DuoWc {
         let names: Vec<String> = self.carry.flight_logs.logs.keys().cloned().collect();
         for name in names {
             if let Some((log, summary)) = self.carry.flight_logs.end(&name) {
-                log_flight(&name, &log, &summary);
+                log_flight("drop", &name, &log, &summary);
             }
         }
     }
@@ -781,7 +786,7 @@ impl DuoWc {
     /// one of the flight's frames there closes its log.
     pub fn flight_flipped(&mut self, output: &str, at: Duration, sequence: u32) {
         if let Some((log, summary)) = self.carry.flight_logs.flipped(output, at, sequence) {
-            log_flight(output, &log, &summary);
+            log_flight("drop", output, &log, &summary);
         }
     }
 
@@ -1037,18 +1042,19 @@ impl DuoWc {
     }
 
     /// A carried window goes back to where it was (a swipe that held still:
-    /// the overview opens instead).
-    pub fn carry_put_back(&mut self, reason: &str) {
+    /// the overview opens instead). With where its picture was (global): Folio's multitasking
+    /// takes it on from there.
+    pub fn carry_put_back(&mut self, reason: &str) -> Option<(u64, Rect)> {
         // Not through drag_drop: dropping activates the window, and an activated window closes
         // the overview this hold is opening. The picture just flies back to the window's place.
-        let Some(drag) = self.carry.drag.take() else {
-            return;
-        };
+        let drag = self.carry.drag.take()?;
+        let (x, y, w, h) = drag.ghost.value(Instant::now());
         info!(id = window_data(&drag.window).id, reason, "carried window put back");
         self.carry.gfx.forget("drag/");
         self.fly_on(&drag.window, drag.ghost);
         self.events_dirty = true;
         self.queue_redraw_all();
+        Some((window_data(&drag.window).id, Rect::new(x, y, w, h)))
     }
 
     /// Home on a panel: its windows are set aside (shrinking towards the

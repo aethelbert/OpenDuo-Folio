@@ -354,6 +354,22 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and shellcheck. Tried on the phone with Android's Settings, side by side
   and stacked (synthetic touches). Not tried: other apps, another keyboard
   chosen in Android, a layout other than US.
+- Multitasking moves on springs and no longer takes one out of what one
+  is doing (the owner, 2026-12-13): a light blur, the taskbar staying,
+  every card with its app's icon and title, a flick, a throw or a catch
+  going on at the finger's speed. A tap on anything that is not a card
+  puts it away, also one that drifts; with nothing open it says so. The
+  windows keep their size while it is there (the keyboard's room was
+  given back and taken again as it closed, which laid them out twice:
+  12 of 35 frames late; none since).
+  Open apps have a dot under their icon in the taskbar, the focused one
+  a longer one in the accent, as in Windows 10X and 11; all of them are
+  there, favourites that are not open making room first.
+  Tested with host tests (duo-wc 646), rustfmt and clippy for the phone
+  and the simulator. Tried on the phone with synthetic touches, stacked
+  and side by side: 48 frames in and out, 11.1 ms apart, none late; the
+  ways to close it, a scroll, a card thrown, sprung back, opened and
+  carried to the hinge. Not tried: a real finger, the dark theme.
 - The notification shade is a sheet that floats out of the taskbar's clock
   (the canvas's B, the owner, 2026-12-13) instead of covering both panels:
   the date, the notifications, brightness and eight switches in one row,

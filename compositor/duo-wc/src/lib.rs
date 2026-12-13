@@ -56,6 +56,7 @@ pub mod trust;
 mod backend;
 mod blur;
 mod capture;
+mod deck;
 mod devicestate;
 mod dockstate;
 mod dockview;

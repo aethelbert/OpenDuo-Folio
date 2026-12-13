@@ -31,6 +31,8 @@ pub enum Item {
     Label { rect: Rect, text: String, size: f64, colour: Rgb },
     /// A [`Item::Label`] in the display serif ([`crate::glyphs::SERIF`]).
     Heading { rect: Rect, text: String, size: f64, colour: Rgb },
+    /// Text in the display serif centred in `rect`.
+    Title { rect: Rect, text: String, size: f64, colour: Rgb },
     /// A soft shadow under a box at `rect` with corners of `radius`, `soft` px wide.
     Shadow { rect: Rect, radius: f64, soft: f64, alpha: f32 },
 }
@@ -44,6 +46,7 @@ impl Item {
             | Item::Image { rect, .. }
             | Item::Label { rect, .. }
             | Item::Heading { rect, .. }
+            | Item::Title { rect, .. }
             | Item::Shadow { rect, .. } => rect,
         }
     }
@@ -59,7 +62,10 @@ impl Item {
                     *w *= s;
                 }
             }
-            Item::Text { size, .. } | Item::Label { size, .. } | Item::Heading { size, .. } => *size *= s,
+            Item::Text { size, .. }
+            | Item::Label { size, .. }
+            | Item::Heading { size, .. }
+            | Item::Title { size, .. } => *size *= s,
             Item::Shadow { radius, soft, .. } => {
                 *radius *= s;
                 *soft *= s;
@@ -141,7 +147,9 @@ impl Painter {
         if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. } | Item::Label { .. })) {
             self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
         }
-        if self.serif.is_none() && items.iter().any(|i| matches!(i, Item::Heading { .. })) {
+        if self.serif.is_none()
+            && items.iter().any(|i| matches!(i, Item::Heading { .. } | Item::Title { .. }))
+        {
             self.serif = Some(crate::glyphs::Fonts::load(&crate::glyphs::SERIF));
         }
         let mut out = Vec::new();
@@ -174,11 +182,12 @@ impl Painter {
                 }
                 Item::Text { rect, text, size, colour }
                 | Item::Label { rect, text, size, colour }
-                | Item::Heading { rect, text, size, colour } => {
+                | Item::Heading { rect, text, size, colour }
+                | Item::Title { rect, text, size, colour } => {
                     let px = (size * scale).round().max(1.0) as u32;
                     let c8 =
                         [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
-                    let serif = matches!(item, Item::Heading { .. });
+                    let serif = matches!(item, Item::Heading { .. } | Item::Title { .. });
                     let key = (text.clone(), px, c8, serif);
                     if !self.texts.contains_key(&key) {
                         if self.texts.len() > 800 {
