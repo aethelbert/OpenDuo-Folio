@@ -171,7 +171,7 @@ pub struct WindowData {
     /// The launcher's hint that placed it: given back if it goes at once
     /// ([`crate::front::gives_hint_back`]: Waydroid's first window).
     pub hint: RefCell<Option<LaunchHint>>,
-    /// A portal's window without a parent: the window (its id) that was in front on its panel
+    /// A portal's window without a parent (its program checked): the window (its id) that was in front on its panel
     /// when it came, the app it asks for ([`crate::dialog::over`]).
     pub asks_for: std::cell::Cell<Option<u64>>,
 }
@@ -2849,7 +2849,7 @@ impl DuoWc {
             return;
         };
         let data = window_data(window);
-        if parent.is_none() && data.asks_for.get().is_none() {
+        if parent.is_none() && data.asks_for.get().is_none() && self.is_portals_own(window) {
             data.asks_for.set(self.output_by_name(&panel).and_then(|o| self.front_but(&o, window)));
         }
         info!(
@@ -2866,6 +2866,15 @@ impl DuoWc {
         self.space.raise_element(window, true);
         self.refresh_keyboard_focus();
         self.queue_redraw_all();
+    }
+
+    /// Whether a window is really a portal backend's: its program is
+    /// ([`crate::dialog::PORTAL_PROGRAMS`]), not only its app id. Never an X11 window's.
+    fn is_portals_own(&self, window: &Window) -> bool {
+        let client = window.toplevel().and_then(|t| t.wl_surface().client());
+        client
+            .and_then(|c| c.get_credentials(&self.display_handle).ok())
+            .is_some_and(|c| crate::trust::runs_one_of(c.pid, crate::dialog::PORTAL_PROGRAMS))
     }
 
     /// The window in front on a panel, `window` aside (its id).

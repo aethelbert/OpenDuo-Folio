@@ -584,8 +584,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - An app brought forward again covered its own dialog: pressed twice more,
   the camera app hid the portal's question whether it may use the camera, and
   waited for ever. A window now brings its dialogs with it, the portal's too
-  (which name no parent), also back from home. Tried on the phone with GNOME
-  Snapshot and the question unanswered.
+  (which name no parent), also back from home. The portal is known by its
+  program file, not by the name a window gives itself, so another app cannot
+  hold a window in front this way. Tried on the phone with GNOME Snapshot's
+  question, a portal file dialog and a made-up window with the portal's name.
 - The power key's double press found no camera app installed since the app
   drawer was last opened: it looks at the installed apps again now.
 - Today said "27 °C unknown" when the weather station reports no sky; it shows

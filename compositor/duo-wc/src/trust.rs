@@ -403,6 +403,18 @@ pub fn make_undumpable() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether process `pid` runs one of these programs: by the file it was started from (device
+/// and inode), not by a name it gives itself. For what an app must not get by a false app id; it
+/// is no capability: a program of the same user can still start the real one under its control.
+pub fn runs_one_of(pid: i32, programs: &[&str]) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let file = |path: &str| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    let Some(running) = file(&format!("/proc/{pid}/exe")) else {
+        return false;
+    };
+    programs.iter().any(|p| file(p) == Some(running))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,6 +426,22 @@ mod tests {
 
     fn role(door: Door, uid: u32) -> Option<Role> {
         role_for_peer(door, uid, GUI_USER, &[ADMIN], &[POSED])
+    }
+
+    #[test]
+    fn a_program_is_known_by_its_file_not_its_name() {
+        let own = std::env::current_exe().unwrap();
+        let pid = std::process::id() as i32;
+        assert!(runs_one_of(pid, &["/nowhere/at/all", own.to_str().unwrap()]));
+        assert!(!runs_one_of(pid, &["/bin/sh"]));
+        // the same program copied elsewhere is another file
+        let copy = std::env::temp_dir().join(format!("duo-wc-trust-{pid}"));
+        std::fs::copy(&own, &copy).unwrap();
+        assert!(!runs_one_of(pid, &[copy.to_str().unwrap()]));
+        let _ = std::fs::remove_file(&copy);
+        // no such process, no such files
+        assert!(!runs_one_of(0, &[own.to_str().unwrap()]));
+        assert!(!runs_one_of(pid, &[]));
     }
 
     #[test]

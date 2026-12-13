@@ -44,6 +44,18 @@ pub const PORTAL_APP_IDS: &[&str] = &[
     "org.freedesktop.impl.portal.desktop.kde",
 ];
 
+/// The portal backends' programs (root's files; Debian's places, then the simulator's PC's).
+/// Only a window of one of these is held in front of the app it asks for without naming it as
+/// its parent: an app id is whatever the app says ([`crate::trust::runs_one_of`]).
+pub const PORTAL_PROGRAMS: &[&str] = &[
+    "/usr/libexec/xdg-desktop-portal-gtk",
+    "/usr/libexec/xdg-desktop-portal-gnome",
+    "/usr/libexec/xdg-desktop-portal-kde",
+    "/usr/lib/xdg-desktop-portal-gtk",
+    "/usr/lib/xdg-desktop-portal-gnome",
+    "/usr/lib/xdg-desktop-portal-kde",
+];
+
 /// Whether an app id is a portal backend's.
 pub fn is_portal_app(app_id: Option<&str>) -> bool {
     app_id.map(|id| PORTAL_APP_IDS.iter().any(|p| p.eq_ignore_ascii_case(id))).unwrap_or(false)
