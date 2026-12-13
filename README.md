@@ -65,6 +65,8 @@ same shell as the phone.
 
 | | |
 |---|---|
+| ![The ring of tools round the pen, over the Journal](docs/images/folio/pen-menu.png) | ![A letter's screenshot with a circle, an arrow and a marker on it](docs/images/folio/annotate.png) |
+| **The pen's side button** opens its tools round the pen, over any app; the page itself shows none | **Screenshot** is one of them: the picture is ready to draw on at once, then kept and copied |
 | ![Notifications as a sheet above the clock](docs/images/folio/notifications.png) | ![Multitasking: cards on one panel, the letter still open on the other](docs/images/folio/multitasking.png) |
 | **Notifications** float up out of the taskbar's clock, with brightness, dark and the switches. The other panel stays usable | **Multitasking** on one panel, your work still open on the other. Open apps have a dot in the taskbar |
 | ![The keyboard split over both panels](docs/images/folio/keyboard.png) | ![Settings, the themes](docs/images/folio/themes.png) |
@@ -83,13 +85,14 @@ screenshots):
 
 | | OpenDuo | OpenDuo-Folio |
 |---|---|---|
-| **Home** | a home screen with apps on each panel | an ink **Journal** for the pen on one panel, opening on the page you left, and **Today** on the other: the clock, your days, the agenda, clippings. The hinge keeps what you clip until you place it; lasso ink to make a task of it |
+| **Home** | a home screen with apps on each panel | an ink **Journal** for the pen on one panel, always on today's page and with nothing but the page, and **Today** on the other: the clock, your days, the agenda, clippings. The hinge keeps what you clip until you place it; lasso ink to make a task of it |
 | **Bars** | a status bar per panel, and a dock | one **taskbar** along the bottom: the launcher, multitasking, your favourites and the open apps (a dot under each), then the clock, the battery and an icon per app with news. Half the apps on each panel; slide them across the hinge to either one, or let them make way by themselves when an app opens |
 | **App launching** | duo-shell's app grid, which covers its panel | an **app drawer** that never covers the whole device: favourites first, search, hide, your own grid and icon size. One panel above the other, it floats in the middle |
 | **Notifications** | the quick menu, opened from a panel's status bar | a sheet out of the taskbar's clock, or with a swipe down from the top: notifications, brightness, a button for dark, the switches |
 | **Gestures** | a short swipe up for the dock, a long one for the app grid, swipe and hold for the task overview | swipe up from the taskbar to **grab** the window: drop it on the other screen, on the hinge to span, higher up to send it home, or flick it across. Swipe up and pause for multitasking. Back is a swipe from the outer edges only, never from the join |
 | **Multitasking** | the task overview | a column of cards per screen on springs: throw one to close it, carry one to the other screen or the hinge, tap anywhere else to leave |
 | **Keyboard** | phosh-osk-stub (Squeekboard as a fallback) | Folio's own, drawn by the compositor: full, split or floating, remembered for each way of holding the phone, resizable, a number row, a Linux row (Esc, Ctrl, Super, Alt, Fn), word suggestions, haptics. Android apps type on it too |
+| **The pen** | a right click, where there is a pointer | its side button opens a **ring of tools** round the pen over any app: pen type, colour, width, eraser, lasso, undo, and a screenshot that is ready to draw on ([how](compositor/duo-wc/README.md#the-pens-menu-and-a-screenshot-drawn-on-2026-12-13)) |
 | **Looks** | each toolkit's own | seven **themes** (Affluent, Skeuomorphic, Neumorphic, Currier, Doors 95, Metronome, Ink), light, dark or by the clock, with colours of your own on top; GTK and Qt apps follow. Square windows, no title-bar buttons |
 | **Browsers** | the desktop's pages everywhere | Firefox and Chromium load a site's **phone page on one screen and its desktop page across both**, zoomed to fit, however the phone is held; a button switches one site for good ([how](shell/duo-apps/README.md#phone-pages-on-one-screen-desktop-pages-across-both)) |
 | **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger; power key twice for the torch (closed) or the camera (open) |

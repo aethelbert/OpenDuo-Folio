@@ -124,6 +124,33 @@ stopped; with Android started the query ran and found nothing ("No result
 found.": no calendar account there, Outlook is not installed). Not tried:
 real events from a synced calendar, and Folio showing one on the phone.
 
+## Work accounts in Android apps (2026-12-13)
+
+From the vendors' documentation and the phone's own properties; no work
+account was tried.
+
+| What a work account may require | Here |
+|---|---|
+| A second factor only | should work; Microsoft's Authenticator refuses work accounts on rooted devices, so the second factor belongs on another device or a security key |
+| App protection (MAM) | unlikely: its check for rooted devices blocks by default, Waydroid has been reported to be taken for rooted, and Play Integrity is not met |
+| Enrolment (MDM), a work profile | no: it needs a Play Protect certified device and Android's own storage encryption |
+| A compliant device for every sign-in | no, in Linux's browser neither: Intune for Linux is for x86-64 Ubuntu and RHEL |
+
+What such a check sees (Waydroid's GAPPS image of 2026-09-26): Android 13, a
+`userdebug` build signed with test keys, storage encryption "unsupported" (the
+phone's home encryption is outside Android), no verified boot state. OpenDuo-Folio
+does not try to get past these checks: no spoofed Play Integrity, no hidden
+root. Webmail in Firefox or Chromium needs no Android at all.
+
+A screenshot taken with the pen's menu takes whatever the panel shows: an
+app's "no screenshots" rule is made for Android's own screenshots and may not
+hold for the compositor's (not tried).
+
+Sources (read on 2026-12-13): learn.microsoft.com/en-us/intune/app-management/protection/overview;
+support.google.com/work/android/answer/14772109; docs.waydro.id/faq/google-play-certification;
+github.com/waydroid/waydroid/issues/916 (Waydroid taken for rooted, 2023, open);
+Microsoft 365 message MC1179154 (Authenticator on rooted devices).
+
 ## Measured
 
 The GPU is hardware (`GLES: freedreno, FD660, OpenGL ES 3.2 Mesa`, not

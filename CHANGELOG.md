@@ -451,6 +451,28 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   half-way, scrolling, dismissing, brightness, do not disturb, Settings
   from a held switch, the sheet over an app. Not tried: a real finger, the
   pen on it, the player row, one panel alone, the dark theme.
+- The pen's side button opens a ring of tools round the pen, over any app
+  (the owner, 2026-12-13): pen type, colour, width, eraser, lasso, undo and
+  Screenshot, which puts the panel's picture in its place to draw on in one
+  go; Done writes it and copies it. Held, the pen goes to an entry and lets
+  go there. The Journal and a screenshot follow all of it, other drawing
+  apps the eraser and undo. `pen_button = menu` is the default now; Settings
+  > Pen has Pen menu, Right click and Nothing.
+- The Journal opens on a page of today, always, and shows nothing but the
+  page: no pens, eraser or arrows ("⋯" in the heading brings what is not in
+  the pen's menu), and the hinge's tab only while something is clipped.
+- Copying in one native app and pasting in another works: the compositor
+  never told the focused app what is in the clipboard.
+  Tested with host tests (duo-wc 702, Folio 198, Settings 220, shell 448),
+  rustfmt and clippy for the phone and the simulator, the GTK tests in
+  containers; in the simulator the ring in five themes, a screenshot drawn
+  on, lassoed, erased, undone, kept and pasted in an app. Tried on the
+  phone with a scripted pen (duo2-touchd's own device), side by side and
+  stacked: the ring clicked and in one move, an ink, the marker, the eraser
+  and undo on the Journal, a screenshot of the Journal and of a terminal
+  drawn on, kept and pasted into an app, or discarded. Not tried: a real
+  hand and pen, the lasso on the phone, Rnote or Krita with the ring, the
+  Journal over a midnight.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).
