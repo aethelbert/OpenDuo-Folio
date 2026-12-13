@@ -1,0 +1,7 @@
+{
+  "name": "org.duo2os.web",
+  "description": "Which of the browser's windows are spanned (duo-wc --web-host)",
+  "path": "/usr/local/lib/duo-apps/web-host",
+  "type": "stdio",
+  "allowed_extensions": ["@duo2-web"]
+}

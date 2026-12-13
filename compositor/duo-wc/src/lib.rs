@@ -97,6 +97,7 @@ mod tiling;
 mod trackpad;
 mod turnlog;
 mod waydroid;
+pub mod webhost;
 mod windrag;
 mod wlrtoplevel;
 mod xwayland;

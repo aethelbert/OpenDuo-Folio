@@ -213,6 +213,8 @@ def _build_class():
         def __init__(self, app):
             # The classic constructor builds the panels (make_bar / make_home) before it
             # returns, so everything they use exists first.
+            # The theme (Settings > Appearance) before anything, the Journal too, is built from it.
+            tokens.apply_colours()
             self.status, self.timefmt = status, timefmt
             os.environ.setdefault("DUO_LOCK_STYLE", "folio")  # duo-lock paints Folio's look
             data = pathlib.Path(GLib.get_user_data_dir()) / "duo-folio"
@@ -263,8 +265,6 @@ def _build_class():
             self.today.on_clip_ink = self.clip_ink
             self.left = self.right = None
             super().__init__(app)
-            # the owner's colours (Settings > Appearance), before anything is built from them
-            tokens.apply_colours()
             self._first_look()
             self._css = Gtk.CssProvider()
             self._css.load_from_data(style.css().encode())

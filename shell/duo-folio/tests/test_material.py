@@ -8,8 +8,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "duo-settings"))
-from duofolio import material, tokens
 from duosettings import colourprefs as cp
+
+from duofolio import material, tokens
 
 
 def made(theme, scheme="light"):
@@ -52,23 +53,25 @@ class Material(unittest.TestCase):
 
     def test_soft_things_stand_between_a_light_and_a_shadow(self):
         _shades, skins = made("neumorphic")
-        self.assertEqual(len(re.findall(r"#[0-9A-F]{6}", skins["button"].split("box-shadow:")[1])), 2)
+        self.assertEqual(
+            len(re.findall(r"#[0-9A-F]{6}", skins["button"].split("box-shadow:")[1])), 2
+        )
         self.assertNotIn("inset", skins["button"])
         self.assertEqual(skins["well"].count("inset"), 2)
 
     def test_glossy_flat_and_drawn(self):
         self.assertIn("linear-gradient", made("skeuomorphic")[1]["button"])
-        for theme in ("fluent", "courier", "classic", "metro", "ink", "neumorphic"):
+        for theme in ("affluent", "currier", "classic", "metronome", "ink", "neumorphic"):
             self.assertNotIn("gradient", "".join(made(theme)[1].values()), theme)
-        self.assertNotIn("inset", "".join(made("metro")[1].values()))
+        self.assertNotIn("inset", "".join(made("metronome")[1].values()))
         shades, skins = made("ink")
         self.assertIn("solid %s" % shades["text"], skins["button"])
 
-    def test_an_unknown_theme_is_fluent(self):
+    def test_an_unknown_theme_is_affluent(self):
         t = tokens.all_tokens(cp.Look().colours())
         self.assertEqual(
             material.skins("vaporwave", material.shades("vaporwave", t)),
-            material.skins("fluent", material.shades("fluent", t)),
+            material.skins("affluent", material.shades("affluent", t)),
         )
 
 

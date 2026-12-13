@@ -124,11 +124,11 @@ def main():
     for theme in cp.THEMES.values():
         if theme.title not in t or theme.about not in t:
             failures.append("the picker lacks " + theme.title)
-    # no file: Fluent, light
-    if chosen(page) != ["fluent"] or page.style.get_selected() != 1:
+    # no file: Affluent, light
+    if chosen(page) != ["affluent"] or page.style.get_selected() != 1:
         failures.append("at first: %s, style %d" % (chosen(page), page.style.get_selected()))
     if hex_of(page.colour_buttons["accent"]) != "#005FB8":
-        failures.append("Fluent's accent is %s" % hex_of(page.colour_buttons["accent"]))
+        failures.append("Affluent's accent is %s" % hex_of(page.colour_buttons["accent"]))
     if page.light.get_visible() or page.dark.get_visible():
         failures.append("the times show for Light")
     if page.reset.get_sensitive():
@@ -161,10 +161,10 @@ def main():
         failures.append("Dark sent %r" % calls[-1:])
     look_light(False)
     render(win, os.path.join(OUT, "appearance-dark.png"))
-    page.tiles["fluent"].emit("clicked")
+    page.tiles["affluent"].emit("clicked")
     spin(200)
     if hex_of(page.colour_buttons["accent"]) != "#60CDFF":
-        failures.append("Fluent dark's accent %s" % hex_of(page.colour_buttons["accent"]))
+        failures.append("Affluent dark's accent %s" % hex_of(page.colour_buttons["accent"]))
 
     page.style.set_selected(2)
     spin(300)
@@ -194,17 +194,17 @@ def main():
         failures.append("a colour by hand wrote %r" % data)
     if not page.reset.get_sensitive():
         failures.append("a colour of one's own cannot be taken back")
-    page.tiles["metro"].emit("clicked")
+    page.tiles["metronome"].emit("clicked")
     spin(200)
     if read_json(cp.PATH).get("accent") != "#0050EF" or page.reset.get_sensitive():
-        failures.append("Metro took Fluent's own accent")
+        failures.append("Metronome took Affluent's own accent")
     page.style.set_selected(0)
     spin(200)
-    page.tiles["fluent"].emit("clicked")
+    page.tiles["affluent"].emit("clicked")
     spin(200)
     dark = read_json(cp.PATH)
     if dark.get("background") != "#202020" or dark.get("accent") in ("#60CDFF", "#0050EF"):
-        failures.append("Fluent dark with one's own accent: %r" % dark)
+        failures.append("Affluent dark with one's own accent: %r" % dark)
     look_light(False)
     to_colours(page)
     render(win, os.path.join(OUT, "appearance-colours.png"))
@@ -224,7 +224,7 @@ def main():
         f.write(":root { --accent-bg-color: #010203; } .heading { color: var(--accent-bg-color); }")
     os.replace(sheet + ".tmp", sheet)
     spin(1500)
-    heading = page.tiles["fluent"].get_child().get_first_child().get_next_sibling()
+    heading = page.tiles["affluent"].get_child().get_first_child().get_next_sibling()
     c = heading.get_color()
     if [round(v * 255) for v in (c.red, c.green, c.blue)] != [1, 2, 3]:
         failures.append("the window did not take the new look: %s" % c.to_string())

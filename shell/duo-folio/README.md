@@ -43,7 +43,7 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   pinned apps are the favourites. Settings > App drawer sets the grids, the icon size, names and
   shape, and the hidden apps. Tried on the phone stacked with synthetic touches; not side by
   side or one screen sideways.
-- **The taskbar** (2026-12-12, design E "Fluent and modern paper"; duo-wc's `taskbar.rs`, in
+- **The taskbar** (2026-12-12, design E "Affluent and modern paper"; duo-wc's `taskbar.rs`, in
   place of the thin handle) runs along the absolute bottom: the launcher, multitasking and the
   favourite and running apps where it starts, the clock, battery, network and the icons of the
   apps with notifications waiting (they open the shade) at its far end; beside an app it takes the app's colour. Folio's top
@@ -71,7 +71,7 @@ whichever libadwaita is in (`theme.live`). Another theme they take when they sta
 Settings, which watches the file.
 
 The themes: Settings > Appearance > Theme writes `~/.config/duo-folio/colours.json` (the table and
-what each is made of: compositor/duo-wc/README.md, "Folio's look: the themes"). Fluent is the
+what each is made of: compositor/duo-wc/README.md, "Folio's look: the themes"). Affluent is the
 default. `tokens.apply_colours` reads it at the start and whenever it changes (a file monitor):
 colours, type and corners go into Folio's tokens, `material.py` says what a button, a card or a
 well is made of, and Folio's stylesheet is made again (`style.css()`). Text on the accent's fills
@@ -80,20 +80,19 @@ well is made of, and Folio's stylesheet is made again (`style.css()`). Text on t
 Dark: the Journal's paper goes dark too. The pens keep their own colours in the page's file; on a
 dark page navy ink is shown light, amber and teal lighter (`tokens.ink_shown`), and back.
 
-The aim: Folio replaces the stock (classic) UI entirely, as an image or package the user switches
-to. Still classic underneath: notification banners, the volume display, the SIM PIN dialog, the
-overview's labels, the lock's call card.
+Folio is the only interface: the classic one (its bars, home, app grid, quick menu and dock) is gone
+from this fork. duo-shell's services still run underneath: notification banners, the volume display,
+the SIM PIN dialog, the lock's call card.
 
-Install on a phone: `shell/duo-shell/install.sh`, `compositor/duo-wc/install.sh` (the pen
-change), `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh enable`. Back to the
-classic shell: `shell/duo-folio/install.sh disable` (or delete `/etc/duo2/folio`); three failed
-starts in three minutes fall back to the classic shell by themselves until reboot.
+Install on a phone: `compositor/duo-wc/install.sh`, `shell/duo-shell/install.sh`,
+`shell/duo-settings/install.sh`, `shell/duo-folio/install.sh`, then `shell/duo-folio/install.sh
+enable`. If Folio fails to start three times in three minutes, the services run alone for ten
+minutes and it is tried again.
 
 ## Run
 
 ```sh
 scripts/sim/duo-sim --shell folio     # the desktop simulator with this shell
-scripts/sim/duo-sim --shell classic   # the default: duo-shell
 ```
 
 Only the pen writes in the Journal by default; "Finger writes" (in the bar's menu) lets a

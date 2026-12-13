@@ -3,6 +3,7 @@
 cd shell/duo-folio && python3 -m unittest discover -s tests
 """
 
+import ast
 import json
 import os
 import re
@@ -31,7 +32,7 @@ class Tokens(unittest.TestCase):
         self.assertEqual(tokens.BAR_HEIGHT, 48)
 
 
-def settings_file(theme="fluent", scheme="light", **own):
+def settings_file(theme="affluent", scheme="light", **own):
     """What Settings writes (its own code: duosettings/colourprefs.py)."""
     sys.path.insert(0, os.path.join(HERE, "..", "..", "duo-settings"))
     from duosettings import colourprefs as cp
@@ -45,7 +46,7 @@ def settings_file(theme="fluent", scheme="light", **own):
         return json.load(f)
 
 
-THEMES = ("fluent", "skeuomorphic", "neumorphic", "courier", "classic", "metro", "ink")
+THEMES = ("affluent", "skeuomorphic", "neumorphic", "currier", "classic", "metronome", "ink")
 
 
 class Colours(unittest.TestCase):
@@ -66,8 +67,8 @@ class Colours(unittest.TestCase):
         self.write(settings_file(*args, **own))
         return tokens.apply_colours(self.path)
 
-    def test_no_file_is_fluent_light(self):
-        # the owner, 2026-12-13: "Lean more heavily towards Microsoft Fluent"
+    def test_no_file_is_affluent_light(self):
+        # the owner, 2026-12-13, asked for more of Affluent
         self.assertFalse(tokens.apply_colours(self.path))
         self.assertFalse(self.apply(), "and is what Settings writes for it")
         self.assertEqual(
@@ -78,7 +79,7 @@ class Colours(unittest.TestCase):
         )
         self.assertTrue(tokens.is_light())
         look = tokens.LOOK
-        self.assertEqual((look.theme, look.corner), ("fluent", 8))
+        self.assertEqual((look.theme, look.corner), ("affluent", 8))
         self.assertEqual(
             (look.font, look.display, look.display_weight), ("Open Sans",) * 2 + (600,)
         )
@@ -89,7 +90,7 @@ class Colours(unittest.TestCase):
         for name in THEMES:
             self.apply(name)
             look = tokens.LOOK
-            self.assertEqual(look.font == look.display, name != "courier", name)
+            self.assertEqual(look.font == look.display, name != "currier", name)
             css = style.css()
             self.assertIn('font-family: "%s"' % look.font, css, name)
             self.assertIn('font-family: "%s"' % look.display, css, name)
@@ -112,7 +113,7 @@ class Colours(unittest.TestCase):
 
     def test_what_is_written_keeps_its_colour(self):
         # only how it is shown changes: the page's file has the pen's own colour
-        self.apply("fluent", "dark")
+        self.apply("affluent", "dark")
         self.assertEqual(strokes.PEN_COLORS["ink"], "#1E2B4F")
         self.assertEqual(tokens.PEN_INK, "#1E2B4F")
 
@@ -154,16 +155,16 @@ class Colours(unittest.TestCase):
         self.assertEqual(tokens.RAISED, "#FFFFFF")
 
     def test_the_pens_are_ink_whatever_the_accent(self):
-        self.apply("fluent", "light", accent="#9C6ADE")
+        self.apply("affluent", "light", accent="#9C6ADE")
         self.assertIn(".folio-dot-tide { background: #2E7D74; }", style.css())
         self.assertIn(".folio-dot-amber { background: #E0A33A; }", style.css())
-        self.apply("fluent", "dark")
+        self.apply("affluent", "dark")
         self.assertIn(
             ".folio-dot-ink { background: %s; }" % tokens.ink_shown("#1E2B4F"), style.css()
         )
 
     def test_corners_are_the_themes(self):
-        for name, corner in (("fluent", "8px"), ("classic", "0px"), ("neumorphic", "15px")):
+        for name, corner in (("affluent", "8px"), ("classic", "0px"), ("neumorphic", "15px")):
             self.apply(name)
             for css in (style.css(), theme_css()):
                 for value in re.findall(r"border-radius:\s*([^;]+);", css):
@@ -172,6 +173,24 @@ class Colours(unittest.TestCase):
 
 def theme_css():
     return theme.gtk4_css()
+
+
+class StartTest(unittest.TestCase):
+    def test_folio_reads_the_theme_before_it_builds_anything(self):
+        # Built first, the Journal's eraser and lasso were black on a dark page until the theme
+        # changed again (the phone, 2026-12-13). The shell needs duo-shell and a display to be
+        # made: its constructor's order is read instead.
+        with open(os.path.join(HERE, "..", "duofolio", "app.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        shell = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "Impl")
+        start = next(n for n in shell.body if getattr(n, "name", "") == "__init__")
+        lines = {}
+        for node in ast.walk(start):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                lines[name] = min(node.lineno, lines.get(name, node.lineno))
+        for built in ("JournalView", "TodayView", "__init__"):
+            self.assertLess(lines["apply_colours"], lines[built], built)
 
 
 if __name__ == "__main__":

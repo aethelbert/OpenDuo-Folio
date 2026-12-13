@@ -5,7 +5,7 @@ The theme is the owner's to choose (Settings > Appearance writes
 duo-wc reads the same file, compositor/duo-wc/src/look.rs): `apply_colours` puts its colours
 in the tokens below and its type and corners in `LOOK`, and what is built from them
 afterwards (the stylesheet, material.py; the apps' look, theme.py) follows. Without a file
-it is Fluent, light, as the tokens start.
+it is Affluent, light, as the tokens start.
 
 The names are older than the themes: NIGHT is the glance surfaces' colour whatever it is
 now, TIDE the accent, AMBER the attention colour. The Journal's paper is the theme's too,
@@ -47,7 +47,7 @@ INK_TIDE = "#2E7D74"  # the tide pen
 class Look:
     """The theme's name and what of it is not a colour."""
 
-    theme: str = "fluent"
+    theme: str = "affluent"
     corner: int = 8  # px, where the design says 8
     font: str = "Open Sans"  # the text's family
     display: str = "Open Sans"  # the date's and the clock's
@@ -124,8 +124,8 @@ def contrast(a: str, b: str) -> float:
 
 
 def on(fill: str) -> str:
-    """Text on `fill`: white or black, whichever reads better (Fluent's text on the accent:
-    white on Mica's blue, black on Mica dark's light blue)."""
+    """Text on `fill`: white or black, whichever reads better (Affluent's text on the accent:
+    white on Micah's blue, black on Micah dark's light blue)."""
     return "#FFFFFF" if contrast(fill, "#FFFFFF") >= contrast(fill, "#000000") else "#000000"
 
 
@@ -159,10 +159,10 @@ def is_light() -> bool:
     return is_light_ground(OFF)
 
 
-def all_tokens(roles: dict, theme: str = "fluent") -> dict:
+def all_tokens(roles: dict, theme: str = "affluent") -> dict:
     """Every token from the roles' colours ({role: "#RRGGBB"}): the paper is the theme's surface,
     its writing area a little nearer its cards (Classic's is a well one writes on white in,
-    Metro's the plain ground); the accent and the attention colour as text are
+    Metronome's the plain ground); the accent and the attention colour as text are
     lighter or darker where they would not read on the grounds."""
     t = {token: roles[role] for role, token in ROLES.items()}
     light = is_light_ground(t["OFF"])
@@ -172,7 +172,7 @@ def all_tokens(roles: dict, theme: str = "fluent") -> dict:
     t["WRITING"] = mix(t["SLAB"], t["RAISED"], 0.6)
     if theme == "classic":
         t["WRITING"] = "#FFFFFF" if light else mix(t["SLAB"], "#000000", 0.5)
-    elif theme == "metro":
+    elif theme == "metronome":
         t["WRITING"] = t["OFF"]
     t["DOTS"] = mix(t["WRITING"], t["TEXT"], 0.16)
     t["INK"] = t["TEXT"]
@@ -237,15 +237,15 @@ def read_schemes(data: dict) -> dict:
         given = both.get(scheme)
         if isinstance(given, dict):
             out[scheme] = all_tokens(_roles(given), theme)
-    if not out:  # no file, or one from before: what it says, and Fluent's other one
+    if not out:  # no file, or one from before: what it says, and Affluent's other one
         light = is_light_ground(now["OFF"])
         out = {"light": now, "dark": now}
-        out["dark" if light else "light"] = all_tokens(_FLUENT_DARK if light else _DEFAULT)
+        out["dark" if light else "light"] = all_tokens(_AFFLUENT_DARK if light else _DEFAULT)
     return {s: out.get(s, now) for s in ("light", "dark")}
 
 
-# Fluent's dark colours, for a file that names only the light ones (or no file).
-_FLUENT_DARK = {
+# Affluent's dark colours, for a file that names only the light ones (or no file).
+_AFFLUENT_DARK = {
     "background": "#202020",
     "surface": "#2C2C2C",
     "raised": "#3A3A3A",

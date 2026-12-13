@@ -371,6 +371,12 @@ impl DuoWc {
         }
     }
 
+    /// Whether the window `id` spans both panels but for the keyboard, which holds it on the
+    /// upper one for now.
+    pub fn osk_holds_span(&self, id: u64) -> bool {
+        matches!(&self.osk.moved, Some((moved, crate::snap::Target::Span)) if *moved == id)
+    }
+
     /// Stacked, the window typed in goes up to the upper panel while the
     /// keyboard is on the lower one (only that window: moving another would
     /// take the keyboard focus from it), and back after.
@@ -613,7 +619,12 @@ impl DuoWc {
         };
         let name = if name == "move-once" { "move" } else { name };
         let mode = self.osk.settings.mode(self.osk.ctx);
-        let t = fkplace::drag(&base, self.osk.ctx, mode, name, d, (panel.w, panel.h));
+        let size = (panel.w, panel.h);
+        let mut t = fkplace::drag(&base, self.osk.ctx, mode, name, d, size);
+        if mode == fkplace::Mode::Float {
+            let navs = self.osk_navs(std::slice::from_ref(&panel));
+            t = fkplace::floated(&t, size, nav_on(&navs, output));
+        }
         self.osk.settings.set_tweak(self.osk.ctx, t);
         if done {
             self.osk.drag_base = None;

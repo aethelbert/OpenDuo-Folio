@@ -7,7 +7,7 @@ drawer**, home screens).
 ## Why
 
 The owner wants Folio to replace the stock UI of their Surface Duo 2 with something that feels
-like the Pixel Fold and the Duo's Android: a short swipe brings a dock with the apps they use,
+like the Pickle Fold and the Duo's Android: a short swipe brings a dock with the apps they use,
 and a compact app drawer opens from it as a window, never a full-screen sheet. Speed matters to
 them above all ("efficiency and performance are key"); they chose that everything Folio draws
 and the user touches lives in duo-wc, in Rust (architecture A), and for this project that the

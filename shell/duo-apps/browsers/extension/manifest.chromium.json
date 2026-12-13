@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Phone and desktop pages",
+  "description": "On one screen of the phone, sites show their phone pages; across both, their desktop pages.",
+  "version": "1.0",
+  "action": { "default_title": "Phone or desktop site" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["declarativeNetRequest", "nativeMessaging", "scripting", "storage", "tabs", "webRequest"],
+  "host_permissions": ["<all_urls>"]
+}

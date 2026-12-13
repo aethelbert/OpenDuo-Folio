@@ -90,7 +90,7 @@ class ThemePreview(Gtk.DrawingArea):
                     _path(cr, x + by - spread, y + by - spread, w + 2 * spread, h + 2 * spread, r)
                     cr.set_source_rgba(*colour, amount / 4)
                     cr.fill()
-        elif name in ("skeuomorphic", "courier") and pressable:  # a short shadow
+        elif name in ("skeuomorphic", "currier") and pressable:  # a short shadow
             _path(cr, x - 0.5, y + 1.5, w + 1, h, r)
             cr.set_source_rgba(*BLACK, 0.3 if name == "skeuomorphic" else 0.14)
             cr.fill()
@@ -116,7 +116,7 @@ class ThemePreview(Gtk.DrawingArea):
             edge, wide = c["text"], 1.5
         elif name == "skeuomorphic":
             edge = _mix(fill, BLACK, 0.4)
-        elif name in ("fluent", "courier") and what != "on":
+        elif name in ("affluent", "currier") and what != "on":
             edge = _mix(fill, c["text"], 0.12)
         if edge is not None:
             _path(cr, x + wide / 2, y + wide / 2, w - wide, h - wide, max(0, r - wide / 2))
@@ -131,7 +131,11 @@ class ThemePreview(Gtk.DrawingArea):
         inner = _mix(fill, BLACK, 0.4)
         if pushed:
             lit, dark = dark, lit
-        for colour, d, sides in ((inner, 1, "br" if not pushed else "tl"), (lit, 0, "tl"), (dark, 0, "br")):
+        for colour, d, sides in (
+            (inner, 1, "br" if not pushed else "tl"),
+            (lit, 0, "tl"),
+            (dark, 0, "br"),
+        ):
             cr.set_source_rgb(*colour)
             if sides == "tl":
                 cr.rectangle(x + d, y + d, w - 2 * d, 1)
@@ -145,7 +149,9 @@ class ThemePreview(Gtk.DrawingArea):
         layout = PangoCairo.create_layout(cr)
         font = Pango.FontDescription()
         font.set_family(family)
-        font.set_weight(self.theme.display_weight if family == self.theme.display and not right else 400)
+        font.set_weight(
+            self.theme.display_weight if family == self.theme.display and not right else 400
+        )
         font.set_absolute_size(size * Pango.SCALE)
         layout.set_font_description(font)
         layout.set_text(text, -1)

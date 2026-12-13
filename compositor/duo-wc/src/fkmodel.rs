@@ -1,7 +1,7 @@
 //! Folio's on-screen keyboard: its keys, how they are laid out, what they
 //! type (pure). duo-wc draws it and takes its touches ([`crate::fkstate`]).
 //!
-//! The split layout is Samsung's keyboard on a Galaxy Z Fold, which the owner
+//! The split layout is Samesung's keyboard on a Samesung Universe Fold, which the owner
 //! showed as the right one (measured from their photo): each half is a block
 //! 5.5 keys wide, the left one against the left edge, the right one against
 //! the right edge. Left: the number row 1-5, Q-T, A-G in by half a key, Shift
@@ -144,7 +144,7 @@ impl Key {
     }
 }
 
-/// The hint of a letter key (Samsung's, where the US layout types it).
+/// The hint of a letter key (Samesung's, where the US layout types it).
 pub fn hint_of(code: u32) -> Option<(u32, bool)> {
     let h = |code, shifted| Some((code, shifted));
     match code {
@@ -335,15 +335,16 @@ fn fn_key(units: f64) -> Key {
     named("fn", Kind::Fn, 0, "Fn", units)
 }
 
-/// The Linux row of the whole keyboard: Esc Ctrl Super Alt ... Alt Ctrl Fn.
+/// The Linux row of the whole keyboard: Esc Ctrl Super Alt ... Alt Ctrl Fn, as wide as the
+/// others ([`ROW_UNITS`]: a wider row is cut off at both edges of the screen).
 fn ctrl_row() -> Vec<Key> {
-    let u = 1.25;
+    let u = 1.2;
     vec![
         esc(u),
         modkey("ctrl", Modifier::Ctrl, u),
         modkey("super", Modifier::Super, u),
         modkey("alt", Modifier::Alt, u),
-        Key::gap("ctrl-row", 2.0),
+        Key::gap("ctrl-row", ROW_UNITS - 7.0 * u),
         modkey("alt-r", Modifier::Alt, u),
         modkey("ctrl-r", Modifier::Ctrl, u),
         fn_key(u),

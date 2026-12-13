@@ -703,8 +703,8 @@ mod tests {
     #[test]
     fn a_square_theme_has_square_plates() {
         use crate::look::Theme;
-        assert_eq!(plate_corner(Theme::Fluent), PLATE_CORNER);
-        assert_eq!((plate_corner(Theme::Classic), plate_corner(Theme::Metro)), (0.0, 0.0));
+        assert_eq!(plate_corner(Theme::Affluent), PLATE_CORNER);
+        assert_eq!((plate_corner(Theme::Classic), plate_corner(Theme::Metronome)), (0.0, 0.0));
         assert!(rounded(1.0, 1.0, 30.0, 30.0, 0.0).is_some(), "a square is a path too");
     }
 

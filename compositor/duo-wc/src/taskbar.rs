@@ -15,8 +15,8 @@
 //!   ([`along`], [`settle`]); a window opening on one panel while the other is free sends all of
 //!   it there ([`follow_split`]). A strip it left is bare but for a grip.
 //! - **An open app** has a dot under its icon, drawn out and in the accent while it has the
-//!   keyboard ([`dot`]; the owner, 2026-12-13: "taskbar should show currently open applications,
-//!   indicating these with a dot underneath, similar to Windows 11 or Windows 10X"). A row too
+//!   keyboard ([`dot`]; the owner, 2026-12-13: the open applications show by a dot
+//!   underneath, much as Doors 11 and Doors 10X have it). A row too
 //!   full drops the favourites that are not open first ([`make_room`]).
 //! - **The end panel** holds the status at its far end (stacked the top, side by side the right):
 //!   the time, the battery, the network and, past a thin line, the icons of up to three apps
@@ -657,7 +657,7 @@ fn icon_size(edge: Edge, step: f64) -> f64 {
     }
 }
 
-/// The mark under an open app's `icon`: a dot, the focused one's drawn out, as Windows 11 has
+/// The mark under an open app's `icon`: a dot, the focused one's drawn out, as Doors 11 has
 /// them. Under the icon down a side too.
 fn dot(icon: Rect, focused: bool) -> Rect {
     let long = if focused { DOT_LONG } else { DOT };
@@ -1600,7 +1600,7 @@ mod tests {
     #[test]
     fn the_bare_strip_has_a_grip_and_takes_no_taps() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let bare = Layout { grip: 1.0, ..Layout::default() };
         let (items, hits) = view(Edge::Right, (757.0, 538.0), &bare, &[], &status(), &look, &ak, &gk);
         assert!(hits.is_empty() && images(&items).is_empty());
@@ -1771,7 +1771,7 @@ mod tests {
     #[test]
     fn the_open_drawer_and_shade_light_their_buttons() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let plates = |st: &Status| {
             let (items, hits) = view(
                 Edge::Right,
@@ -1876,7 +1876,7 @@ mod tests {
     fn the_start_holds_the_buttons_then_the_apps_centred_on_the_strip() {
         let (ak, gk) = keys();
         let apps = [app("files", true, true), app("firefox", true, false), app("foot", false, false)];
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let (items, hits) = view(
             Edge::Right,
             (757.0, 538.0),
@@ -1976,7 +1976,7 @@ mod tests {
     #[test]
     fn the_end_holds_the_status_at_the_device_s_top() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let (items, hits) = view(
             Edge::Right,
             (757.0, 538.0),
@@ -2023,7 +2023,7 @@ mod tests {
     #[test]
     fn waiting_apps_show_past_a_line_beside_the_clock_the_newest_first() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let s = Status { shade: true, ..with_waiting(3) };
         for (edge, size) in [(Edge::Right, (757.0, 538.0)), (Edge::Bottom, (538.0, 757.0))] {
             let (items, hits) =
@@ -2060,7 +2060,7 @@ mod tests {
     #[test]
     fn the_icons_never_lie_on_the_row_and_half_of_it_leaves_room_for_three() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let s = with_waiting(3);
         for (edge, size, status, outward) in [
             (Edge::Right, (757.0, 538.0), STATUS_DOWN, (true, false)),
@@ -2108,7 +2108,7 @@ mod tests {
     #[test]
     fn a_dot_says_it_where_there_is_no_room_for_an_icon() {
         let (ak, gk) = keys();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let size = (538.0, 757.0);
         let many: Vec<AppItem> = (0..30).map(|i| app(&format!("a{i}"), false, false)).collect();
         // an app right up against the status
@@ -2124,7 +2124,7 @@ mod tests {
     fn one_panel_holds_both_without_overlap_and_drops_apps_that_do_not_fit() {
         let (ak, gk) = keys();
         let many: Vec<AppItem> = (0..30).map(|i| app(&format!("a{i}"), false, false)).collect();
-        let look = look(None, &Palette::FLUENT, Theme::Fluent);
+        let look = look(None, &Palette::AFFLUENT, Theme::Affluent);
         let (_, hits) = view(
             Edge::Bottom,
             (538.0, 757.0),
@@ -2147,24 +2147,24 @@ mod tests {
     fn a_bar_made_of_something_stays_that_beside_an_app() {
         let app = Some([0x10, 0x20, 0x40]);
         for theme in Theme::ALL {
-            let beside = look(app, &Palette::FLUENT, theme);
-            let own = beside == look(None, &Palette::FLUENT, theme);
-            assert_eq!(own, !matches!(theme, Theme::Fluent | Theme::Metro), "{theme:?}");
-            assert!(theme == Theme::Fluent || beside.alpha == 1.0, "only glass is seen through");
+            let beside = look(app, &Palette::AFFLUENT, theme);
+            let own = beside == look(None, &Palette::AFFLUENT, theme);
+            assert_eq!(own, !matches!(theme, Theme::Affluent | Theme::Metronome), "{theme:?}");
+            assert!(theme == Theme::Affluent || beside.alpha == 1.0, "only glass is seen through");
         }
     }
 
     #[test]
     fn beside_an_app_the_strip_takes_its_colour_and_reads_on_it() {
-        let dark = look(Some([0x10, 0x20, 0x40]), &Palette::FLUENT, Theme::Fluent);
+        let dark = look(Some([0x10, 0x20, 0x40]), &Palette::AFFLUENT, Theme::Affluent);
         assert_eq!(dark.fg, crate::look::rgb(0xFFFFFF));
         assert_eq!(dark.alpha, 1.0);
         assert!(dark.hairline.is_none());
-        let light = look(Some([0xF0, 0xF0, 0xF0]), &Palette::FLUENT, Theme::Fluent);
+        let light = look(Some([0xF0, 0xF0, 0xF0]), &Palette::AFFLUENT, Theme::Affluent);
         assert_eq!(light.fg, crate::look::rgb(0x141414));
         // home: the interface's glass with a hairline
-        let home = look(None, &Palette::FLUENT, Theme::Fluent);
-        assert_eq!(home.fill, Palette::FLUENT.surface);
+        let home = look(None, &Palette::AFFLUENT, Theme::Affluent);
+        assert_eq!(home.fill, Palette::AFFLUENT.surface);
         assert!(home.hairline.is_some());
     }
 

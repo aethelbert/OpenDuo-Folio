@@ -16,7 +16,7 @@ from duosettings import colourprefs as cp
 from duofolio import theme, tokens
 
 
-def settings_says(path, theme="fluent", scheme="light", **own):
+def settings_says(path, theme="affluent", scheme="light", **own):
     """colours.json as Settings writes it (its own code)."""
     look = cp.Look(theme, scheme)
     for role, colour in own.items():
@@ -79,7 +79,7 @@ class Generate(unittest.TestCase):
         self.assertIn("window { border-radius: 0; }", css)
         # a plain GTK 4 app has none of libadwaita's colours: the interface's own there
         self.assertIn("var(--thumbnail-bg-color, #FFFFFF)", css)
-        self.apply("fluent", "dark")
+        self.apply("affluent", "dark")
         self.assertIn("var(--thumbnail-bg-color, #000000)", theme.gtk4_css())
 
     def test_a_switch_that_is_on_shows_its_knob(self):
@@ -100,14 +100,14 @@ class Generate(unittest.TestCase):
                 for selector, body in re.findall(r"([^{}]+)\{([^}]*)\}", css)
             }
 
-        fluent = rules(theme.gtk4_css())
-        self.assertGreater(len(fluent), 8)
+        affluent = rules(theme.gtk4_css())
+        self.assertGreater(len(affluent), 8)
         for name in cp.THEMES:
             self.apply(name)
-            self.assertEqual(rules(theme.gtk4_css()), fluent, name)
+            self.assertEqual(rules(theme.gtk4_css()), affluent, name)
 
     def test_gtk3_css_and_kdeglobals(self):
-        self.apply("metro", "dark", accent="#60CDFF")
+        self.apply("metronome", "dark", accent="#60CDFF")
         self.assertIn("@define-color theme_bg_color %s" % tokens.NIGHT, theme.gtk3_css())
         # black on the light blue, white would not read
         self.assertIn("@define-color theme_selected_fg_color #000000", theme.gtk3_css())

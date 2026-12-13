@@ -45,6 +45,48 @@ needed). What it needs here, besides the package:
   `~/.config/kdeglobals` still wins).
 - It needs none of the session's guarded Wayland globals (docs/hardware/security.md).
 
+### Phone pages on one screen, desktop pages across both
+
+In Firefox ESR and Chromium a site shows its phone page while the window is on
+one panel, and its desktop page while it spans both, either way up (the owner,
+2026-12-13). `browsers/` is one extension for the two, installed for every
+profile from the system's folders, and nothing to set up:
+
+- **What is asked for.** On one panel every request says it comes from a phone
+  (`User-Agent`, and Chromium's `Sec-CH-UA-Mobile` and `-Platform`), and the
+  page's own scripts are told the same before they run (`page.js`). Across both,
+  the browser says what it is. `layout.js` decides, `background.js` carries it
+  out.
+- **Who says which.** duo-wc, not the window's size: stacked, the keyboard holds
+  a spanning window on the upper panel while one types, which looks like a window
+  of one panel, and the page would turn into the phone's at every tap in a field.
+  The state's windows have `wide` for it; `duo-wc --web-host`
+  (compositor/duo-wc/src/webhost.rs, the browsers' "native messaging") passes on
+  that browser's windows, titles included, to the extension and to nothing else.
+  Without duo-wc the size decides.
+- **Room.** Stacked a spanning window is only about 700 px wide: the desktop page
+  is zoomed out until it has 1024 (about 67 %), and back on one panel. A zoom of
+  the user's own is left alone.
+- **When it changes** the page in front is loaded again, once; not while something
+  typed is in it, while it plays, or when it answers a form: then the next page is
+  the first of the new kind. One layout is in force per browser, the front
+  window's.
+- **The button** (in the extensions' menu; its icon has one panel filled in for a phone
+  page, both for a desktop one) switches the site in front to the other
+  kind for good, on one panel and across both; again, back to automatic.
+
+Tested: `tests/` (what is asked for, under node; the helper's side in duo-wc's
+tests), and both browsers, Debian's, in a container with a page that reports what it
+was shown: one panel, across both and back, zoom, and a page with text typed in it
+left alone.
+On the phone (2026-12-13, Firefox ESR 153.9 and Chromium 156, new profiles): one
+panel, spanned side by side and stacked, the keyboard up while spanned and stacked
+(the desktop page stayed); in Firefox also one panel sideways, text typed in and left
+alone, and a video site with two addresses, its `m.` on one panel and its `www.` across
+both, and the button pressed once. Not tried there: the button in Chromium, a page that
+plays, two windows of one browser.
+Angelfish has its own switch (Settings > General) and is not changed.
+
 Also: `fonts-cantarell` (the GNOME UI font: the schema default, which was
 missing, so everything fell back to DejaVu), `fonts-noto-color-emoji`,
 `libgtk-4-media-gstreamer` (GTK4's media backend: without it Clocks' alarm is
@@ -70,6 +112,7 @@ panel the app grid or the dock launched them from (duo-wc's
 | `91_duo2-os-apps.gschema.override` | `/usr/share/glib-2.0/schemas/` | GNOME Software and weather defaults |
 | `software/50-duo2-packagekit.rules` | `/etc/polkit-1/rules.d/` | PackageKit for the desktop user |
 | `software/deployment-featured.ini`, `works-on-duo.txt` -> `works-on-duo.xml` | `/etc/xdg/gnome-software/`, `/usr/share/swcatalog/xml/` | "Works well on the Duo" |
+| `browsers/` (its own `install-files.sh`) | `/usr/share/chromium/extensions/duo-web/`, `/usr/share/mozilla/extensions/{…}/@duo2-web.xpi`, `/usr/local/lib/duo-apps/web-host` and the browsers' native messaging manifests | phone pages on one screen, desktop pages across both ("Browsers") |
 | `touch-apps.py` | (tool) | lists the apps an AppStream catalogue marks touch + small screen |
 
 `install.sh` installs the packages and runs `install-files.sh` on the phone

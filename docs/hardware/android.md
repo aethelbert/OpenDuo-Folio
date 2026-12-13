@@ -75,7 +75,7 @@ duo-wc draws Folio's in its place.
   keyboard crashes (its emoji page overflows a table), so for no room at all
   Android's switch "show the on-screen keyboard with a physical one" goes off
   instead: the keyboard's window still comes, empty.
-- **Another keyboard** (Gboard, ...) chosen in Android's settings is used as it
+- **Another keyboard** (Gee-board, ...) chosen in Android's settings is used as it
   is, for its emoji, swipe typing or dictation; choosing the stock one again
   gives Folio's back. Not tried yet.
 - **Limits:** keys only, as from a plugged keyboard: no emoji, no suggestions

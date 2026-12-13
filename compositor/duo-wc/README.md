@@ -1247,7 +1247,7 @@ the files kept their `dock` names.
 - **The taskbar** (`taskbar.rs`, 2026-12-12, in place of the thin handle before it): a 64 px
   strip along the absolute bottom of each panel (`handle.rs` keeps the room: `handle_room`,
   `clear_of`; none where that edge faces the hinge), the windows kept clear of it as KDE's panel
-  keeps a maximized window clear of it; drawn after Windows 10X's taskbar (the canvas's board 3:
+  keeps a maximized window clear of it; drawn after Doors 10X's taskbar (the canvas's board 3:
   the launcher as four dots, 34 px icons on 52 px slots). At its far end (stacked the top of the
   upper panel, side by side the right end of the right one): the clock, the battery, the network
   and, past a thin line, the icons of up to three apps whose notifications wait, the newest first
@@ -1257,7 +1257,7 @@ the files kept their `dock` names.
   strip holds as many apps with notifications as without. The rest is one row along both strips: the one launcher and
   multitasking, a divider, then the favourite and running apps (six with the buttons on either
   strip alone: their slots narrow to 43 px when they must). Every open app is in the row with a
-  dot right under its icon, as Windows 10X and 11 had it (the owner, 2026-12-13): a 5 px dot, for
+  dot right under its icon, as Doors 10X and 11 had it (the owner, 2026-12-13): a 5 px dot, for
   the focused app a 15 px pill in the accent (`dot`). Where there is not room for all of them,
   favourites that are not open go first, then the open apps used longest ago (`make_room`); down
   a side the icons shrink with their slot so that a dot is clearly its own icon's (`icon_size`).
@@ -1366,41 +1366,41 @@ theme, its colours) and `material.rs` (what a thing of it is made of):
 
   | Theme | Corners | Type (text, large) | Made of |
   |---|---|---|---|
-  | Fluent (the default) | 8 px | Open Sans, its semibold | flat layers, thin edges, glass over a window |
+  | Affluent (the default) | 8 px | Open Sans, its semibold | flat layers, thin edges, glass over a window |
   | Skeuomorphic | 10 px | Liberation Sans, its bold | linen, glossy buttons, engraved labels |
   | Neumorphic | 15 px | Manrope, its bold | one soft ground, pushed out or pressed in |
-  | Courier | 5 px | Inter, EB Garamond | warm paper and ink: Folio's look before this one |
-  | Classic 9x | 0 | DejaVu Sans Condensed, its bold | grey bevels, a title bar, sunken wells |
-  | Metro | 0 | Open Sans, its light | flat colour and large thin type, no edges |
+  | Currier | 5 px | Inter, EB Garamond | warm paper and ink: Folio's look before this one |
+  | Doors 95 | 0 | DejaVu Sans Condensed, its bold | grey bevels, a title bar, sunken wells |
+  | Metronome | 0 | Open Sans, its light | flat colour and large thin type, no edges |
   | Ink | 3 px | JetBrains Mono, its bold | black lines on white (or white on black) |
 
-  Segoe UI is not free to ship; Open Sans is by the same designer. The fonts are Debian's
+  The original's own font is not free to ship; Open Sans is by the same designer. The fonts are Debian's
   (`glyphs.rs` names the files); a missing one falls back to the next there is.
 - **A thing says what it is, not how it looks**: an `Item::Box` carries a `Skin` (a sheet, a
   button, one that is on, a well, a knob...) and `material::make` turns it into the theme's boxes
   for the one box shader (`fx.rs`): its fill, edges, gloss, bevels, grain and up to two shadows
   under it. Everything stays drawn by the GPU; the keyboard of Neumorphic is the heaviest (three
   boxes to a key).
-- **Corners** are the theme's: a radius is written for Fluent's 8 px (`CORNER`) and
+- **Corners** are the theme's: a radius is written for Affluent's 8 px (`CORNER`) and
   `look::round` scales it. What is square on purpose stays square (windows, multitasking cards),
   a small shape (a slider's track, a dot) rounds to its half.
 - **Text on a fill** of the accent or the attention colour is white or black, whichever reads
-  better on it (`look::on`): white on Fluent's blue, black on its dark theme's light blue.
-- **Glass** (the blur behind the sheet and the drawer) only in Fluent; the taskbar takes the colour
-  of the app beside it only in Fluent and Metro.
+  better on it (`look::on`): white on Affluent's blue, black on its dark theme's light blue.
+- **Glass** (the blur behind the sheet and the drawer) only in Affluent; the taskbar takes the colour
+  of the app beside it only in Affluent and Metronome.
 - **App icons** sit on a plate in the theme's card colour (`appicons::plate_colours`), so every
   app has the same shape and ground whoever drew its icon; the cache's names include the colours.
 - **Dark** is a button in the notifications' sheet, beside the brightness: it runs
   `duo-appearance now dark|light`, which switches the interface, GTK, Qt and Android apps.
 
-Tried on the phone (2026-12-13, side by side, synthetic taps): Fluent light and dark, Skeuomorphic
+Tried on the phone (2026-12-13, side by side, synthetic taps): Affluent light and dark, Skeuomorphic
 and Neumorphic chosen in Settings, each taken at once by the taskbar, the sheet, Folio's screens
 and Settings' own window; the Dark button (the interface followed 27 ms after the tap, the open
 Settings window with it); the Neumorphic keyboard typed on; multitasking in Neumorphic, 45 to 49
 frames each way, gaps of 11.4 ms at most, none late. All seven, light and dark, in the simulator:
 the sheet, the taskbar, the drawer, multitasking, the keyboard. Not tried on the phone: the other
 four themes, a real finger, the panels stacked, Android apps following (Android was stopped),
-Automatic at its time. Laptop mode in another theme than Fluent was not looked at anywhere.
+Automatic at its time. Laptop mode in another theme than Affluent was not looked at anywhere.
 ## Folio's notification shade (2026-12-13)
 
 With Folio as the shell duo-wc draws and drives the notification shade itself (`shadestate.rs`,
@@ -1818,8 +1818,8 @@ sudo journalctl -u duo-wc -b | grep -E "capture frame|wl_shm frame"  # dma=, dra
 A monitor or a TV on the USB-C port (a USB-C to HDMI / DP adapter, the
 DisplayPort alt mode; the kernel side is docs/hardware/display.md).
 The kernel shows it as a third connector, `DP-1`, connected once the
-adapter's sink answers. Never "DeX" in code, docs or UI: it is the
-external display and the desktop mode.
+adapter's sink answers. Never by another maker's name for
+theirs, in code, docs or UI: it is the external display and the desktop mode.
 
 - **Hotplug** (`extout.rs`): the external connectors are scanned at the
   start and on every udev change of the DRM device (300 ms settle). A
@@ -1952,7 +1952,7 @@ question, tile and desk rules (shell/duo-shell tests).
 The owner's idea: the phone as a laptop without any display plugged in.
 One panel is a **desk** (floating windows, a taskbar, a pointer, still a
 touch screen), the other the laptop's lower half: a **keyboard and a
-touchpad**. Never "DeX" in code, docs or UI: it is laptop mode. `laptop.rs` is the pure part (which panel is which, the
+touchpad**. Never by another maker's name for theirs, in code, docs or UI: it is laptop mode. `laptop.rs` is the pure part (which panel is which, the
 posture rule, the keys by their place, what each shows read from the
 keymap, the list of layouts, the modifiers, tested), `laptopmode.rs` the
 live one, `kbdlayout.rs` the seat's keyboard layouts.
@@ -2299,8 +2299,8 @@ the current state; after it, one line per change:
 keyboard focus), `osk_output` (the panel squeekboard is on, or null),
 `overview`, `overview_cards` (each card's label band while it is open:
 `output`, `window`, `x`, `y`, `w`, `h`, `dragged`, `closing`, `stuck`),
-`locked`, `windows` (id, app_id, title, placement, minimized; back to
-front), `home` (the lit panels that show home), `carrying` (a window is
+`locked`, `windows` (id, app_id, title, placement, minimized, `wide`: room for
+a desktop page, below; back to front), `home` (the lit panels that show home), `carrying` (a window is
 carried), `proximity` (the panels held dark at an ear), `ring` (`loud` /
 `silent` / null: an incoming call rings, "Ring hold"), `capturing` (the panels
 captured now), `idle_inhibit` (who keeps the screen from blanking by itself:
@@ -2320,7 +2320,11 @@ the power key silenced a call ringing aloud; `pen_button` (`press`: `click`,
 `double_click`, `hold`; `output`, null while dark; `locked`) the pen's top
 button ("The pen" above). duo-wc compares a snapshot after every turn of its event
 loop with the last one it sent, so nothing is missed whatever caused it, and
-nothing is sent while nothing changes. A subscriber that stops reading is
+nothing is sent while nothing changes. A window is `wide` when it spans both
+panels, also while Folio's keyboard holds it on the upper one, or is on an
+external display: `duo-wc --web-host` (`webhost.rs`) is a subscriber of its own,
+started by Firefox and Chromium, that tells their extension so
+(shell/duo-apps/README.md, "Browsers"). A subscriber that stops reading is
 dropped. `duo-shell` uses it (edge swipes; its timers stop while the screen is
 dark) and so does `duo-posed` (it polls `get_state` only while the stream is
 down).

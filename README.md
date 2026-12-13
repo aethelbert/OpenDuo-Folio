@@ -5,13 +5,14 @@ visual fork of [OpenDuo](https://github.com/Andy1210/OpenDuo).**
 
 Folio keeps everything OpenDuo does underneath (the mainline kernel, Debian,
 the drivers, calls, sensors, updates) and replaces what you see and touch: the
-home screen, the shade, the dock and app drawer, multitasking, the keyboard
-and the gestures. It is inspired by the dual-screen concepts of Microsoft's
-cancelled Andromeda and Courier projects: open the phone like a book and a
-page is already waiting for the pen.
+home screen, the taskbar, the notifications, the app drawer, multitasking, the
+keyboard, the themes and the gestures. It is what might have come of two
+dual-screen dreams that were cancelled before anyone could buy them, which
+we'll call **Andromedon't** and the **Currier**: open the phone like a book and
+a page is already waiting for the pen.
 
 <p align="center">
-  <img src="docs/images/folio/mockups/01-home.png" alt="Folio's home in book posture: the Journal, an ink page, on the left panel and Today on the right" width="860">
+  <img src="docs/images/folio/home.png" alt="Folio's home with the panels side by side: an ink page of the Journal on the left, the clock and the days on the right, the taskbar along the bottom of both" width="860">
 </p>
 
 > **Credit where it is due.** OpenDuo is the work of
@@ -29,22 +30,47 @@ page is already waiting for the pen.
 
 > **Status: an experiment, on one phone.** Folio is the only shell in this
 > fork's image (its package is `openduo-duo-folio`); OpenDuo's own image does
-> not have it, and there is no release yet. Everything marked
-> "tested" below was tried on one Surface Duo 2. The mockups show where Folio
-> is going, not what all of it does today.
+> not have it, and there is no release yet. "On the phone" below means one
+> Surface Duo 2, mostly with synthetic touches; what has and has not been tried
+> is written down part by part in the [changelog](CHANGELOG.md) and the
+> components' READMEs.
 
 OpenDuo-Folio is not affiliated with, endorsed by or sponsored by Microsoft.
 "Surface" and "Surface Duo" are trademarks of the Microsoft group of
 companies; they are used here only to say which device this runs on.
 
-## On the phone
+## A word on the names
 
-Folio running on a Surface Duo 2, held with the panels one above the other:
-Today on the upper panel under the status bar, the Journal on the lower one.
+Folio borrows ideas, never names, logos, icons or fonts. Where something here
+is after something you may have used, it goes by a name of our own that you
+will recognise anyway:
 
-<p align="center">
-  <img src="docs/images/folio/phone-home-stacked.png" alt="A screenshot from the phone: Today on the upper panel, an empty Journal page on the lower panel" width="460">
-</p>
+| Here | After |
+|---|---|
+| **Affluent** | a design system that flows |
+| **Doors 95**, Doors 10X and Doors 11 | a desktop you look out of |
+| **Metronome** | the phones with the live tiles |
+| **Currier** | a two-page booklet that never shipped |
+| **Andromedon't** | the pocket one that never shipped either |
+| **Samesung Universe Fold**, **Pickle Fold** | phones that fold the other way |
+| **SwiftQuay**, **Gee-board** | keyboards that finish your sentences |
+
+What Folio really runs on or works with (Debian, Android, Firefox, Chromium,
+the Surface Duo itself) keeps its own name: there it is a fact, not a costume.
+
+## What it looks like
+
+These are from the desktop simulator, which runs the same compositor and the
+same shell as the phone.
+
+| | |
+|---|---|
+| ![Notifications as a sheet above the clock](docs/images/folio/notifications.png) | ![Multitasking: cards on one panel, the letter still open on the other](docs/images/folio/multitasking.png) |
+| **Notifications** float up out of the taskbar's clock, with brightness, dark and the switches. The other panel stays usable | **Multitasking** on one panel, your work still open on the other. Open apps have a dot in the taskbar |
+| ![The keyboard split over both panels](docs/images/folio/keyboard.png) | ![Settings, the themes](docs/images/folio/themes.png) |
+| **The keyboard**, split for two thumbs, a number row and a Linux row with it | **Seven themes**, each light and dark |
+| ![The same home, dark](docs/images/folio/home-dark.png) | <img src="docs/images/folio/keyboard-stacked.png" alt="One panel above the other: the letter above, the keyboard below" width="300"> |
+| **Dark**, for everything: the interface, the Journal's paper, the apps | **One panel above the other**: you read above and type below; the taskbar stays along the hardware's bottom edge |
 
 For comparison, OpenDuo's own interface, which Folio replaces (OpenDuo's
 screenshots):
@@ -57,28 +83,30 @@ screenshots):
 
 | | OpenDuo | OpenDuo-Folio |
 |---|---|---|
-| **Home** | a home screen with apps on each panel | an ink **Journal** (an always-open dotted page for the pen) on one panel and **Today** (the day, next tasks, messages, now playing, battery, a pinned note) on the other; lasso ink to turn it into a task or pin it |
-| **Status bar** | one bar per panel | one bar over both panels: the clock once, the name of the app in front, notification glyphs; it takes the colour of the app under it |
-| **App launching** | duo-shell's dock and an app grid that covers its panel (GTK) | a **dock** along the handle edge (pinned apps, open apps, the drawer button) and an **app drawer window** that never covers the whole device; search, pin, hide and reorder. Drawn by the compositor in Rust |
-| **Shade** | the quick menu, opened from a panel's status bar | a sheet that floats out of the taskbar's clock, or comes with a swipe down from the top: notifications, brightness and the switches, with your page beside it in view and the other panel still usable |
-| **Gestures** | duo-wc's edge swipes: a short swipe up for the dock, a long one for the app grid, swipe and hold for the task overview | swipe up over an app to **carry** it: drop it on the other screen, on the hinge to span, up to send it home, or flick it across; swipe up and pause for **multitasking**, one column of cards per screen (swipe away to close, flick to the hinge to move) |
-| **Keyboard** | phosh-osk-stub (Squeekboard as a fallback) | Folio's own keyboard, drawn by the compositor: full, split and floating per posture, resizable, a number row, a Linux row (Esc, Ctrl, Super, Alt, Fn), word suggestions, haptics, Night, Paper and Glass themes |
-| **Windows** | each toolkit's own look | square windows, no title-bar buttons, the Folio look applied to GTK 3, GTK 4/libadwaita and Qt apps |
+| **Home** | a home screen with apps on each panel | an ink **Journal** for the pen on one panel, opening on the page you left, and **Today** on the other: the clock, your days, the agenda, clippings. The hinge keeps what you clip until you place it; lasso ink to make a task of it |
+| **Bars** | a status bar per panel, and a dock | one **taskbar** along the bottom: the launcher, multitasking, your favourites and the open apps (a dot under each), then the clock, the battery and an icon per app with news. Half the apps on each panel; slide them across the hinge to either one, or let them make way by themselves when an app opens |
+| **App launching** | duo-shell's app grid, which covers its panel | an **app drawer** that never covers the whole device: favourites first, search, hide, your own grid and icon size. One panel above the other, it floats in the middle |
+| **Notifications** | the quick menu, opened from a panel's status bar | a sheet out of the taskbar's clock, or with a swipe down from the top: notifications, brightness, a button for dark, the switches |
+| **Gestures** | a short swipe up for the dock, a long one for the app grid, swipe and hold for the task overview | swipe up from the taskbar to **grab** the window: drop it on the other screen, on the hinge to span, higher up to send it home, or flick it across. Swipe up and pause for multitasking. Back is a swipe from the outer edges only, never from the join |
+| **Multitasking** | the task overview | a column of cards per screen on springs: throw one to close it, carry one to the other screen or the hinge, tap anywhere else to leave |
+| **Keyboard** | phosh-osk-stub (Squeekboard as a fallback) | Folio's own, drawn by the compositor: full, split or floating, remembered for each way of holding the phone, resizable, a number row, a Linux row (Esc, Ctrl, Super, Alt, Fn), word suggestions, haptics. Android apps type on it too |
+| **Looks** | each toolkit's own | seven **themes** (Affluent, Skeuomorphic, Neumorphic, Currier, Doors 95, Metronome, Ink), light, dark or by the clock, with colours of your own on top; GTK and Qt apps follow. Square windows, no title-bar buttons |
+| **Browsers** | the desktop's pages everywhere | Firefox and Chromium load a site's **phone page on one screen and its desktop page across both**, zoomed to fit, however the phone is held; a button switches one site for good ([how](shell/duo-apps/README.md#phone-pages-on-one-screen-desktop-pages-across-both)) |
 | **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger; power key twice for the torch (closed) or the camera (open) |
-| **Postures** | book, tent, laptop | the same, with layouts for the stacked (portrait, two screens) posture: the app drawer floats across both panels, the shade beside the clock on the upper one |
 | **A desktop simulator** | none | `scripts/sim/duo-sim --shell folio` runs the compositor and Folio in a window on a PC |
 
-Everything Folio draws is moving into the compositor (Rust, on the GPU):
-the dock, the drawer, the shade and the keyboard already live in
-[duo-wc](compositor/duo-wc/README.md); Python remains for the inherited OpenDuo
-services and for Settings. The details, and what has and has not been tested
-on the phone, are in [shell/duo-folio/README.md](shell/duo-folio/README.md).
+The compositor, [duo-wc](compositor/duo-wc/README.md), draws the taskbar, the
+drawer, the notifications, multitasking and the keyboard (Rust, on the GPU);
+Python remains for the Journal, Today, Settings and the OpenDuo services
+underneath. The details are in [shell/duo-folio/README.md](shell/duo-folio/README.md).
 
-## The design
+## The first design
 
-Folio was designed as twelve boards before it was built. They are the target:
-some are built and on the phone, some are partly built, and some are still
-ahead (handwriting recognition, ink replies, the tent and laptop layouts).
+Folio was drawn as twelve boards before it was built. They are where it
+started, kept for the record: the taskbar has since replaced the status bar
+and the thin handle, the notifications became a sheet, and the colours and
+type went their own way. Handwriting recognition, ink replies and the tent
+layout on them are not built.
 
 | | |
 |---|---|
@@ -113,6 +141,7 @@ shell/duo-shell/install.sh
 shell/duo-settings/install.sh
 shell/duo-folio/install.sh
 shell/duo-folio/install.sh enable     # the Folio look for the apps now, the shell restarted
+shell/duo-apps/install.sh             # the browsers' phone and desktop pages
 ```
 
 Folio is the only shell: OpenDuo's classic status bars, home screen, app grid,
@@ -136,9 +165,10 @@ own parts:
 
 | Path | What |
 |---|---|
-| `shell/duo-folio/` | the Folio shell: Journal, Today, the bar, the theme, the keyboard glue, `folio-keep` (Python, GTK 4) |
-| `compositor/duo-wc/src/` | Folio's compositor work: `dock*.rs`, `drawer*.rs`, `fk*.rs` (the keyboard), `handle.rs`, `tint.rs`, `blur.rs`, `glyphs.rs`, `paint.rs`, and changes to the gestures, overview and window carry (Rust) |
+| `shell/duo-folio/` | the Folio shell: Journal, Today, the themes for apps, the keyboard glue, `folio-keep` (Python, GTK 4) |
+| `compositor/duo-wc/src/` | Folio's compositor work: `taskbar.rs`, `drawer*.rs`, `shade*.rs` (the notifications), `taskview.rs` (multitasking), `fk*.rs` (the keyboard), `look.rs` and `material.rs` (the themes), `webhost.rs` (what the browsers are told), and changes to the gestures and window carry (Rust) |
 | `compositor/duo-wc/src/sim/`, `scripts/sim/` | the desktop simulator |
+| `shell/duo-apps/browsers/` | phone pages on one screen, desktop pages across both: the extension for Firefox and Chromium (JavaScript) |
 | `docs/images/folio/` | the screenshots and the mockup boards above |
 | `docs/superpowers/` | Folio's designs and plans |
 

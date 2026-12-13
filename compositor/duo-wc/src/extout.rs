@@ -1023,8 +1023,8 @@ mod tests {
         edid[0..8].copy_from_slice(&[0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]);
         // Descriptor 2 (offset 72): the monitor name.
         edid[72..77].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
-        edid[77..90].copy_from_slice(b"SAMSUNG\n     ");
-        assert_eq!(edid_name(&edid).as_deref(), Some("SAMSUNG"));
+        edid[77..90].copy_from_slice(b"SAMESUNG\n    ");
+        assert_eq!(edid_name(&edid).as_deref(), Some("SAMESUNG"));
         // No name descriptor, or not an EDID.
         edid[75] = 0xfe;
         assert_eq!(edid_name(&edid), None);

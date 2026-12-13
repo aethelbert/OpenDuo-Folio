@@ -5,7 +5,7 @@
 //! float there with their own title bars, a taskbar, a pointer: the same
 //! desk as an external display's, [`crate::desk`]); the other panel is the
 //! laptop's lower half: a full keyboard and a touchpad, drawn and read by
-//! duo-wc ([`crate::laptopmode`]). Never "DeX": that is Samsung's name.
+//! duo-wc ([`crate::laptopmode`]). Never by another maker's name for theirs.
 //!
 //! - **Which panel is the keyboard** ([`panels`]): the lower one when both
 //!   panels are turned alike to landscape (duo-posed turns them together;

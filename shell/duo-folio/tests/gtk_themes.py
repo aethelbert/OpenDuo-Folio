@@ -14,11 +14,11 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "duo-settings"))
 
 import cairo  # noqa: E402
+import gi  # noqa: E402
 from gtkutil import colours, has_colour, render, spin  # noqa: E402
 
-import gi  # noqa: E402
-
 gi.require_version("Gtk", "4.0")
+from duosettings import colourprefs as cp  # noqa: E402
 from gi.repository import Gdk, Gtk  # noqa: E402
 
 from duofolio import style, tokens  # noqa: E402
@@ -30,7 +30,6 @@ from duofolio.settings import SettingsStore  # noqa: E402
 from duofolio.strokes import Point, Stroke  # noqa: E402
 from duofolio.todaymodel import day_rows  # noqa: E402
 from duofolio.todayview import TodayView  # noqa: E402
-from duosettings import colourprefs as cp  # noqa: E402
 
 OUT = os.environ.get("OUT", "/tmp")
 W, H = tokens.px(432), tokens.px(608)

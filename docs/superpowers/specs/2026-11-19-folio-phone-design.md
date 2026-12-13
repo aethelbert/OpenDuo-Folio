@@ -7,7 +7,7 @@ date, calls and SIM PIN handled, pen input a must). Builds on
 ## Why
 Slice 1 runs only in the simulator and has no lock screen, calls, SIM PIN screen or pen path.
 The owner will not run it on the phone without them: it is a phone first, and the pen is the point
-(a modern Courier: ink first).
+(a modern Currier: ink first).
 
 ## Approach (chosen)
 **Folio becomes `FolioShell(duoshell.main.Shell)`.** The classic shell is a set of services

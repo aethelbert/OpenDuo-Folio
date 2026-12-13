@@ -1,4 +1,4 @@
-# Folio handle at the hardware bottom, Fluent drop zones (short design)
+# Folio handle at the hardware bottom, Affluent drop zones (short design)
 
 Approved by the owner on 2026-11-21 ("build it").
 
@@ -16,7 +16,7 @@ Approved by the owner on 2026-11-21 ("build it").
   facing the hinge starts nothing.
 - The keyboard stays at the bottom in the screen's orientation; its
   handle strip is on the handle's edge (a side: room down that side).
-- Drop zones after Windows 11's snap zones: a quiet frosted panel (white
+- Drop zones after Doors 11's snap zones: a quiet frosted panel (white
   wash, lighter hairline, 8 px corners), the accent with a glow when
   targeted, the landing preview accent-tinted with a white hairline on a
   soft shadow. No live blur under zones (it would re-blur every frame).

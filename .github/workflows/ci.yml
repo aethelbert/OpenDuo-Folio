@@ -85,6 +85,7 @@ jobs:
               ("power", "power", "tests", "test*.py", ()),
               ("scripts", "scripts", "tests", "test*.py", ()),
               ("telephony", "telephony", "tests", "test*.py", ()),
+              ("duo-apps", "shell/duo-apps", "tests", "test*.py", ()),
               ("duo-settings", "shell/duo-settings", "tests", "test*.py", ()),
               ("duo-shell", "shell/duo-shell", "tests", "test*.py", ("homecrypt/",)),
               ("duo-screencast", "shell/duo-screencast", "tests", "test*.py", ()),
@@ -146,8 +147,7 @@ jobs:
         run: |
           cd docs/images
           sha256sum -c SHA256SUMS
-          for f in *; do
-              [ "$f" = SHA256SUMS ] && continue
+          find . -type f ! -name SHA256SUMS | sed 's|^./||' | while read -r f; do
               grep -q "  $f\$" SHA256SUMS || { echo "not reviewed (not in SHA256SUMS): docs/images/$f"; exit 1; }
           done
       - name: scripts/check-personal-data

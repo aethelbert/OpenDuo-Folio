@@ -1,5 +1,5 @@
 """The hinge: a pocket for what you clip on Today (an agenda item, a task's or a pin's ink)
-until you place it on a page of the Journal (the canvas's 1 + 2, after Microsoft Courier).
+until you place it on a page of the Journal (the canvas's 1 + 2, after the Currier booklet).
 
 The pocket is a file of Folio's data (`hinge.json`, written atomically as the pages are), so
 what was clipped is still there after a restart. A thing is clipped once (its `source`, such

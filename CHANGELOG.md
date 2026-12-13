@@ -47,7 +47,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   closes, flick towards the hinge moves); tried on the phone with synthetic
   touches, tuning still to do. `duo-folio-theme` gives every GTK and Qt app
   Folio's look. Folio's own on-screen keyboard (`keysmodel`, `keysplace`,
-  `keysview`): Full, Split (the Galaxy Z Fold's split layout, one keyboard
+  `keysview`): Full, Split (the Samesung Universe Fold's split layout, one keyboard
   joined through the middle on a wide screen, a half per screen side by
   side) and Float, a number row (on by default, in the menu), word
   suggestions, haptics, a Resize frame for every edge and a Move mode (a
@@ -77,7 +77,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   pill split across the hinge when an app covers both panels; the home
   swipe, the carry and the overview start from that edge, back from the
   other side, nothing from a stacked panel's own bottom. Folio's drop zones
-  look as Windows 11's snap zones (a frosted panel, a hairline, 8 px
+  look as Doors 11's snap zones (a frosted panel, a hairline, 8 px
   corners, the accent and a glow when targeted, a shadow under the landing
   preview). Tried on the phone stacked: the handle on the right edge, the
   swipe left from it going home, back from the left edge, the zones while
@@ -203,8 +203,8 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   always between two rows of icons at rest; on one screen it is at most
   half the width from a side, or 90 % of the width from the bottom. Unit
   tests only: not yet tried on the phone.
-  Folio's new design, "Fluent and modern paper" (the owner's choice,
-  2026-12-12): the default interface colours are Mica (a warm mica
+  Folio's new design, "Affluent and modern paper" (the owner's choice,
+  2026-12-12): the default interface colours are Micah (a warm grey
   ground, paper cards with a hairline, ink text, a vermilion accent) in
   duo-wc, Folio and Settings, where Night stays a preset. A taskbar along
   the absolute bottom replaces the handle (`taskbar.rs`, `lineicons.rs`):
@@ -228,7 +228,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   clock, battery and Wi-Fi on the upper panel and the launcher,
   multitasking and four favourites on themed plates on the lower one,
   a tap on the launcher opening and closing the drawer, a tap on the
-  clock opening the shade (in Mica), Today and the Journal clear of
+  clock opening the shade (in Micah), Today and the Journal clear of
   the bar, GTK apps light in Inter. Not tried: side by side, an app
   open beside the bar, the mail handler (Outlook is not installed in
   Android there yet), Android's light mode (Android was stopped).
@@ -244,7 +244,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   shell already uses for duo-wc's event stream, and failed to start at
   the next start of the session (black panels, duo-shell's services
   alone). Tried on the phone: Folio starts again.
-- The taskbar is 64 px deep and drawn after Windows 10X's (the launcher
+- The taskbar is 64 px deep and drawn after Doors 10X's (the launcher
   as four dots, bigger icons, a lit plate under the launcher or the
   status while the drawer or the shade is open), and its apps move as
   the Surface Duo's dock did: a window opening under them sends them to
@@ -275,14 +275,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the Agenda tab and the hinge's tray (empty) open. Not tried on the
   phone: clipping and placing, real calendar events, side by side, the
   pen on the hinge.
-- A dark theme, and blue by default (the owner, 2026-12-12). Mica's
-  accent is the Fluent board's blue, #005FB8, in duo-wc, Folio and
+- A dark theme, and blue by default (the owner, 2026-12-12). Micah's
+  accent is the Affluent board's blue, #005FB8, in duo-wc, Folio and
   Settings; a colours file Settings wrote with the first, vermilion
-  accent reads as the blue, while colours changed by hand stay. Mica
-  dark is a new preset (Windows 11's dark Mica: #202020 ground,
-  #2B2B2B surfaces, #323232 cards, white text, Fluent's #60CDFF
+  accent reads as the blue, while colours changed by hand stay. Micah
+  dark is a new preset (Doors 11's dark Micah: #202020 ground,
+  #2B2B2B surfaces, #323232 cards, white text, Affluent's #60CDFF
   accent). Settings > Appearance's Dark and Light now bring the
-  interface along: Dark makes Mica Mica dark, Light makes it Mica again;
+  interface along: Dark makes Micah Micah dark, Light makes it Micah again;
   Automatic does the same at the time it switches (`duo-appearance`,
   from its timer and the session only when dark or light changed);
   colours of one's own and presets without a pair are never switched.
@@ -292,11 +292,11 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and buttons, Folio's accent buttons, the apps' `accent-fg-color`),
   and the Journal's paper takes the accent darker where it would not
   read. Tested with host tests (Settings, Folio, duo-wc), clippy and
-  the Appearance page rendered under GTK in a container (Mica, then
-  Dark giving Mica dark, Light Mica again, custom colours kept through
+  the Appearance page rendered under GTK in a container (Micah, then
+  Dark giving Micah dark, Light Micah again, custom colours kept through
   both). On the phone (Light style, no colours file): Folio and the shade
-  in Mica with the blue accent, white text on the shade's tiles that are
-  on. Not tried on the phone: Mica dark, Dark and Light switching it,
+  in Micah with the blue accent, white text on the shade's tiles that are
+  on. Not tried on the phone: Micah dark, Dark and Light switching it,
   Automatic's timer, an old red colours file.
 - The shade and the app drawer open all the way (the owner, 2026-12-12:
   they sometimes stopped short, most often after a tap on the clock).
@@ -354,12 +354,44 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and shellcheck. Tried on the phone with Android's Settings, side by side
   and stacked (synthetic touches). Not tried: other apps, another keyboard
   chosen in Android, a layout other than US.
+- Phone pages on one screen, desktop pages across both (the owner,
+  2026-12-13), in Firefox and Chromium and either way up: an extension of
+  our own for both (`shell/duo-apps/browsers`), told by duo-wc which
+  windows span (`duo-wc --web-host`; the state's windows have `wide`).
+  Stacked, the desktop page is zoomed out to fit. The page in front is
+  loaded again when the layout changes, but never with something typed in
+  it, playing, or answering a form. A button switches one site for good.
+  Tested with host tests (duo-wc 672, the extension's 12 under node) and
+  with both of Debian's browsers in a container.
+  Tried on the phone in both: one panel, spanned side by side and stacked,
+  typing while spanned; the button in Firefox. Not tried: two windows of
+  one browser.
+- The keyboard's keys are whole however the phone is held (the owner,
+  2026-12-13: keys cut off in portrait). The Linux row was wider than the
+  keyboard, 10.75 keys on 10, and lost both ends; a floating keyboard could
+  reach under the taskbar; labels, suggestions and the hints while resizing
+  ran out of narrow keys; at its smallest the rows were slivers. A test now
+  lays out every page in every layout, way of holding, row option and
+  extreme of one's own adjustments, and finds each key on the panel, clear
+  of the others and of the taskbar, with its label inside.
+  Tried on the phone with the owner's settings: side by side, stacked, one
+  panel upright and on its side.
+- Started in dark, Folio drew the Journal's eraser and lasso in black on
+  the dark page: it built the Journal before it read the theme. Tried on
+  the phone.
+- Names of our own for what Folio is after (the owner, 2026-12-13: no
+  copyrighted ones): the themes are Affluent, Currier, Doors 95 and
+  Metronome beside Skeuomorphic, Neumorphic and Ink, in Settings, the files
+  and the code; the README has the list. `colours.json` from before with a
+  theme by its old name reads as the default.
+- The README shows and tells what Folio is today; its pictures are the
+  simulator's. CI checks the pictures in subfolders too.
 - Themes, and dark for everything (the owner, 2026-12-13): one look
-  everywhere, Fluent by default, in place of the mixed type and the
+  everywhere, Affluent by default, in place of the mixed type and the
   interface-colour presets. Seven in Settings > Appearance, each a small
-  picture of itself: Fluent (Open Sans, as Segoe UI is not free to ship;
-  8 px corners, a little glass), Skeuomorphic, Neumorphic, Courier (the
-  warm paper and the serif of before), Classic 9x, Metro and Ink. A theme
+  picture of itself: Affluent (Open Sans, as the original's font is not free to ship;
+  8 px corners, a little glass), Skeuomorphic, Neumorphic, Currier (the
+  warm paper and the serif of before), Doors 95, Metronome and Ink. A theme
   is type, corners, colours and what buttons, wells and sheets are made of
   (duo-wc `material.rs`, Folio `material.py`), each in light and dark;
   duo-wc, Folio and Settings take one at once, other apps when they start
@@ -377,7 +409,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   Tested with host tests (duo-wc 664, Folio 188, Settings 220, shell 448),
   rustfmt and clippy for the phone and the simulator, the GTK tests in
   containers. Tried on the phone side by side with synthetic touches:
-  Fluent, Skeuomorphic and Neumorphic chosen in Settings, the Dark button
+  Affluent, Skeuomorphic and Neumorphic chosen in Settings, the Dark button
   with Settings open, banners, typing in Neumorphic, multitasking in it
   (none of its frames late). All seven seen in the simulator and, for apps,
   in a GTK container. Not tried on the phone: the other four, a real
@@ -391,7 +423,7 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   given back and taken again as it closed, which laid them out twice:
   12 of 35 frames late; none since).
   Open apps have a dot under their icon in the taskbar, the focused one
-  a longer one in the accent, as in Windows 10X and 11; all of them are
+  a longer one in the accent, as in Doors 10X and 11; all of them are
   there, favourites that are not open making room first.
   Tested with host tests (duo-wc 646), rustfmt and clippy for the phone
   and the simulator. Tried on the phone with synthetic touches, stacked

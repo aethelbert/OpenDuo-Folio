@@ -147,6 +147,22 @@ const NARROW: f64 = 320.0;
 /// Something to draw (shared with the dock: [`crate::paint`]).
 pub use crate::paint::Item;
 
+/// How wide `text` is drawn at `size` (a guess without fonts).
+fn wide(text: &str, size: f64) -> f64 {
+    crate::glyphs::width(text, size).unwrap_or_else(|| text.chars().count() as f64 * size * 0.55)
+}
+
+/// The size `text` is drawn at to be whole in `room`: `size`, smaller where a key is narrow.
+fn fitting(text: &str, size: f64, room: f64) -> f64 {
+    let w = wide(text, size);
+    if w <= room {
+        size
+    } else {
+        // as the painter rounds the size, so this rounds it down
+        (size * room / w * 2.0).floor() / 2.0
+    }
+}
+
 /// A button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -406,6 +422,7 @@ pub fn view(
             } else {
                 (laid.h * 0.32).clamp(12.0, 20.0)
             };
+            let size = fitting(&text, size, cap.w - 2.0);
             let colour = if latch == Latch::Once {
                 p.accent_light
             } else if pressed || latch == Latch::Locked {
@@ -445,7 +462,7 @@ pub fn view(
                 let r = Rect::new(left + i as f64 * slot, y0 + 4.0, slot - 6.0, bar_h);
                 v.items.push(Item::Text {
                     rect: r,
-                    text: word.clone(),
+                    text: crate::dockview::cut(word, r.w, 15.0),
                     size: 15.0,
                     colour: if i == 0 { p.text } else { p.dim },
                 });
@@ -528,6 +545,7 @@ pub fn view(
             Button::Reset => "Reset".into(),
         };
         let size = if text.chars().count() == 1 { 17.0 } else { 13.0 };
+        let size = fitting(&text, size, r.w - 4.0);
         let colour = if on { crate::look::on(p.accent) } else { p.text };
         v.items.push(Item::Text { rect: *r, text, size, colour });
         v.hits.push((*r, Hit::Button(*b)));
@@ -587,7 +605,7 @@ pub fn view(
         v.items.push(Item::Text {
             rect: Rect::new(x0, by - 34.0, w, 28.0),
             text: hint.into(),
-            size: 13.0,
+            size: fitting(hint, 13.0, w - 8.0),
             colour: p.text,
         });
         for (r, b) in &buttons {
@@ -681,7 +699,7 @@ pub fn handles(s: &Surface) -> Vec<(&'static str, Rect, Rect)> {
 mod tests {
     use super::*;
     use crate::fkmodel::{rows, split_rows, Opts};
-    use crate::fkplace::{default_tweak, surfaces, Context, Panel, Tweak};
+    use crate::fkplace::{default_tweak, surfaces, Context, Nav, Panel, Tweak};
 
     fn us(code: u32, shifted: bool) -> String {
         let s = match code {
@@ -856,7 +874,7 @@ mod tests {
 
     #[test]
     fn text_on_the_accent_follows_its_lightness() {
-        // a light accent (Fluent dark's) takes dark text, a deep one (Fluent's) white
+        // a light accent (Affluent dark's) takes dark text, a deep one (Affluent's) white
         let s = wide_split(base());
         for (accent, want) in [("#60CDFF", crate::look::BLACK), ("#005FB8", crate::look::WHITE)] {
             let theme = Theme { accent: Some(accent.into()), ..Theme::default() };
@@ -882,7 +900,7 @@ mod tests {
 
     #[test]
     fn themes() {
-        // the default theme is the interface's colours (Fluent's light ground at first), Paper paper's
+        // the default theme is the interface's colours (Affluent's light ground at first), Paper paper's
         let night = palette(&Theme::default());
         let paper = palette(&Theme { preset: Preset::Paper, ..Theme::default() });
         assert_eq!(night.ground, crate::look::palette().background);
@@ -913,5 +931,131 @@ mod tests {
         assert!((p.x + p.w - 538.0).abs() < 1e-9);
         assert!(right.laid.iter().all(|k| k.key.code != 16));
         assert_eq!(left.laid[0].h, right.laid[0].h); // one key size on both screens
+    }
+
+    /// Every way the phone is held: its panels, where the taskbar is there.
+    fn held() -> Vec<(Context, Vec<Panel>, Nav)> {
+        let p = |name: &str, x: f64, y: f64, w: f64, h: f64| Panel { name: name.into(), x, y, w, h };
+        vec![
+            (Context::Tall, vec![p("DSI-1", 0.0, 0.0, 538.0, 757.0)], Nav::Bottom),
+            (Context::Wide, vec![p("DSI-1", 0.0, 0.0, 757.0, 538.0)], Nav::Right),
+            (Context::Wide, vec![p("DSI-1", 0.0, 0.0, 757.0, 538.0)], Nav::Left),
+            (
+                Context::Book,
+                vec![p("DSI-1", 0.0, 0.0, 538.0, 757.0), p("DSI-2", 564.0, 0.0, 538.0, 757.0)],
+                Nav::Bottom,
+            ),
+            (Context::Stacked, stacked(), Nav::Right),
+            (Context::Stacked, stacked(), Nav::Left),
+        ]
+    }
+
+    /// As it starts, as the owner had it (2026-12-13), and as far as its handles go.
+    fn adjusted(ctx: Context, (w, h): (f64, f64)) -> Vec<Tweak> {
+        let t = default_tweak(ctx);
+        let pull = |mode, name, by| crate::fkplace::drag(&t, ctx, mode, name, by, (w, h));
+        let mut all = vec![
+            t,
+            Tweak { height: 0.68, bottom: 63.8, half: 0.36, ..t },
+            Tweak { height: 0.42, left: 131.2, half: 0.74, ..t },
+            Tweak { left: 100.0, right: 140.0, ..t },
+            Tweak { fx: 0.0, fy: 0.0, fw: 1.0, ..t },
+            Tweak { fx: 9999.0, fy: 9999.0, fw: 9999.0, ..t },
+        ];
+        for mode in [Mode::Full, Mode::Split] {
+            for (name, by) in [
+                ("top", (0.0, 9999.0)),
+                ("top", (0.0, -9999.0)),
+                ("bottom", (0.0, -9999.0)),
+                ("left", (9999.0, 0.0)),
+                ("right", (-9999.0, 0.0)),
+                ("inner-left", (9999.0, 0.0)),
+                ("inner-left", (-9999.0, 0.0)),
+            ] {
+                all.push(pull(mode, name, by));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn no_key_is_cut_off_however_the_phone_is_held() {
+        // the owner, 2026-12-13: "keyboard in portrait has cut off keys". Every key whole, clear
+        // of the taskbar and of its neighbours, its name inside it
+        let theme = Theme::default();
+        let words = ["internationally".to_string(), "international".to_string(), "internet".to_string()];
+        let mut wrong = std::collections::BTreeSet::new();
+        for (ctx, panels, nav) in held() {
+            let size = (panels[0].w, panels[0].h);
+            for (mode, t) in crate::fkplace::modes(ctx)
+                .into_iter()
+                .flat_map(|m| adjusted(ctx, size).into_iter().map(move |t| (m, t)))
+            {
+                for depth in [crate::fkplace::NAV_H, crate::taskbar::THICK] {
+                    let at = |_: &str| (nav, depth);
+                    let (parts, _) = crate::fkplace::surfaces_clear(&panels, Some("DSI-1"), mode, &t, at);
+                    for (bits, page) in (0..8).flat_map(|b| [(b, Page::Letters), (b, Page::Symbols)]) {
+                        let o = Opts { numbers: bits & 1 > 0, fnkeys: bits & 2 > 0, ctrl_row: bits & 4 > 0 };
+                        let doing = [
+                            (Adjust::No, false),
+                            (Adjust::No, true),
+                            (Adjust::Resize, false),
+                            (Adjust::Move, false),
+                        ];
+                        for (s, (adjust, menu)) in parts.iter().flat_map(|s| doing.map(|d| (s, d))) {
+                            let mut st = state(&[], adjust, menu, &theme, &us);
+                            (st.page, st.fnkeys, st.ctrl_row) = (page, o.fnkeys, o.ctrl_row);
+                            st.suggestions = &words;
+                            let v = view(s, &rows(page, o), &split_rows(page, o), &st, &palette(&theme));
+                            // what the taskbar leaves of the screen
+                            let room = match nav {
+                                Nav::Left => Rect::new(depth, 0.0, size.0 - depth, size.1),
+                                Nav::Right => Rect::new(0.0, 0.0, size.0 - depth, size.1),
+                                _ => Rect::new(0.0, 0.0, size.0, size.1 - depth),
+                            };
+                            let within = |r: Rect| {
+                                r.x >= room.x - 1e-6
+                                    && r.y >= room.y - 1e-6
+                                    && r.x + r.w <= room.x + room.w + 1e-6
+                                    && r.y + r.h <= room.y + room.h + 1e-6
+                            };
+                            let c = content(s);
+                            let at = format!("{ctx:?} {mode:?} {:?} {nav:?}", s.part);
+                            let rect = |k: &Laid| Rect::new(k.x, k.y, k.w, k.h);
+                            for k in &v.laid {
+                                let r = rect(k);
+                                if !within(r) || r.x < c.x - 1e-6 || r.x + r.w > c.x + c.w + 1e-6 {
+                                    wrong.insert(format!("{at}: {} cut off", k.key.id));
+                                }
+                                if r.w - GAP < 8.0 || r.h - GAP < 8.0 {
+                                    wrong.insert(format!("{at}: {} {:.0}x{:.0}", k.key.id, r.w, r.h));
+                                }
+                            }
+                            for (i, a) in v.laid.iter().enumerate() {
+                                for b in &v.laid[i + 1..] {
+                                    if rect(a).intersect(rect(b)).is_some_and(|x| x.w > 1e-6 && x.h > 1e-6) {
+                                        wrong.insert(format!("{at}: {} over {}", a.key.id, b.key.id));
+                                    }
+                                }
+                            }
+                            for (r, hit) in &v.hits {
+                                if matches!(hit, Hit::Button(_) | Hit::Suggest(_)) && !within(*r) {
+                                    wrong.insert(format!("{at}: {hit:?} cut off"));
+                                }
+                            }
+                            for item in &v.items {
+                                if let Item::Text { rect, text, size, .. } = item {
+                                    if wide(text, *size) > rect.w + 1e-6 {
+                                        wrong.insert(format!("{at}: {text:?} wider than its place"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let all: Vec<_> = wrong.iter().take(60).cloned().collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), all.join("\n"));
     }
 }

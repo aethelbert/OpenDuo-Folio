@@ -67,9 +67,9 @@ def _colours(background, surface, raised, text, muted, accent, attention) -> dic
 
 
 THEMES = {
-    # Windows 11's grounds, layers and accents (duo-wc's Palette::FLUENT and ::FLUENT_DARK)
-    "fluent": Theme(
-        "Fluent",
+    # Doors 11's grounds, layers and accents (duo-wc's Palette::AFFLUENT and ::AFFLUENT_DARK)
+    "affluent": Theme(
+        "Affluent",
         "Flat layers, thin edges, a little glass",
         {
             "light": _colours(
@@ -116,9 +116,9 @@ THEMES = {
         "Manrope",
         700,
     ),
-    # the Courier booklet: Folio's first paper, its ink and its tide
-    "courier": Theme(
-        "Courier",
+    # the Currier booklet: Folio's first paper, its ink and its tide
+    "currier": Theme(
+        "Currier",
         "Warm paper, ink and book type",
         {
             "light": _colours(
@@ -135,7 +135,7 @@ THEMES = {
         1.0,
     ),
     "classic": Theme(
-        "Classic 9x",
+        "Doors 95",
         "Grey slabs, square and lit from the top left",
         {
             "light": _colours(
@@ -151,8 +151,8 @@ THEMES = {
         700,
         0.78,
     ),
-    "metro": Theme(
-        "Metro",
+    "metronome": Theme(
+        "Metronome",
         "Flat tiles and light type, no edges at all",
         {
             "light": _colours(
@@ -188,7 +188,7 @@ THEMES = {
 }
 
 # The theme without a file.
-DEFAULT = "fluent"
+DEFAULT = "affluent"
 
 
 def _luminance(colour: str) -> float:
@@ -321,7 +321,7 @@ def load(path: str = PATH) -> Look:
         theme = data["theme"] if data["theme"] in THEMES else DEFAULT
         scheme = data.get("scheme") if data.get("scheme") in SCHEMES else "light"
         return Look(theme, scheme, _read_own(data.get("own")))
-    # from before the themes: Mica was the default, the rest one's own colours
+    # from before the themes: Micah was the default, the rest one's own colours
     if data.get("preset") in ("mica", "mica-dark"):
         return Look(scheme="dark" if data["preset"] == "mica-dark" else "light")
     look = Look(scheme="light" if is_light(data) else "dark")

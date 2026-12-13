@@ -7,8 +7,8 @@
 //!
 //! - The **colours** by role ([`Palette`]), as the file spells them out: the theme's for light or
 //!   dark, with the owner's own over them. A role the file lacks or gets wrong keeps the
-//!   default's, [`Palette::FLUENT`].
-//! - The **theme** ([`Theme`]; the owner, 2026-12-13: seven, "defaulting to fluent"): how round
+//!   default's, [`Palette::AFFLUENT`].
+//! - The **theme** ([`Theme`]; the owner, 2026-12-13: seven, Affluent by default): how round
 //!   the corners are ([`Theme::corner`]), what things are made of ([`crate::material`]), the type
 //!   ([`crate::glyphs`]), whether the sheets are glass. What is drawn is described once, in the
 //!   design's own units (8 px corners, [`CORNER`]); the painter makes it the theme's.
@@ -33,19 +33,20 @@ pub const CORNER: f64 = 8.0;
 /// What the interface looks like it is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Theme {
-    /// Microsoft's Fluent: flat layers, hairlines, a little glass (the default).
+    /// After a certain design system that flows: flat layers, hairlines, a little glass (the
+    /// default).
     #[default]
-    Fluent,
+    Affluent,
     /// Things made of something: linen, glossy buttons with a bevelled edge, engraved labels.
     Skeuomorphic,
     /// Everything pushed out of, or pressed into, one soft ground.
     Neumorphic,
-    /// The Courier booklet: warm paper, ink, book type.
-    Courier,
-    /// The Windows of the nineties: grey slabs, square, lit from the top left.
+    /// After the Currier, a two-page booklet that never shipped: warm paper, ink, book type.
+    Currier,
+    /// Doors 95, as desktops were in the nineties: grey slabs, square, lit from the top left.
     Classic,
-    /// Windows Phone: no edges, no shadows, flat tiles, light type.
-    Metro,
+    /// The phones of live tiles: no edges, no shadows, flat colour, light type.
+    Metronome,
     /// A technical pen on white paper: outlines, and black for what is on.
     Ink,
 }
@@ -53,24 +54,24 @@ pub enum Theme {
 impl Theme {
     /// Every theme, in the order Settings shows them.
     pub const ALL: [Theme; 7] = [
-        Theme::Fluent,
+        Theme::Affluent,
         Theme::Skeuomorphic,
         Theme::Neumorphic,
-        Theme::Courier,
+        Theme::Currier,
         Theme::Classic,
-        Theme::Metro,
+        Theme::Metronome,
         Theme::Ink,
     ];
 
     /// Its name in the file.
     pub fn name(self) -> &'static str {
         match self {
-            Theme::Fluent => "fluent",
+            Theme::Affluent => "affluent",
             Theme::Skeuomorphic => "skeuomorphic",
             Theme::Neumorphic => "neumorphic",
-            Theme::Courier => "courier",
+            Theme::Currier => "currier",
             Theme::Classic => "classic",
-            Theme::Metro => "metro",
+            Theme::Metronome => "metronome",
             Theme::Ink => "ink",
         }
     }
@@ -83,24 +84,24 @@ impl Theme {
     /// What the design's 8 px corner is here.
     pub fn corner(self) -> f64 {
         match self {
-            Theme::Fluent => CORNER,
+            Theme::Affluent => CORNER,
             Theme::Skeuomorphic => 10.0,
             Theme::Neumorphic => 15.0,
-            Theme::Courier => 5.0,
+            Theme::Currier => 5.0,
             Theme::Ink => 3.0,
-            Theme::Classic | Theme::Metro => 0.0,
+            Theme::Classic | Theme::Metronome => 0.0,
         }
     }
 
     /// Whether sheets and bars let a blur of what is behind them through.
     pub fn glass(self) -> bool {
-        self == Theme::Fluent
+        self == Theme::Affluent
     }
 
     /// Whether the taskbar takes the colour of the app beside it. It belongs to a flat bar; a bar
     /// made of something keeps what it is made of.
     pub fn bar_takes_tint(self) -> bool {
-        matches!(self, Theme::Fluent | Theme::Metro)
+        matches!(self, Theme::Affluent | Theme::Metronome)
     }
 }
 
@@ -141,10 +142,10 @@ pub const WHITE: Rgb = [1.0, 1.0, 1.0];
 pub const BLACK: Rgb = [0.0, 0.0, 0.0];
 
 impl Palette {
-    /// Fluent's light theme, the default: Windows 11's grounds and layers, its light accent (the
-    /// owner, 2026-12-13: "Lean more heavily towards Microsoft Fluent"; the warm paper of the day
-    /// before, Mica, is the Courier theme's now).
-    pub const FLUENT: Palette = Palette {
+    /// Affluent's light theme, the default: Doors 11's grounds and layers, its light accent (the
+    /// owner, 2026-12-13, asked for more of it; the warm paper of the day before, Micah, is the
+    /// Currier theme's now).
+    pub const AFFLUENT: Palette = Palette {
         background: rgb(0xF3F3F3),
         surface: rgb(0xF9F9F9),
         raised: rgb(0xFFFFFF),
@@ -154,8 +155,8 @@ impl Palette {
         attention: rgb(0x9D5D00),
     };
 
-    /// Fluent's dark theme.
-    pub const FLUENT_DARK: Palette = Palette {
+    /// Affluent's dark theme.
+    pub const AFFLUENT_DARK: Palette = Palette {
         background: rgb(0x202020),
         surface: rgb(0x2C2C2C),
         raised: rgb(0x3A3A3A),
@@ -203,7 +204,7 @@ impl Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Palette::FLUENT
+        Palette::AFFLUENT
     }
 }
 
@@ -235,7 +236,7 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 }
 
 /// Text and symbols on a fill of `fill` (the accent, the attention colour): white or black,
-/// whichever reads better. Fluent's text on the accent: white on the light theme's blue, black on
+/// whichever reads better. Affluent's text on the accent: white on the light theme's blue, black on
 /// the dark one's light blue (the palette's own text would be dark on the one, white on the other).
 pub fn on(fill: Rgb) -> Rgb {
     if contrast(fill, WHITE) >= contrast(fill, BLACK) {
@@ -255,9 +256,9 @@ pub fn hex(s: &str) -> Option<Rgb> {
     u32::from_str_radix(s, 16).ok().map(rgb)
 }
 
-/// The look a file's JSON holds: `{"theme": "fluent", "surface": "#F9F9F9", ...}` (see
+/// The look a file's JSON holds: `{"theme": "affluent", "surface": "#F9F9F9", ...}` (see
 /// [`ROLES`]). Anything missing or wrong: the default's. A file from before the themes that says
-/// Mica, the default then, reads as the default now; one with colours of the owner's own keeps
+/// Micah, the default then, reads as the default now; one with colours of the owner's own keeps
 /// them.
 pub fn parse(json: &str) -> Look {
     let mut look = Look::default();
@@ -268,7 +269,7 @@ pub fn parse(json: &str) -> Look {
     match (word("theme"), word("preset")) {
         (Some(theme), _) => look.theme = Theme::named(theme).unwrap_or_default(),
         (None, Some("mica")) => return look,
-        (None, Some("mica-dark")) => return Look { palette: Palette::FLUENT_DARK, ..look },
+        (None, Some("mica-dark")) => return Look { palette: Palette::AFFLUENT_DARK, ..look },
         _ => {}
     }
     for role in ROLES {
@@ -298,7 +299,7 @@ pub struct Look {
     pub palette: Palette,
 }
 
-static CURRENT: RwLock<Look> = RwLock::new(Look { theme: Theme::Fluent, palette: Palette::FLUENT });
+static CURRENT: RwLock<Look> = RwLock::new(Look { theme: Theme::Affluent, palette: Palette::AFFLUENT });
 /// When the file was last looked at, and its time then.
 static SEEN: Mutex<(Option<Instant>, Option<SystemTime>)> = Mutex::new((None, None));
 
@@ -370,8 +371,8 @@ mod tests {
         assert_eq!(p.accent, rgb(0x9C6ADE));
         assert_eq!(p.surface, rgb(0x261B33));
         // the rest stays the default's
-        assert_eq!(p.text, Palette::FLUENT.text);
-        assert_eq!(p.attention, Palette::FLUENT.attention);
+        assert_eq!(p.text, Palette::AFFLUENT.text);
+        assert_eq!(p.attention, Palette::AFFLUENT.attention);
     }
 
     #[test]
@@ -380,8 +381,8 @@ mod tests {
         assert_eq!(parse("[1, 2]"), Look::default());
         assert_eq!(parse(r##"{"theme": "vaporwave"}"##), Look::default());
         let p = parse(r##"{"accent": "teal", "text": 12, "raised": "#000000"}"##).palette;
-        assert_eq!(p.accent, Palette::FLUENT.accent);
-        assert_eq!(p.text, Palette::FLUENT.text);
+        assert_eq!(p.accent, Palette::AFFLUENT.accent);
+        assert_eq!(p.text, Palette::AFFLUENT.text);
         assert_eq!(p.raised, [0.0, 0.0, 0.0]);
     }
 
@@ -402,7 +403,7 @@ mod tests {
     #[test]
     fn the_icons_take_the_text_colour() {
         assert_eq!(Palette::NIGHT.tint(), [0xEE, 0xF1, 0xF7]);
-        assert_eq!(Palette::FLUENT.tint(), [0x1A, 0x1A, 0x1A]);
+        assert_eq!(Palette::AFFLUENT.tint(), [0x1A, 0x1A, 0x1A]);
     }
 
     #[test]
@@ -412,16 +413,18 @@ mod tests {
     }
 
     #[test]
-    fn no_file_is_fluent() {
-        // the owner, 2026-12-13: "optional themes - defaulting to fluent"
+    fn no_file_is_affluent() {
+        // the owner, 2026-12-13: optional themes, this one by default
         assert_eq!(
             read_from(Path::new("/nonexistent/colours.json")),
-            Look { theme: Theme::Fluent, palette: Palette::FLUENT }
+            Look { theme: Theme::Affluent, palette: Palette::AFFLUENT }
         );
-        assert!(Palette::FLUENT.is_light() && !Palette::FLUENT_DARK.is_light() && !Palette::NIGHT.is_light());
-        // the Fluent board's blue (the owner: "it should be that blue we discussed")
-        assert_eq!(Palette::FLUENT.accent, rgb(0x005FB8));
-        assert_eq!(Palette::FLUENT_DARK.accent, rgb(0x60CDFF));
+        assert!(
+            Palette::AFFLUENT.is_light() && !Palette::AFFLUENT_DARK.is_light() && !Palette::NIGHT.is_light()
+        );
+        // the Affluent board's blue (the owner: "it should be that blue we discussed")
+        assert_eq!(Palette::AFFLUENT.accent, rgb(0x005FB8));
+        assert_eq!(Palette::AFFLUENT_DARK.accent, rgb(0x60CDFF));
     }
 
     #[test]
@@ -433,7 +436,7 @@ mod tests {
 
     #[test]
     fn a_file_from_before_the_themes() {
-        // Mica was the default, not a choice: the default now, light or dark
+        // Micah was the default, not a choice: the default now, light or dark
         let old = |preset: &str, accent: &str| {
             format!(
                 r##"{{"preset": "{preset}", "background": "#EEEAE6", "surface": "#FAF8F4",
@@ -441,17 +444,17 @@ mod tests {
                 "attention": "#B7791F"}}"##
             )
         };
-        assert_eq!(parse(&old("mica", "#005FB8")).palette, Palette::FLUENT);
-        assert_eq!(parse(&old("mica", "#C43D18")).palette, Palette::FLUENT);
-        assert_eq!(parse(&old("mica-dark", "#60CDFF")).palette, Palette::FLUENT_DARK);
+        assert_eq!(parse(&old("mica", "#005FB8")).palette, Palette::AFFLUENT);
+        assert_eq!(parse(&old("mica", "#C43D18")).palette, Palette::AFFLUENT);
+        assert_eq!(parse(&old("mica-dark", "#60CDFF")).palette, Palette::AFFLUENT_DARK);
         // a colour chosen by hand stays
         assert_eq!(parse(&old("custom", "#C43D18")).palette.accent, rgb(0xC43D18));
     }
 
     #[test]
     fn a_theme_rounds_its_own_way() {
-        assert_eq!(round(Theme::Fluent, CORNER), 8.0);
-        for square in [Theme::Classic, Theme::Metro] {
+        assert_eq!(round(Theme::Affluent, CORNER), 8.0);
+        for square in [Theme::Classic, Theme::Metronome] {
             assert_eq!(round(square, CORNER), 0.0, "{square:?}");
             assert_eq!(round(square, 2.5), 0.0, "its dots too");
         }
@@ -463,20 +466,20 @@ mod tests {
     #[test]
     fn only_a_flat_bar_is_glass_or_takes_an_apps_colour() {
         let glass: Vec<Theme> = Theme::ALL.into_iter().filter(|t| t.glass()).collect();
-        assert_eq!(glass, [Theme::Fluent]);
+        assert_eq!(glass, [Theme::Affluent]);
         let tinted: Vec<Theme> = Theme::ALL.into_iter().filter(|t| t.bar_takes_tint()).collect();
-        assert_eq!(tinted, [Theme::Fluent, Theme::Metro]);
+        assert_eq!(tinted, [Theme::Affluent, Theme::Metronome]);
     }
 
     #[test]
     fn text_on_a_fill_reads() {
-        // white on the light theme's blue, black on the dark one's light blue (Fluent's text on the accent)
-        assert_eq!(on(Palette::FLUENT.accent), WHITE);
-        assert_eq!(on(Palette::FLUENT_DARK.accent), BLACK);
+        // white on the light theme's blue, black on the dark one's light blue (Affluent's text on the accent)
+        assert_eq!(on(Palette::AFFLUENT.accent), WHITE);
+        assert_eq!(on(Palette::AFFLUENT_DARK.accent), BLACK);
         assert_eq!(on(Palette::NIGHT.accent), WHITE);
-        assert_eq!(on(Palette::FLUENT_DARK.attention), BLACK);
+        assert_eq!(on(Palette::AFFLUENT_DARK.attention), BLACK);
         for fill in
-            [Palette::FLUENT.accent, Palette::FLUENT_DARK.accent, Palette::NIGHT.accent, rgb(0xC43D18)]
+            [Palette::AFFLUENT.accent, Palette::AFFLUENT_DARK.accent, Palette::NIGHT.accent, rgb(0xC43D18)]
         {
             assert!(contrast(on(fill), fill) >= 4.5, "{fill:?}");
         }

@@ -3,7 +3,7 @@
 //!
 //! - **Full**: along the bottom of the screen typed on, ten keys across
 //!   (stacked: the lower screen, the whole of it at first).
-//! - **Split**: where two thumbs have room, the Galaxy Z Fold's split
+//! - **Split**: where two thumbs have room, the Samesung Universe Fold's split
 //!   ([`crate::fkmodel::split_rows`]): on a wide screen (one screen on its
 //!   side, the lower of stacked screens) one keyboard across the width, its
 //!   two blocks against the left and right edges, its background between
@@ -67,6 +67,9 @@ pub struct Panel {
 
 /// The least height (share of the screen's).
 pub const MIN_HEIGHT: f64 = 0.22;
+/// ... and in px: with every row on (numbers or F-keys, the Linux row) a key is still one a
+/// finger hits, not a sliver.
+pub const MIN_KEYS_H: f64 = 200.0;
 /// Full keeps at least this share of the width.
 pub const MIN_WIDTH_SHARE: f64 = 0.45;
 /// The bottom edge lifts it at most this share of the screen.
@@ -215,8 +218,30 @@ pub fn float_size(t: &Tweak, panel_w: f64) -> (f64, f64) {
     (w, (w * FLOAT_ASPECT).round() + crate::fkmodel::BAR_H + GRAB_H)
 }
 
+/// The least height on a screen `panel_h` high (share of it).
+fn least(panel_h: f64) -> f64 {
+    MIN_HEIGHT.max(MIN_KEYS_H / panel_h).min(1.0)
+}
+
 fn height(t: &Tweak, panel_h: f64, bottom: f64) -> f64 {
-    (panel_h * clamp(t.height, MIN_HEIGHT, 1.0)).round().min(panel_h - bottom).max(1.0)
+    (panel_h * clamp(t.height, least(panel_h), 1.0)).round().min(panel_h - bottom).max(1.0)
+}
+
+/// `t` with a floating keyboard where it goes on a screen `pw` x `ph`: all of it clear of the
+/// strip `(edge, depth)` (Folio's taskbar covered its last rows), low in the middle at first.
+pub fn floated(t: &Tweak, (pw, ph): (f64, f64), (edge, depth): (Nav, f64)) -> Tweak {
+    let (left, right) = side_room(edge, depth);
+    let bottom = if edge == Nav::Bottom { depth } else { 0.0 };
+    let (room_w, room_h) = (pw - left - right, ph - bottom);
+    let (w, h) = float_size(t, room_w);
+    let x = if t.fx >= 0.0 { t.fx } else { left + ((room_w - w) / 2.0).round() };
+    let y = if t.fy >= 0.0 { t.fy } else { room_h - h - FLOAT_GAP };
+    Tweak {
+        fx: clamp(x, left, left + room_w - w),
+        fy: clamp(y, 0.0, room_h - h),
+        fw: if t.fw > 0.0 { w } else { t.fw },
+        ..*t
+    }
 }
 
 /// The keyboard's surfaces over the lit `panels`, typing on `focus`, and the
@@ -306,13 +331,14 @@ pub fn surfaces_clear(
         }
     };
     if mode == Mode::Float {
-        let (w, h) = float_size(t, here.w);
-        let x = if t.fx >= 0.0 { t.fx } else { ((here.w - w) / 2.0).round() };
-        let y = if t.fy >= 0.0 { t.fy } else { here.h - h - FLOAT_GAP };
+        let strip = nav_of(&here.name);
+        let t = floated(t, (here.w, here.h), strip);
+        let (left, right) = side_room(strip.0, strip.1);
+        let (w, h) = float_size(&t, here.w - left - right);
         let s = Surface {
             output: here.name.clone(),
-            x: clamp(x, 0.0, here.w - w),
-            y: clamp(y, 0.0, (here.h - h).max(0.0)),
+            x: t.fx,
+            y: t.fy,
             w,
             h,
             part: Part::All,
@@ -414,7 +440,7 @@ pub fn drag(
     let room = pw * (1.0 - MIN_WIDTH_SHARE);
     let (lo, hi) = half_range(ctx);
     match handle {
-        "top" => n.height = clamp((ph * t.height - dy) / ph, MIN_HEIGHT, 1.0),
+        "top" => n.height = clamp((ph * t.height - dy) / ph, least(ph), 1.0),
         "bottom" => n.bottom = clamp(t.bottom - dy, 0.0, ph * MAX_LIFT),
         "left" => n.left = clamp(t.left + dx, 0.0, (room - t.right).max(0.0)),
         "right" => n.right = clamp(t.right - dx, 0.0, (room - t.left).max(0.0)),
@@ -482,7 +508,7 @@ pub enum Preset {
     Night,
     /// Light, the Journal's paper.
     Paper,
-    /// See-through, over the blurred app (Folio's Fluent-like glass).
+    /// See-through, over the blurred app (Folio's Affluent-like glass).
     Glass,
 }
 
@@ -774,6 +800,23 @@ mod tests {
     }
 
     #[test]
+    fn floating_it_stays_clear_of_the_taskbar() {
+        use crate::taskbar::THICK;
+        let t = default_tweak(Context::Book);
+        let (s, _) = surfaces_clear(&book(), None, Mode::Float, &t, |_| (Nav::Bottom, THICK));
+        assert_eq!(s[0].y + s[0].h, 757.0 - THICK - FLOAT_GAP);
+        // dragged under it: kept where it shows, so the next drag starts there
+        let far = Tweak { fx: 9999.0, fy: 9999.0, fw: 400.0, ..t };
+        let kept = floated(&far, (757.0, 538.0), (Nav::Right, THICK));
+        assert_eq!((kept.fx + 400.0, kept.fw), (757.0 - THICK, 400.0));
+        let (s, _) = surfaces_clear(&stacked(), None, Mode::Float, &kept, |_| (Nav::Right, THICK));
+        assert_eq!((s[0].x, s[0].y), (kept.fx, kept.fy));
+        // the strip on the left: its place counts from the screen's edge all the same
+        let (s, _) = surfaces_clear(&stacked(), None, Mode::Float, &t, |_| (Nav::Left, THICK));
+        assert!(s[0].x >= THICK);
+    }
+
+    #[test]
     fn the_handles() {
         let t = Tweak::default();
         let c = Context::Tall;
@@ -793,7 +836,9 @@ mod tests {
             (538.0, 757.0),
         );
         assert_eq!((n.fx, n.fy), (50.0, 120.0));
-        assert_eq!(drag(&t, c, Mode::Full, "top", (0.0, 2000.0), (538.0, 757.0)).height, MIN_HEIGHT);
+        let low = |size: (f64, f64)| drag(&t, c, Mode::Full, "top", (0.0, 2000.0), size).height;
+        assert_eq!(low((538.0, 757.0)), MIN_KEYS_H / 757.0);
+        assert_eq!(low((800.0, 1200.0)), MIN_HEIGHT);
     }
 
     #[test]

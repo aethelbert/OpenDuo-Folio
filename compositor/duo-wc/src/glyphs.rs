@@ -16,12 +16,12 @@ use crate::look::Theme;
 fn text_files(theme: Theme) -> [&'static str; 3] {
     [
         match theme {
-            // Segoe UI, Fluent's own, is Microsoft's and cannot come along: Open Sans, by the
-            // same designer, is the nearest there is in Debian
-            Theme::Fluent | Theme::Metro => OPEN_SANS,
+            // The font of the original is not free to ship: Open Sans, by the same designer, is
+            // the nearest there is in Debian
+            Theme::Affluent | Theme::Metronome => OPEN_SANS,
             Theme::Skeuomorphic => "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             Theme::Neumorphic => "/usr/share/fonts/truetype/manrope/Manrope-Medium.ttf",
-            Theme::Courier => INTER,
+            Theme::Currier => INTER,
             Theme::Classic => "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf",
             Theme::Ink => "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
         },
@@ -31,17 +31,17 @@ fn text_files(theme: Theme) -> [&'static str; 3] {
 }
 
 /// The files of a theme's display type (the date, "No open apps"): the text's family, heavier or
-/// lighter; only the Courier booklet has a book face for it (the owner, 2026-12-13, of the serif
+/// lighter; only the Currier booklet has a book face for it (the owner, 2026-12-13, of the serif
 /// everywhere: "nice, but a bit jarring").
 fn display_files(theme: Theme) -> [&'static str; 3] {
     [
         match theme {
-            Theme::Fluent => "/usr/share/fonts/truetype/open-sans/OpenSans-Semibold.ttf",
+            Theme::Affluent => "/usr/share/fonts/truetype/open-sans/OpenSans-Semibold.ttf",
             Theme::Skeuomorphic => "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             Theme::Neumorphic => "/usr/share/fonts/truetype/manrope/Manrope-Bold.ttf",
-            Theme::Courier => "/usr/share/fonts/opentype/ebgaramond/EBGaramond12-Regular.otf",
+            Theme::Currier => "/usr/share/fonts/opentype/ebgaramond/EBGaramond12-Regular.otf",
             Theme::Classic => "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
-            Theme::Metro => "/usr/share/fonts/truetype/open-sans/OpenSans-Light.ttf",
+            Theme::Metronome => "/usr/share/fonts/truetype/open-sans/OpenSans-Light.ttf",
             Theme::Ink => "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf",
         },
         INTER,
@@ -74,8 +74,8 @@ pub fn text(theme: Theme) -> Type {
 /// The theme's display type.
 pub fn display(theme: Theme) -> Type {
     let size = match theme {
-        Theme::Courier => 1.0, // a book face looks small for its size; the sizes are its own
-        Theme::Metro => 1.0,   // large and light
+        Theme::Currier => 1.0,   // a book face looks small for its size; the sizes are its own
+        Theme::Metronome => 1.0, // large and light
         Theme::Ink => 0.72,
         Theme::Classic => 0.78,
         _ => 0.82,

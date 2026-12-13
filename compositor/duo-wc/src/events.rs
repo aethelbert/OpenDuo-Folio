@@ -142,6 +142,17 @@ pub struct WindowSummary {
     pub placement: Placement,
     /// Set aside (home): not shown, still running.
     pub minimized: bool,
+    /// Room for a desktop page: it spans both panels, also while Folio's keyboard holds it on
+    /// one, or it is on an external display (crate::webhost, for the browsers).
+    pub wide: bool,
+}
+
+/// [`WindowSummary::wide`] of a window at `placement`, `held` there by the keyboard though it spans.
+pub fn wide(placement: &Placement, held: bool) -> bool {
+    match placement {
+        Placement::Span => true,
+        Placement::Output(name) => held || crate::extout::is_external(name),
+    }
 }
 
 /// What subscribers may act on.
@@ -339,6 +350,7 @@ mod tests {
                 title: Some("foot".into()),
                 placement: Placement::Output("DSI-1".into()),
                 minimized: false,
+                wide: false,
             }],
             splits: Vec::new(),
             fullscreen: Vec::new(),
@@ -368,6 +380,16 @@ mod tests {
             displays: crate::mirror::Summary::default(),
             taskbar: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn a_window_is_wide_where_a_desktop_page_fits() {
+        let on = |name: &str| Placement::Output(name.into());
+        assert!(wide(&Placement::Span, false));
+        assert!(!wide(&on("DSI-1"), false));
+        // typed in, stacked: the keyboard holds it on the upper panel, it spans all the same
+        assert!(wide(&on("DSI-2"), true));
+        assert!(wide(&on("HDMI-A-1"), false), "a monitor");
     }
 
     #[test]

@@ -417,7 +417,7 @@ pub struct ZoneStyle {
     pub preview_fill: f32,
     pub preview_edge: f32,
     /// At rest a neutral frosted panel (white) rather than the accent; the
-    /// landing preview's hairline white too (Windows 11's snap zones).
+    /// landing preview's hairline white too (Doors 11's snap zones).
     pub neutral: bool,
     /// A soft accent glow under a targeted pad (its opacity; 0: none).
     pub glow: f32,
@@ -445,7 +445,7 @@ pub const ZONE_CLASSIC: ZoneStyle = ZoneStyle {
     preview_shadow: 0.0,
 };
 
-/// Folio's, after Windows 11's snap zones (Fluent): a quiet frosted panel at
+/// Folio's, after Doors 11's snap zones (Affluent): a quiet frosted panel at
 /// rest (a white wash, a lighter hairline, 8 px corners) that lifts in the
 /// accent with a soft glow when a window is over it; the landing preview an
 /// accent-tinted panel with a white hairline on a soft shadow.

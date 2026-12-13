@@ -959,7 +959,7 @@ class Appearance(unittest.TestCase):
     def test_light_by_default_as_the_interface_is(self):
         from duosettings import appearance as ap
 
-        # the default theme (Fluent) is light: so are the apps, Outlook on Android included
+        # the default theme (Affluent) is light: so are the apps, Outlook on Android included
         self.assertEqual(ap.DEFAULT["mode"], "light")
         self.assertEqual(ap.load("/nonexistent/appearance.conf")["mode"], "light")
 
@@ -1050,7 +1050,7 @@ class Appearance(unittest.TestCase):
                 return cp.load(tool.COLOURS).scheme
 
             try:
-                for theme in ("fluent", "classic"):
+                for theme in ("affluent", "classic"):
                     look = cp.load(tool.COLOURS)
                     look.theme = theme
                     cp.save(look, tool.COLOURS)

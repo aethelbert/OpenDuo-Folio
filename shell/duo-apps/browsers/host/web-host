@@ -1,0 +1,4 @@
+#!/bin/sh
+# Started by Firefox or Chromium for the extension beside this (a native messaging host has no
+# arguments of its own): duo-wc's helper tells it which windows are spanned.
+exec /usr/local/bin/duo-wc --web-host "$@"

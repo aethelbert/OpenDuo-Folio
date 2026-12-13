@@ -9,7 +9,7 @@ The owner could see the app behind the keyboard under its space bar (their
 saved 37 px lift moved the whole keyboard up), wants to set how far the keys
 sit from the screen's sides, uses the phone as a Linux computer (Ctrl, Alt,
 Super, Esc, function keys), and wants the keyboard themable with an optional
-Fluent-like blur in Folio's design language. Performance matters: everything
+Affluent-like blur in Folio's design language. Performance matters: everything
 stays in duo-wc, in Rust, on the GPU.
 
 ## Approaches

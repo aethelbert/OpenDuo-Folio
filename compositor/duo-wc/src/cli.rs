@@ -35,6 +35,9 @@ pub enum Early {
     Help,
     /// Print the version.
     Version,
+    /// Tell the browser that started this about its windows ([`crate::webhost`]), with the
+    /// arguments it gave.
+    WebHost(Vec<String>),
 }
 
 /// Parse the arguments, without the program name.
@@ -64,6 +67,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<(Options, Option
             }
             "-h" | "--help" => return Ok((options, Some(Early::Help))),
             "-V" | "--version" => return Ok((options, Some(Early::Version))),
+            "--web-host" => return Ok((options, Some(Early::WebHost(args.collect())))),
             "--config" => options.config = Some(value("--config")?.into()),
             "--hinge-gap" => {
                 let word = value("--hinge-gap")?;
@@ -106,6 +110,8 @@ Usage: duo-wc [OPTIONS] [-- COMMAND [ARGS...]]
   --config PATH        read PATH instead of /etc/duo-wc/duo-wc.conf
   --hinge-gap on|off   start with the hinge gap on (default) or off
   --scale N            output scale, 1..4, fractional allowed (default 2.5)
+  --web-host ARGS...   tell the browser that started this which of its windows are spanned
+                       (its native messaging: shell/duo-apps/browsers)
   -- COMMAND           start COMMAND once the compositor is up, stop when it exits
   -h, --help           print this
   -V, --version        print the version
@@ -114,6 +120,13 @@ Usage: duo-wc [OPTIONS] [-- COMMAND [ARGS...]]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browser_starts_its_helper() {
+        let (_, early) = parse_args(&["--web-host", "/x/org.duo2os.web.json", "@duo2-web"]).unwrap();
+        let args = vec!["/x/org.duo2os.web.json".to_owned(), "@duo2-web".to_owned()];
+        assert_eq!(early, Some(Early::WebHost(args)));
+    }
 
     fn parse_args(args: &[&str]) -> Result<(Options, Option<Early>), String> {
         parse(args.iter().map(|a| (*a).to_owned()))

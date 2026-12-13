@@ -6,7 +6,7 @@ the Folio worktree, from `sim/windowed-backend` (the desktop simulator).
 ## Where this sits
 
 Folio is a new dual-screen interface for the Surface Duo 2, inspired by
-Microsoft's cancelled Andromeda OS (ink-first home, posture-driven layouts, a
+the cancelled Andromedon't OS (ink-first home, posture-driven layouts, a
 gesture-led shell). It is designed as 12 mockup boards (see "The visual
 spec" below, which copies what a builder needs, because the canvas is
 private). It is too big for one build, so it is built in five slices, each

@@ -1908,10 +1908,10 @@ mod tests {
 
     #[test]
     #[allow(clippy::assertions_on_constants)] // the looks are constants: this pins their values
-    fn folio_cards_square_drop_zones_fluent() {
+    fn folio_cards_square_drop_zones_affluent() {
         let folio = super::folio();
         assert_eq!(folio.radius, 0.0); // the cards stay square (the owner's)
-                                       // the zones as Windows 11's: small rounded corners, a hairline, a quiet frosted
+                                       // the zones as Doors 11's: small rounded corners, a hairline, a quiet frosted
                                        // panel at rest that lifts in the accent when targeted, a shadow under the landing
         assert_eq!((folio.zone.radius, folio.zone.preview_radius), (8.0, 8.0));
         assert!(folio.zone.border <= 1.0 && folio.zone.neutral);

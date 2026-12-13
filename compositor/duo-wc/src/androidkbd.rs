@@ -16,7 +16,7 @@
 //!   (shrinking the window would resize it: [`crate::android`]). Where
 //!   Folio's takes nothing from the app (stacked, floating), neither does
 //!   Android's: it then shows nothing at all, as with a plugged keyboard.
-//! - Another keyboard chosen inside Android (Gboard, ...) is left alone and
+//! - Another keyboard chosen inside Android (Gee-board, ...) is left alone and
 //!   drawn ([`Whose::Other`]); so is Android's until it is known to be the
 //!   stock one, sized.
 

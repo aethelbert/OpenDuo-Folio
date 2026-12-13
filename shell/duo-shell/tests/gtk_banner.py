@@ -75,7 +75,9 @@ def main():
         card = notifications.card(n, None, None, None, up=True, css="banner-card")
         least, natural, *_ = card.measure(Gtk.Orientation.HORIZONTAL, -1)
         if natural > ROOM:
-            failures.append("%s: it asks for %d px of %d (at least %d)" % (what, natural, ROOM, least))
+            failures.append(
+                "%s: it asks for %d px of %d (at least %d)" % (what, natural, ROOM, least)
+            )
         if what == "a long body":
             texts = {w.get_text(): w for w in labels(card)}
             for text in ("Mail", LONG):

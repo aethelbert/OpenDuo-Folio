@@ -3459,11 +3459,13 @@ impl DuoWc {
             .filter(|w| !self.is_accessory(w))
             .map(|w| {
                 let (app_id, title) = app_id_and_title(w);
+                let (id, placement) = (window_data(w).id, window_data(w).placement.borrow().clone());
                 WindowSummary {
-                    id: window_data(w).id,
+                    id,
                     app_id,
                     title,
-                    placement: window_data(w).placement.borrow().clone(),
+                    wide: crate::events::wide(&placement, self.osk_holds_span(id)),
+                    placement,
                     minimized: self.is_minimized(w),
                 }
             })

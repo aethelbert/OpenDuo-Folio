@@ -35,6 +35,9 @@ done
 install -D -m 0644 dbus-services/org.gnome.clocks.service \
     /usr/local/share/dbus-1/services/org.gnome.clocks.service
 
+# Firefox and Chromium: phone pages on one screen, desktop pages across both.
+sh browsers/install-files.sh
+
 # Defaults (GNOME Software, weather units).
 install -m 0644 91_duo2-os-apps.gschema.override /usr/share/glib-2.0/schemas/
 glib-compile-schemas /usr/share/glib-2.0/schemas

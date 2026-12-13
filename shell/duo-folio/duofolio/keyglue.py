@@ -22,7 +22,7 @@ SUGGESTIONS = 3
 
 
 class Words:
-    """Suggestions as SwiftKey's strip: the word being typed completed, the most used first,
+    """Suggestions as SwiftQuay's strip: the word being typed completed, the most used first,
     the usual followers of the word before it first of all; after a space, the usual next
     words. Nothing when the statistics are not there."""
 

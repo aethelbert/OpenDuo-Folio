@@ -88,15 +88,15 @@ def skins(theme: str, c: dict) -> dict:
     made = {
         "skeuomorphic": _skeuomorphic,
         "neumorphic": _neumorphic,
-        "courier": _courier,
+        "currier": _currier,
         "classic": _classic,
-        "metro": _metro,
+        "metronome": _metronome,
         "ink": _ink,
-    }.get(theme, _fluent)(c)
+    }.get(theme, _affluent)(c)
     return dict(zip(SKINS, made, strict=True))
 
 
-def _fluent(c: dict) -> tuple:
+def _affluent(c: dict) -> tuple:
     """Flat, a thin edge, the lower one of what one presses a little darker."""
     edge = "1px solid %(edge)s" % c
     pressable = edge + "; border-bottom-color: %(lo)s" % c
@@ -148,7 +148,7 @@ def _neumorphic(c: dict) -> tuple:
     )
 
 
-def _courier(c: dict) -> tuple:
+def _currier(c: dict) -> tuple:
     """Paper on paper: a thin edge, and what is pressed lies there like a card."""
     edge = "1px solid %(edge)s" % c
     lies = "0 1px 2px rgba(0, 0, 0, 0.16)"
@@ -184,7 +184,7 @@ def _classic(c: dict) -> tuple:
     )
 
 
-def _metro(c: dict) -> tuple:
+def _metronome(c: dict) -> tuple:
     """Flat, and nothing else."""
     return (
         _css(c["face"], c["text"]),

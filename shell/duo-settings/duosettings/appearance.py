@@ -14,7 +14,7 @@ tests/test_settings.py). The choice is ~/.config/duo2/appearance.conf;
 - Android (Waydroid): its night mode (`cmd uimode night`), through the root
   helper duo2-android-task, while Android runs (and at its next start).
 - the interface itself: its theme's light or dark colours (colourprefs.py).
-Light by default, as Folio's default theme (Fluent) is, so an Android app such as
+Light by default, as Folio's default theme (Affluent) is, so an Android app such as
 Outlook looks like the interface round it.
 """
 

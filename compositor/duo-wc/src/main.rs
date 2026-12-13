@@ -20,6 +20,7 @@ fn main() -> Result<()> {
             println!("duo-wc {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        Some(duo_wc::cli::Early::WebHost(args)) => return duo_wc::webhost::run(&args),
         None => {}
     }
 

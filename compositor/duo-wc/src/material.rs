@@ -89,12 +89,12 @@ pub fn make(theme: Theme, p: &Palette, b: Described) -> Made {
     }
     let light = p.is_light();
     match theme {
-        Theme::Fluent => fluent(&mut m.face, b.skin, light),
+        Theme::Affluent => affluent(&mut m.face, b.skin, light),
         Theme::Skeuomorphic => skeuomorphic(&mut m, &b, light),
         Theme::Neumorphic => neumorphic(&mut m, &b, light),
-        Theme::Courier => courier(&mut m, &b, light),
+        Theme::Currier => currier(&mut m, &b, light),
         Theme::Classic => classic(&mut m.face, &b, p),
-        Theme::Metro => m.face = plain(theme, &Described { edge: None, ..b }),
+        Theme::Metronome => m.face = plain(theme, &Described { edge: None, ..b }),
         Theme::Ink => {
             let edge = match b.skin {
                 Skin::Sheet => Some((2.0, p.text)),
@@ -117,9 +117,9 @@ fn light(colour: Rgb, amount: f32) -> [f32; 4] {
     crate::look::rgba(colour, amount)
 }
 
-/// Fluent's one light: the lower edge of what one presses a little darker, the upper one a little
+/// Affluent's one light: the lower edge of what one presses a little darker, the upper one a little
 /// lighter in the dark.
-fn fluent(face: &mut RoundedBox, skin: Skin, is_light: bool) {
+fn affluent(face: &mut RoundedBox, skin: Skin, is_light: bool) {
     if matches!(skin, Skin::Button | Skin::On) {
         face.finish = Finish {
             hi: light(WHITE, if is_light { 0.0 } else { 0.08 }),
@@ -219,7 +219,7 @@ fn neumorphic(m: &mut Made, b: &Described, is_light: bool) {
 }
 
 /// Paper: a grain, a thin edge, and what is pressed lies on it like a card.
-fn courier(m: &mut Made, b: &Described, is_light: bool) {
+fn currier(m: &mut Made, b: &Described, is_light: bool) {
     if matches!(b.skin, Skin::Bar | Skin::Sheet) {
         m.face.finish.grain = if is_light { -0.02 } else { -0.016 };
     }
@@ -280,10 +280,10 @@ fn thrown(rect: Rect, radius: f64, by: (f64, f64), soft: f64, colour: Rgb, amoun
 /// How much of a shadow the design has the theme shows.
 pub fn shadow(theme: Theme) -> f32 {
     match theme {
-        Theme::Fluent | Theme::Neumorphic => 1.0,
+        Theme::Affluent | Theme::Neumorphic => 1.0,
         Theme::Skeuomorphic => 1.7,
-        Theme::Courier => 0.8,
-        Theme::Classic | Theme::Metro | Theme::Ink => 0.0,
+        Theme::Currier => 0.8,
+        Theme::Classic | Theme::Metronome | Theme::Ink => 0.0,
     }
 }
 
@@ -301,7 +301,7 @@ pub fn engraved(theme: Theme, colour: Rgb) -> Option<(f64, Rgb, f32)> {
 /// A title's ground and its text.
 pub fn title(theme: Theme, p: &Palette) -> (Rgb, Rgb) {
     match theme {
-        Theme::Classic | Theme::Metro => (p.accent, crate::look::on(p.accent)),
+        Theme::Classic | Theme::Metronome => (p.accent, crate::look::on(p.accent)),
         _ => (p.surface, p.text),
     }
 }
@@ -338,24 +338,24 @@ mod tests {
     }
 
     fn made(theme: Theme, skin: Skin) -> Made {
-        let p = Palette::FLUENT;
+        let p = Palette::AFFLUENT;
         make(theme, &p, boxed(skin, if skin == Skin::On { p.accent } else { p.raised }))
     }
 
     #[test]
-    fn fluent_is_what_the_views_describe() {
-        let m = made(Theme::Fluent, Skin::Button);
+    fn affluent_is_what_the_views_describe() {
+        let m = made(Theme::Affluent, Skin::Button);
         assert!(m.under.is_empty(), "flat");
         assert_eq!((m.face.radius, m.face.border), (8.0, 1.0));
         assert_eq!((m.face.finish.gloss, m.face.finish.grain, m.face.finish.shade), (0.0, 0.0, [0.0, 0.0]));
-        // Fluent's one light: a button's lower edge is a little darker
+        // Affluent's one light: a button's lower edge is a little darker
         assert!(m.face.finish.lo[3] > 0.0 && m.face.finish.lo[3] < 0.25 && !m.face.finish.slanted);
     }
 
     #[test]
     fn a_mark_is_a_mark_in_every_theme() {
         for theme in Theme::ALL {
-            let m = make(theme, &Palette::FLUENT, Described { edge: None, ..boxed(Skin::Plain, [0.5; 3]) });
+            let m = make(theme, &Palette::AFFLUENT, Described { edge: None, ..boxed(Skin::Plain, [0.5; 3]) });
             assert!(m.under.is_empty(), "{theme:?}");
             assert_eq!(m.face.finish, Finish::default(), "{theme:?}");
             assert_eq!(m.face.radius, round(theme, CORNER));
@@ -396,7 +396,7 @@ mod tests {
         // a small thing throws less far than a large one
         let small = make(
             Theme::Neumorphic,
-            &Palette::FLUENT,
+            &Palette::AFFLUENT,
             Described { rect: Rect::new(0.0, 0.0, 16.0, 16.0), ..boxed(Skin::Knob, [1.0; 3]) },
         );
         assert!(small.under[0].soft < m.under[0].soft);
@@ -410,29 +410,29 @@ mod tests {
         assert_eq!(button.under.len(), 1);
         assert!(made(Theme::Skeuomorphic, Skin::On).face.finish.gloss > button.face.finish.gloss);
         assert!(made(Theme::Skeuomorphic, Skin::Sheet).face.finish.grain > 0.0, "linen");
-        assert!(made(Theme::Courier, Skin::Sheet).face.finish.grain < 0.0, "paper");
+        assert!(made(Theme::Currier, Skin::Sheet).face.finish.grain < 0.0, "paper");
     }
 
     #[test]
     fn the_flat_ones_have_no_light_at_all() {
         for skin in [Skin::Bar, Skin::Sheet, Skin::Card, Skin::Button, Skin::On, Skin::Well, Skin::Knob] {
-            let m = made(Theme::Metro, skin);
+            let m = made(Theme::Metronome, skin);
             assert!(m.under.is_empty() && m.face.border == 0.0 && m.face.finish == Finish::default());
             let i = made(Theme::Ink, skin);
             assert!(i.under.is_empty() && i.face.finish == Finish::default());
             // the pen draws round what is not filled in
-            let outlined = i.face.border >= 1.0 && i.face.edge[..3] == Palette::FLUENT.text;
+            let outlined = i.face.border >= 1.0 && i.face.edge[..3] == Palette::AFFLUENT.text;
             assert_eq!(outlined, !matches!(skin, Skin::On | Skin::Bar | Skin::Knob), "{skin:?}");
         }
-        assert_eq!([Theme::Classic, Theme::Metro, Theme::Ink].map(shadow), [0.0; 3]);
-        assert_eq!(shadow(Theme::Fluent), 1.0);
+        assert_eq!([Theme::Classic, Theme::Metronome, Theme::Ink].map(shadow), [0.0; 3]);
+        assert_eq!(shadow(Theme::Affluent), 1.0);
     }
 
     #[test]
     fn a_see_through_box_throws_no_more_than_it_shows() {
         let d = Described { alpha: 0.3, ..boxed(Skin::Button, [1.0; 3]) };
-        let full = make(Theme::Neumorphic, &Palette::FLUENT, boxed(Skin::Button, [1.0; 3]));
-        let faint = make(Theme::Neumorphic, &Palette::FLUENT, d);
+        let full = make(Theme::Neumorphic, &Palette::AFFLUENT, boxed(Skin::Button, [1.0; 3]));
+        let faint = make(Theme::Neumorphic, &Palette::AFFLUENT, d);
         assert_eq!(full.under.len(), 2);
         for (a, b) in full.under.iter().zip(&faint.under) {
             assert!((b.fill[3] - a.fill[3] * 0.3).abs() < 1e-5);
@@ -452,11 +452,11 @@ mod tests {
     #[test]
     fn a_title_reads_on_its_ground() {
         for theme in Theme::ALL {
-            let (ground, text) = title(theme, &Palette::FLUENT);
+            let (ground, text) = title(theme, &Palette::AFFLUENT);
             assert!(contrast(ground, text) >= 4.5, "{theme:?}");
         }
         // a title bar, as it was
-        assert_eq!(title(Theme::Classic, &Palette::FLUENT).0, Palette::FLUENT.accent);
-        assert_eq!(title(Theme::Fluent, &Palette::FLUENT).0, Palette::FLUENT.surface);
+        assert_eq!(title(Theme::Classic, &Palette::AFFLUENT).0, Palette::AFFLUENT.accent);
+        assert_eq!(title(Theme::Affluent, &Palette::AFFLUENT).0, Palette::AFFLUENT.surface);
     }
 }

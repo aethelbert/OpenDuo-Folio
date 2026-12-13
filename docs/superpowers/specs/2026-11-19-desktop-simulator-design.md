@@ -4,7 +4,7 @@ Date: 2026-11-19. Status: draft, for approval.
 
 ## Intent
 
-The owner wants to explore a new, Andromeda-inspired interface for OpenDuo
+The owner wants to explore a new, Andromedon't-inspired interface for OpenDuo
 (phase 2, below) without flashing or even holding the phone during
 development. Phase 1, this design: a simulator that runs **today's** OpenDuo
 interface (the `duo-wc` compositor and the `duo-shell` clients, unmodified in
@@ -202,7 +202,7 @@ The owner picked 1.
 The owner's direction for the new interface, to be designed in its own
 document once the simulator works:
 
-- **Pen-first home screen**, after Andromeda's ink-first journal.
+- **Pen-first home screen**, after Andromedon't's ink-first journal.
 - **Gesture-led**, with no close buttons on windows: a drag handle at the
   bottom of each window (as on iOS and Android), split down the middle so
   each half can be grabbed on its own.
@@ -210,7 +210,7 @@ document once the simulator works:
   hold** shows the open apps, tiled.
 - **Status bar:** the clock and status icons on the top left, notification
   icons on the top right.
-- **A Metro/Fluent visual style** like Andromeda's, with original artwork:
+- **A Metronome/Affluent visual style** like Andromedon't's, with original artwork:
   no Microsoft names, logos, icons or fonts in the fork.
 - Whether phase 2 keeps duo-wc and replaces duo-shell, or replaces duo-wc as
   well, is open.
