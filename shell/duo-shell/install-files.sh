@@ -31,6 +31,9 @@ install -d "$L.new/icons/hicolor/symbolic/apps"
 install -m 0644 icons/hicolor/symbolic/apps/*.svg "$L.new/icons/hicolor/symbolic/apps/"
 python3 -I gen-protocols.py "$L.new/protocols"
 find "$L.new" -name __pycache__ -prune -exec rm -rf {} +
+# Compiled here, once: the programs run as the user, who cannot write in this directory, so
+# without this every start compiled all of it again.
+python3 -I -m compileall -q -s "$L.new" -p "$L" "$L.new" || echo "duo-shell: not compiled" >&2
 rm -rf "$L.old"
 [ -d "$L" ] && mv "$L" "$L.old"
 mv "$L.new" "$L"

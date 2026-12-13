@@ -582,6 +582,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
 ### Fixed
 
+- Slow starts: Android stays (frozen, no CPU) for an hour after its last
+  window instead of 5 minutes, less when memory is short, so the next app does
+  not wait ~14 s for it; Settings, the Journal and the shell are compiled when
+  they are installed, not at every start; duo-wc logs how long each app takes
+  to its first picture. The likely main cause is in the kernel (nothing asks
+  for faster memory when the CPUs need it): a device-tree draft,
+  `kernel/drafts/memory/`, builds and is not tried yet
+  (docs/hardware/app-starts.md). Host tests only, not tried on a phone.
+- Settings > Android apps > Google Play: registers this Android with the
+  owner's Google account, which ends "This device isn't Play Protect
+  certified". Apps that ask for Play Integrity's device proof still refuse
+  (docs/hardware/android.md). Not tried on a phone.
 - Folio: the swipe in from the absolute bottom starts after 20 px instead of
   48 and takes a thumb's arc (up to ~53 degrees off straight in); on the
   taskbar one at an angle did nothing at all. A quick flick always goes home,

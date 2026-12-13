@@ -1554,6 +1554,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             state.launch_hint = Some(crate::state::LaunchHint {
                 output: output.clone(),
                 until: std::time::Instant::now() + timeout,
+                since: std::time::Instant::now(),
             });
             Ok(serde_json::json!({ "output": output, "timeout_ms": timeout.as_millis() as u64 }))
         }

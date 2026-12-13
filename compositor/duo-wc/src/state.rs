@@ -311,6 +311,18 @@ pub struct LaunchHint {
     pub output: String,
     /// Until when the hint holds.
     pub until: Instant,
+    /// When the app was started (the log's `first picture`).
+    pub since: Instant,
+}
+
+/// How long the app `app` (its desktop file's name) may take to its window: an Android one waits
+/// for all of Android when nothing of it runs (~14 s).
+pub fn launch_wait(app: &str) -> Duration {
+    if app.to_ascii_lowercase().starts_with("waydroid") {
+        Duration::from_secs(40)
+    } else {
+        LAUNCH_HINT_DEFAULT
+    }
 }
 
 /// A touch held at a panel edge until it is clear whether it is a swipe

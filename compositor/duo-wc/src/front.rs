@@ -90,6 +90,14 @@ mod tests {
     }
 
     #[test]
+    fn an_android_app_may_take_all_of_androids_start() {
+        use crate::state::{launch_wait, LAUNCH_HINT_DEFAULT};
+        assert_eq!(launch_wait("org.gnome.Nautilus.desktop"), LAUNCH_HINT_DEFAULT);
+        assert!(launch_wait("waydroid.com.example.app.desktop").as_secs() >= 30);
+        assert!(launch_wait("Waydroid.desktop").as_secs() >= 30);
+    }
+
+    #[test]
     fn a_waiting_hint_says_where_a_running_app_goes() {
         // Launched again from DSI-1 while its window is on DSI-2.
         assert_eq!(

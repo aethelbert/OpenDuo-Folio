@@ -20,6 +20,8 @@ install -m 0644 lxc-duo2.conf /etc/duo2/waydroid/lxc.conf
 install -m 0644 waydroid.seccomp /etc/duo2/waydroid/waydroid.seccomp
 install -m 0644 firewall.nft /etc/duo2/waydroid/firewall.nft
 [ -e /etc/duo2/waydroid.conf ] || install -m 0644 waydroid.conf /etc/duo2/waydroid.conf
+# The default until 2026-12-13: Android started anew for nearly every app.
+sed -i 's/^IDLE_MIN=5$/IDLE_MIN=60/' /etc/duo2/waydroid.conf
 rm -f /etc/apparmor.d/duo2-waydroid
 install -m 0644 apparmor/lxc-duo2-waydroid /etc/apparmor.d/lxc-duo2-waydroid
 install -d /etc/apt/apt.conf.d

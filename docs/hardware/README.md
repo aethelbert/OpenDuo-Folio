@@ -8,6 +8,7 @@ not tested, the note says so. Status tables are in the top-level
 
 | Note | Covers |
 |---|---|
+| [app-starts.md](app-starts.md) | why apps start slowly from cold: memory speed, Android, how to measure |
 | [audio.md](audio.md) | speakers, microphones, UCM, 24-bit PCM, call audio |
 | [boot.md](boot.md) | seamless boot, early display from the initramfs, read-only ESP |
 | [camera.md](camera.md) | the four sensors, libcamera, orientation and colour |

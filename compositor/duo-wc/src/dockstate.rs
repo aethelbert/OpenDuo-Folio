@@ -819,9 +819,11 @@ impl DuoWc {
     /// launch`), with an activation token and the launch hint for `output`; `what` for the log.
     fn launch_desktop_file(&mut self, path: &std::path::Path, output: &str, what: &str) {
         let token = self.activation_state.create_external_token(None).0.clone();
+        let since = Instant::now();
         self.launch_hint = Some(crate::state::LaunchHint {
             output: output.to_owned(),
-            until: Instant::now() + Duration::from_secs(10),
+            until: since + crate::state::launch_wait(what),
+            since,
         });
         let spawned = std::process::Command::new(LAUNCHER)
             .arg(path)

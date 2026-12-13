@@ -14,6 +14,9 @@ install -d "$L.new/duosettings"
 install -m 0755 duo-settings duo-settings-helper duo-settings-qmi duo-voicemail duo-appearance "$L.new/"
 install -m 0644 duosettings/*.py "$L.new/duosettings/"
 [ -f touch-calib.py ] && install -m 0644 touch-calib.py "$L.new/touch-calib.py"
+# Compiled here, once: the programs run as the user, who cannot write in this directory, so
+# without this every start compiled all of it again.
+python3 -I -m compileall -q -s "$L.new" -p "$L" "$L.new" || echo "duo-settings: not compiled" >&2
 rm -rf "$L.old"
 [ -d "$L" ] && mv "$L" "$L.old"
 mv "$L.new" "$L"

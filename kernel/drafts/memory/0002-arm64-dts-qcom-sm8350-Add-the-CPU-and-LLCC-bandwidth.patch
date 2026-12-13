@@ -1,0 +1,143 @@
+From 8fedc4c0987f53010ab6786433d95f86856d4d98 Mon Sep 17 00:00:00 2001
+From: aethelbert <32116930+aethelbert@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:22:47 +1100
+Subject: [PATCH 2/2] arm64: dts: qcom: sm8350: Add the CPU and LLCC bandwidth
+ monitors
+
+Nothing votes for the memory traffic of the CPUs on SM8350: they have no
+interconnect path, no OPP table with bandwidths and no bandwidth monitor.
+While the interconnect providers wait for sync_state the memory runs at
+its maximum, so this does not show on a board whose sync_state never
+completes. Once it does, the LLCC and the DDR are left with the keepalive
+minimum of SH0 and MC0 plus whatever the display and the storage vote,
+however much the CPUs read.
+
+Add the two monitors, as on SM8250, whose blocks are at the same addresses
+with the same interrupts. The operating points are the downstream Lahaina
+ones (llcc_bw_opp_table, ddr_bw_opp_table; the LPDDR4X-only 1353 and
+2133 MHz are left out, as on SM8250).
+
+Assisted-by: Claude:claude-opus-5-5
+---
+ arch/arm64/boot/dts/qcom/sm8350.dtsi | 105 +++++++++++++++++++++++++++
+ 1 file changed, 105 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8350.dtsi b/arch/arm64/boot/dts/qcom/sm8350.dtsi
+index 3679c2e69..2ba2ef9bc 100644
+--- a/arch/arm64/boot/dts/qcom/sm8350.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8350.dtsi
+@@ -2764,6 +2764,111 @@ usb_2_qmpphy: phy@88eb000 {
+ 				      "phy_phy";
+ 		};
+ 
++		pmu@9091000 {
++			compatible = "qcom,sm8350-llcc-bwmon", "qcom,sc7280-llcc-bwmon";
++			reg = <0 0x09091000 0 0x1000>;
++
++			interrupts = <GIC_SPI 81 IRQ_TYPE_LEVEL_HIGH>;
++
++			interconnects = <&mc_virt MASTER_LLCC QCOM_ICC_TAG_ACTIVE_ONLY
++					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ACTIVE_ONLY>;
++
++			operating-points-v2 = <&llcc_bwmon_opp_table>;
++
++			llcc_bwmon_opp_table: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-800000 {
++					opp-peak-kBps = <(200 * 4 * 1000)>;
++				};
++
++				opp-1804000 {
++					opp-peak-kBps = <(451 * 4 * 1000)>;
++				};
++
++				opp-2188000 {
++					opp-peak-kBps = <(547 * 4 * 1000)>;
++				};
++
++				opp-2724000 {
++					opp-peak-kBps = <(681 * 4 * 1000)>;
++				};
++
++				opp-3072000 {
++					opp-peak-kBps = <(768 * 4 * 1000)>;
++				};
++
++				opp-4068000 {
++					opp-peak-kBps = <(1017 * 4 * 1000)>;
++				};
++
++				opp-6220000 {
++					opp-peak-kBps = <(1555 * 4 * 1000)>;
++				};
++
++				opp-6832000 {
++					opp-peak-kBps = <(1708 * 4 * 1000)>;
++				};
++
++				opp-8368000 {
++					opp-peak-kBps = <(2092 * 4 * 1000)>;
++				};
++
++				/* LPDDR5 */
++				opp-10944000 {
++					opp-peak-kBps = <(2736 * 4 * 1000)>;
++				};
++
++				opp-12784000 {
++					opp-peak-kBps = <(3196 * 4 * 1000)>;
++				};
++			};
++		};
++
++		pmu@90b6400 {
++			compatible = "qcom,sm8350-cpu-bwmon", "qcom,sdm845-bwmon";
++			reg = <0 0x090b6400 0 0x600>;
++
++			interrupts = <GIC_SPI 581 IRQ_TYPE_LEVEL_HIGH>;
++
++			interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++					 &gem_noc SLAVE_LLCC QCOM_ICC_TAG_ACTIVE_ONLY>;
++
++			operating-points-v2 = <&cpu_bwmon_opp_table>;
++
++			cpu_bwmon_opp_table: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-2400000 {
++					opp-peak-kBps = <(150 * 16 * 1000)>;
++				};
++
++				opp-4800000 {
++					opp-peak-kBps = <(300 * 16 * 1000)>;
++				};
++
++				opp-7456000 {
++					opp-peak-kBps = <(466 * 16 * 1000)>;
++				};
++
++				opp-9600000 {
++					opp-peak-kBps = <(600 * 16 * 1000)>;
++				};
++
++				opp-12896000 {
++					opp-peak-kBps = <(806 * 16 * 1000)>;
++				};
++
++				opp-14928000 {
++					opp-peak-kBps = <(933 * 16 * 1000)>;
++				};
++
++				opp-16000000 {
++					opp-peak-kBps = <(1000 * 16 * 1000)>;
++				};
++			};
++		};
++
+ 		dc_noc: interconnect@90c0000 {
+ 			compatible = "qcom,sm8350-dc-noc";
+ 			reg = <0 0x090c0000 0 0x4200>;
+-- 
+2.56.1
+

@@ -25,6 +25,9 @@ rm -rf "$L.new"
 install -d "$L.new/duofolio"
 install -m 0755 duo-folio duo-folio-theme duo-folio-journal "$L.new/"
 install -m 0644 duofolio/*.py "$L.new/duofolio/"
+# Compiled here, once: the programs run as the user, who cannot write in this directory, so
+# without this every start compiled all of it again.
+python3 -I -m compileall -q -s "$L.new" -p "$L" "$L.new" || echo "duo-folio: not compiled" >&2
 rm -rf "$L.old"
 [ -d "$L" ] && mv "$L" "$L.old"
 mv "$L.new" "$L"

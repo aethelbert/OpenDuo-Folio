@@ -42,7 +42,7 @@ def write(d, name, text):
 class IdleConf(unittest.TestCase):
     def test_defaults(self):
         conf = idle.read_conf(["/nonexistent/a", "/nonexistent/b"])
-        self.assertEqual(idle.idle_minutes(conf), 5)
+        self.assertEqual(idle.idle_minutes(conf), 60)
         self.assertFalse(idle.keep_running(conf))
 
     def test_user_file_wins_and_comments(self):
@@ -57,8 +57,18 @@ class IdleConf(unittest.TestCase):
             write(d, "user.conf", "KEEP_RUNNING = no\n")
             self.assertFalse(idle.keep_running(idle.read_conf([etc, user])))
 
+    def test_short_of_memory_android_goes_soon(self):
+        self.assertEqual(idle.wait_minutes({}, 4000), 60)
+        self.assertEqual(idle.wait_minutes({}, 900), 5)
+        self.assertEqual(idle.wait_minutes({"IDLE_MIN": "2"}, 900), 2)
+        self.assertEqual(idle.wait_minutes({}, None), 60)
+        with tempfile.TemporaryDirectory() as d:
+            mem = write(d, "meminfo", "MemTotal: 7600000 kB\nMemAvailable:  2048000 kB\n")
+            self.assertEqual(idle.mem_available_mb(mem), 2000)
+        self.assertIsNone(idle.mem_available_mb("/nonexistent/meminfo"))
+
     def test_bad_values(self):
-        self.assertEqual(idle.idle_minutes({"IDLE_MIN": "x"}), 5)
+        self.assertEqual(idle.idle_minutes({"IDLE_MIN": "x"}), 60)
         self.assertEqual(idle.idle_minutes({"IDLE_MIN": "0"}), 1)
         self.assertFalse(idle.keep_running({"KEEP_RUNNING": "maybe"}))
         self.assertTrue(idle.keep_running({"KEEP_RUNNING": "On"}))

@@ -69,7 +69,18 @@ impl CompositorHandler for DuoWc {
             // Its first picture: it grows in (not Android's keyboard: it
             // just comes).
             if !*window_data(&window).opened.borrow() && window.bbox().size.w > 0 {
-                *window_data(&window).opened.borrow_mut() = true;
+                let data = window_data(&window);
+                *data.opened.borrow_mut() = true;
+                if let Some(since) = data.hint.borrow().as_ref().map(|h| h.since) {
+                    // What a start costs, and where: until its window, and from there to its picture.
+                    info!(
+                        id = data.id,
+                        app_id = crate::state::app_id_and_title(&window).0.unwrap_or_default(),
+                        window_ms = data.mapped_at.saturating_duration_since(since).as_millis() as u64,
+                        picture_ms = since.elapsed().as_millis() as u64,
+                        "started: first picture"
+                    );
+                }
                 if !self.is_accessory(&window) {
                     self.animate_open(&window);
                     // In front on its panel: the shell's app grid and quick

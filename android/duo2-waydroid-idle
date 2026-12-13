@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -sE
 """duo2-waydroid-idle.service (the GUI user's, bound to the Android session):
 stop the session when no Android window has been open on duo-wc for IDLE_MIN
-minutes (/etc/duo2/waydroid.conf, ~/.config/duo2/waydroid.conf: the user's
+minutes, or for LOW_MEM_IDLE_MIN once the phone is short of memory (/etc/duo2/waydroid.conf, ~/.config/duo2/waydroid.conf: the user's
 wins). Stopping the session stops the container (all of Android's memory);
 the next Android app starts it again. docs/hardware/android.md.
 
@@ -26,7 +26,11 @@ import sys
 import time
 
 POLL_S = 30
-IDLE_MIN = 5
+# Until 2026-12-13 it was 5 minutes: the next Android app then waited for all of Android to start
+# (~14 s, against under 1 s). Meanwhile Waydroid freezes it: it costs memory, not the battery.
+IDLE_MIN = 60
+LOW_MEM_IDLE_MIN = 5
+LOW_MEM_MB = 1500
 ON = ("yes", "on", "true", "1")
 
 
@@ -54,6 +58,26 @@ def idle_minutes(conf):
         return max(1, int(conf.get("IDLE_MIN", IDLE_MIN)))
     except ValueError:
         return IDLE_MIN
+
+
+def mem_available_mb(path="/proc/meminfo"):
+    """What Linux could give to programs now, in MB; None when it does not say."""
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def wait_minutes(conf, available_mb):
+    """How long Android stays without a window: short when the phone needs the memory."""
+    minutes = idle_minutes(conf)
+    if available_mb is not None and available_mb < LOW_MEM_MB:
+        return min(minutes, LOW_MEM_IDLE_MIN)
+    return minutes
 
 
 def keep_running(conf):
@@ -113,7 +137,7 @@ def main():
             last_seen = time.monotonic()
             continue
         idle = time.monotonic() - last_seen
-        if idle >= idle_minutes(conf) * 60:
+        if idle >= wait_minutes(conf, mem_available_mb()) * 60:
             print(
                 "duo2-waydroid-idle: no Android window for %d s, stopping the session" % idle,
                 flush=True,

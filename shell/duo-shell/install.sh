@@ -78,6 +78,8 @@ sudo install -m 0644 duoshell/* /usr/local/lib/duo-shell.new/duoshell/
 sudo install -d /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps
 sudo install -m 0644 icons/*.svg /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps/
 sudo python3 -I gen-protocols.py /usr/local/lib/duo-shell.new/protocols
+# compiled once here: the shell runs as the user, who cannot write there (install-files.sh)
+sudo python3 -I -m compileall -q -s /usr/local/lib/duo-shell.new -p /usr/local/lib/duo-shell /usr/local/lib/duo-shell.new
 sudo rm -rf /usr/local/lib/duo-shell.old
 [ -d /usr/local/lib/duo-shell ] && sudo mv /usr/local/lib/duo-shell /usr/local/lib/duo-shell.old
 sudo mv /usr/local/lib/duo-shell.new /usr/local/lib/duo-shell
