@@ -101,7 +101,9 @@ else
         "cd /work/$KSRC && make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=/work/$KOUT \
          LOCALVERSION=$(cat "$K/.duo2-ksuffix" 2>/dev/null) INSTALL_MOD_PATH=/work/out/modroot-try INSTALL_MOD_STRIP=1 modules_install"
     rm -f "$MR/lib/modules/$REL/build" "$MR/lib/modules/$REL/source"
-    tar -C "$MR/lib/modules" -cf - "$REL" | duo2_ssh "sudo rm -rf /lib/modules/$REL && sudo tar -C /lib/modules -xf - && sudo depmod -a $REL && du -sh /lib/modules/$REL"
+    # root's on the phone, whoever built them here: this computer's user id is
+    # the session user's there, and could then swap a module root loads.
+    tar -C "$MR/lib/modules" --owner=0 --group=0 --numeric-owner -cf - "$REL" | duo2_ssh "sudo rm -rf /lib/modules/$REL && sudo tar -C /lib/modules -xf - && sudo depmod -a $REL && du -sh /lib/modules/$REL"
 
     echo "== ESP"
     duo2_scp "$IMG" "$DTBF" "$DUO2_HOST:$S/"
