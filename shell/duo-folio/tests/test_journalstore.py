@@ -5,12 +5,13 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from duofolio import tokens
-from duofolio.journalstore import JournalStore
+from duofolio.journalstore import JournalStore, today_iso
 from duofolio.strokes import Card, Page, Point, new_stroke, page_to_dict
 
 TODAY = "2026-11-19"
@@ -134,6 +135,21 @@ class StoreTests(unittest.TestCase):
         self.store.prune_trailing_empty()
         self.assertEqual(self.store.numbers(), [1, 2])
         self.assertEqual(self.store.load(2).cards, carded.cards)
+
+    def test_today_follows_the_time_zone(self):
+        """Set while Folio runs: the two zones are 26 hours apart, never on the same day."""
+        before = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "Etc/GMT+12"
+            west = today_iso()
+            os.environ["TZ"] = "Etc/GMT-14"
+            self.assertNotEqual(west, today_iso())
+        finally:
+            if before is None:
+                del os.environ["TZ"]
+            else:
+                os.environ["TZ"] = before
+            time.tzset()
 
     def test_todays_page(self):
         self.assertEqual(self.store.today_number(), 1)

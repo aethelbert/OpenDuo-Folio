@@ -15,6 +15,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -73,12 +74,15 @@ def read_or_aside(path: pathlib.Path, build: Callable[[object], T]) -> T | None:
         return None
 
 
-def _today() -> str:
+def today_iso() -> str:
+    """Today, in the phone's time zone as it is set now: a running program keeps the one it
+    started with until it is told to look again."""
+    time.tzset()
     return datetime.date.today().isoformat()
 
 
 class JournalStore:
-    def __init__(self, root: pathlib.Path, today: Callable[[], str] = _today):
+    def __init__(self, root: pathlib.Path, today: Callable[[], str] = today_iso):
         self.root = pathlib.Path(root)
         self.today = today
 

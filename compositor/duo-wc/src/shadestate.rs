@@ -195,10 +195,17 @@ fn held_back(items: &mut [Item], shows: f32) {
     }
 }
 
-/// Now, as `format` (strftime's words) says it.
+unsafe extern "C" {
+    /// Not in the `libc` crate for Linux.
+    fn tzset();
+}
+
+/// Now, as `format` (strftime's words) says it, in the time zone as it is set now: `localtime_r`
+/// keeps the one the program started with, so `tzset` looks again (a stat of /etc/localtime).
 pub fn now_as(format: &str) -> String {
     // SAFETY: localtime_r and strftime write into the buffers given, sized here
     unsafe {
+        tzset();
         let now = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
         if libc::localtime_r(&now, &mut tm).is_null() {

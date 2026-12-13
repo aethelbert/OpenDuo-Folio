@@ -731,6 +731,7 @@ def _build_class():
 
         def tick(self) -> bool:
             """Every second: the clock, a new day, and the tasks ticked a moment ago."""
+            time.tzset()  # another time zone, set while Folio runs (GLib's clock sees it itself)
             self.today.set_clock(GLib.DateTime.new_now_local().format(timefmt.hm()) or "")
             if datetime.date.today() != self._date:
                 self._date = datetime.date.today()

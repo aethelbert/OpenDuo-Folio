@@ -27,7 +27,6 @@ restart too, whenever some of it is missing from the page (owner 2026-11-21: one
 lost a page for good).
 """
 
-import datetime
 import sys
 import time
 from collections.abc import Callable
@@ -42,7 +41,7 @@ from .clips import Clip, ClipStore
 from .hinge import HingeStore, card_spot, place_ink
 from .history import History
 from .icons import svg_image
-from .journalstore import JournalStore, missing_strokes
+from .journalstore import JournalStore, missing_strokes, today_iso
 from .pentool import PenTool
 from .settings import FINGER_WRITES, SettingsStore, finger_writes
 from .strokes import MAX_CARDS, MAX_STROKES, Card, Page, new_id
@@ -55,10 +54,6 @@ BACK_S = 600  # ... and on an older page
 HINGE_DOTS = 8  # dots on the hinge at most (its tray lists everything)
 
 MOCK = tokens.px
-
-
-def _today() -> str:
-    return datetime.date.today().isoformat()
 
 
 def _now() -> float:
@@ -98,7 +93,7 @@ class JournalView(Gtk.Box):
         pins: ClipStore,
         on_clips_changed: Callable[[], None],
         autosave_ms: int = 1000,
-        today: Callable[[], str] = _today,
+        today: Callable[[], str] = today_iso,
         top_inset: int = 0,
         extra: tuple = (),
         more: tuple = (),
