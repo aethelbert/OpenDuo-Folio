@@ -21,6 +21,30 @@ pub enum Glyph {
     Signal,
     /// The battery, filled to its percent (0..=100).
     Battery(u8),
+    /// Bluetooth.
+    Bluetooth,
+    /// Airplane mode.
+    Plane,
+    /// Do not disturb: a moon.
+    Moon,
+    /// The flashlight.
+    Torch,
+    /// Automatic rotation: two arrows going round.
+    Rotate,
+    /// The pen.
+    Pen,
+    /// Brightness.
+    Sun,
+    /// Dismiss.
+    Cross,
+    /// Play.
+    Play,
+    /// Pause.
+    Pause,
+    /// What plays: two notes.
+    Music,
+    /// A notification whose app gives no icon: a bell.
+    Bell,
 }
 
 impl Glyph {
@@ -32,6 +56,18 @@ impl Glyph {
             Glyph::Wifi => "wifi".into(),
             Glyph::Signal => "signal".into(),
             Glyph::Battery(p) => format!("battery{}", p.min(100)),
+            Glyph::Bluetooth => "bluetooth".into(),
+            Glyph::Plane => "plane".into(),
+            Glyph::Moon => "moon".into(),
+            Glyph::Torch => "torch".into(),
+            Glyph::Rotate => "rotate".into(),
+            Glyph::Pen => "pen".into(),
+            Glyph::Sun => "sun".into(),
+            Glyph::Cross => "cross".into(),
+            Glyph::Play => "play".into(),
+            Glyph::Pause => "pause".into(),
+            Glyph::Music => "music".into(),
+            Glyph::Bell => "bell".into(),
         }
     }
 }
@@ -65,6 +101,34 @@ pub fn svg(g: Glyph) -> String {
             r#"<path d="M14.2 19v-9"/><path d="M18.8 19v-12"/>"#
         )
         .to_owned(),
+        Glyph::Bluetooth => r#"<path d="M7.5 8l9 8-4.5 4V4l4.5 4-9 8"/>"#.to_owned(),
+        Glyph::Plane => {
+            r#"<path d="M12 3.5v17M12 9.5l8.5 5M12 9.5l-8.5 5M9 20.5l3-1.5 3 1.5"/>"#.to_owned()
+        }
+        Glyph::Moon => {
+            r#"<path d="M19 14.5A7.8 7.8 0 1 1 9.5 5a6.2 6.2 0 0 0 9.5 9.5z"/>"#.to_owned()
+        }
+        Glyph::Torch => r#"<path d="M8 4h8v3.5l-2 3V20h-4v-9.500l-2-3z"/>"#.to_owned(),
+        Glyph::Rotate => {
+            r#"<path d="M5 12a7 7 0 0 1 12-5l2 2M19 5v4h-4M19 12a7 7 0 0 1-12 5l-2-2M5 19v-4h4"/>"#.to_owned()
+        }
+        Glyph::Pen => r#"<path d="M5 19l1-4L16.5 4.5l3 3L9 18z"/>"#.to_owned(),
+        Glyph::Sun => concat!(
+            r#"<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>"#,
+            r#"<path d="M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>"#
+        )
+        .to_owned(),
+        Glyph::Cross => r#"<path d="M7 7l10 10M17 7L7 17"/>"#.to_owned(),
+        Glyph::Play => r#"<path d="M8.5 5.5v13l10-6.5z"/>"#.to_owned(),
+        Glyph::Pause => r#"<path d="M9 6v12M15 6v12"/>"#.to_owned(),
+        Glyph::Music => concat!(
+            r#"<path d="M9 17.5V6l9.5-2v11.5"/><circle cx="6.8" cy="17.5" r="2.2"/>"#,
+            r#"<circle cx="16.3" cy="15.5" r="2.2"/>"#
+        )
+        .to_owned(),
+        Glyph::Bell => {
+            r#"<path d="M5 17h14l-1.6-2.4V10.500a5.4 5.4 0 0 0-10.8 0v4.1zM10.2 19.8a2 2 0 0 0 3.6 0"/>"#.to_owned()
+        }
         Glyph::Battery(p) => {
             let inner = 13.6 * (p.min(100) as f64) / 100.0;
             let level = if inner >= 0.6 {
@@ -113,7 +177,7 @@ pub fn render(g: Glyph, px: u32, rgb: [u8; 3]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const ALL: [Glyph; 7] = [
+    const ALL: [Glyph; 19] = [
         Glyph::Launcher,
         Glyph::Tasks,
         Glyph::Wifi,
@@ -121,6 +185,18 @@ mod tests {
         Glyph::Battery(0),
         Glyph::Battery(64),
         Glyph::Battery(100),
+        Glyph::Bluetooth,
+        Glyph::Plane,
+        Glyph::Moon,
+        Glyph::Torch,
+        Glyph::Rotate,
+        Glyph::Pen,
+        Glyph::Sun,
+        Glyph::Cross,
+        Glyph::Play,
+        Glyph::Pause,
+        Glyph::Music,
+        Glyph::Bell,
     ];
 
     #[test]

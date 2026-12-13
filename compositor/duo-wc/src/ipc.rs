@@ -319,17 +319,17 @@ pub enum Request {
         /// The panel (the drawer's, side by side).
         output: Option<String>,
     },
-    /// Folio's notification shade by hand (testing): `open`, `close`, `again`
-    /// (the second pull, on `output`, else the active panel).
+    /// Folio's notification shade by hand (testing): `open` (on `output`, else
+    /// the active panel) or `close`.
     Shade {
-        /// `open`, `close` or `again`.
+        /// `open` or `close`.
         action: String,
         /// The panel.
         output: Option<String>,
     },
     /// The notifications Folio's shade lists (OpenDuo's notification service,
-    /// on every change): `[{"id", "app", "summary", "body", "time", "icon",
-    /// "actions": [[key, label]]}]`, newest first ([`crate::shademodel::parse_notes`]).
+    /// on every change): `[{"id", "app", "summary", "body", "time", "icon"}]`,
+    /// newest first ([`crate::shademodel::parse_notes`]).
     SetNotifications {
         /// The list.
         notes: serde_json::Value,
@@ -1781,8 +1781,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             match action.as_str() {
                 "open" => state.shade_open_now(&output),
                 "close" => state.shade_close("asked"),
-                "again" => state.shade_again(&output),
-                other => anyhow::bail!("shade is open, close or again, not {other}"),
+                other => anyhow::bail!("shade is open or close, not {other}"),
             }
             Ok(serde_json::json!({ "shade": state.shade_open() }))
         }

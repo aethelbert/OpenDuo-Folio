@@ -201,12 +201,17 @@ pub fn find(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Optio
 /// versions of many names (`mail-unread`: `mail-unread-symbolic`), which a notification asks for.
 pub fn locate(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Option<(PathBuf, bool)> {
     if let Some(path) = find(name, size_px, themes, pixmaps) {
-        return Some((path, false));
+        return Some((path, name.ends_with("-symbolic")));
     }
-    if name.starts_with('/') || name.ends_with("-symbolic") {
+    locate_symbolic(name, size_px, themes, pixmaps).map(|p| (p, true))
+}
+
+/// The symbolic version of icon `name` (one line drawing, to be tinted), where a theme has it.
+pub fn locate_symbolic(name: &str, size_px: u32, themes: &[Theme], pixmaps: &Path) -> Option<PathBuf> {
+    if name.starts_with('/') {
         return None;
     }
-    find(&format!("{name}-symbolic"), size_px, themes, pixmaps).map(|p| (p, true))
+    find(&format!("{}-symbolic", name.trim_end_matches("-symbolic")), size_px, themes, pixmaps)
 }
 
 /// An icon file larger than this is not read (a notification may name any file: the phone has
@@ -399,7 +404,8 @@ pub struct IconKey {
     pub size_px: u32,
     /// The shape.
     pub shape: Shape,
-    /// A symbolic icon drawn in this colour (the shade's quick icons), else as it is.
+    /// The icon's symbolic version in this colour where its theme has one, else as it is (the
+    /// icons beside the taskbar's clock).
     pub tint: Option<[u8; 3]>,
 }
 
@@ -491,13 +497,15 @@ fn cache_dir() -> Option<PathBuf> {
 
 /// One job, on the icon thread: from the disk cache, else drawn (and kept there).
 fn draw(job: &Job, themes: &[Theme], pixmaps: &Path, cache: Option<&Path>) -> Vec<u8> {
-    let found = job.icon.as_deref().and_then(|name| locate(name, job.key.size_px, themes, pixmaps));
+    let found = job.icon.as_deref().and_then(|name| {
+        let drawn = job.key.tint.and_then(|_| locate_symbolic(name, job.key.size_px, themes, pixmaps));
+        drawn.map(|p| (p, true)).or_else(|| locate(name, job.key.size_px, themes, pixmaps))
+    });
     let symbolic = found.as_ref().is_some_and(|(_, s)| *s);
     let mut pixels = draw_plain(job, found.map(|(p, _)| p), cache);
-    // a symbolic icon used for a full-colour one: in the text colour (on the dock's and the
-    // shade's glass)
-    if let Some(rgb) = job.key.tint.or(symbolic.then(|| crate::look::palette().tint())) {
-        tint(&mut pixels, rgb);
+    // a symbolic icon used for a full-colour one: in the text colour, or the one asked for
+    if symbolic {
+        tint(&mut pixels, job.key.tint.unwrap_or_else(|| crate::look::palette().tint()));
     }
     pixels
 }
@@ -595,6 +603,32 @@ mod tests {
         );
         assert_eq!(locate("e", 48, &themes, &pix), None);
         assert_eq!(locate("/nowhere/e.svg", 48, &themes, &pix), None, "a path has no symbolic one");
+        // asked for in a colour (beside the taskbar's clock): the line version where there is one
+        put(&base.join("icons/Test/scalable/apps/a-symbolic.svg"), RED);
+        let line = base.join("icons/Test/scalable/apps/a-symbolic.svg");
+        assert_eq!(locate_symbolic("a", 96, &themes, &pix), Some(line.clone()));
+        assert_eq!(locate_symbolic("a-symbolic", 96, &themes, &pix), Some(line.clone()));
+        assert_eq!(locate_symbolic("b", 96, &themes, &pix), None);
+        assert_eq!(locate("a-symbolic", 96, &themes, &pix), Some((line, true)), "tinted by its own name too");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_colour_tints_only_a_line_icon() {
+        // beside the clock: a symbolic icon takes the taskbar's colour, an app's own picture stays
+        let base = temp("tinted");
+        tree(&base);
+        put(&base.join("icons/Test/scalable/apps/a-symbolic.svg"), RED);
+        let themes = theme_chain("Test", std::slice::from_ref(&base));
+        let pix = base.join("pixmaps");
+        let pixel = |name: &str| {
+            let key = IconKey { app: name.into(), size_px: 16, shape: Shape::App, tint: Some([1, 2, 3]) };
+            let drawn = draw(&Job { key, icon: Some(name.into()) }, &themes, &pix, None);
+            let mid = (8 * 16 + 8) * 4;
+            [drawn[mid], drawn[mid + 1], drawn[mid + 2], drawn[mid + 3]]
+        };
+        assert_eq!(pixel("a"), [3, 2, 1, 255], "the line icon, in the colour (BGRA)");
+        assert_eq!(pixel("b"), [0, 0, 255, 255], "no line version: its own red");
         let _ = std::fs::remove_dir_all(&base);
     }
 

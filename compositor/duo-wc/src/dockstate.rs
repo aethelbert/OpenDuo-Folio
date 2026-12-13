@@ -335,12 +335,7 @@ fn icon_key(app: &str, size_px: u32, shape: dockprefs::Shape) -> String {
 /// Shift items and rectangles by (dx, dy).
 fn shifted(items: &mut [Item], dx: f64, dy: f64) {
     for item in items {
-        let r = match item {
-            Item::Box { rect, .. }
-            | Item::Text { rect, .. }
-            | Item::Image { rect, .. }
-            | Item::Label { rect, .. } => rect,
-        };
+        let r = item.rect_mut();
         r.x += dx;
         r.y += dy;
     }
@@ -376,27 +371,8 @@ fn drawer_glass(whole: Rect, part: Rect, float: Option<f64>, shift: (f64, f64)) 
 
 /// `items` grown or shrunk to `s` of their size about `centre` (the floating drawer coming).
 fn scaled(items: &mut [Item], centre: (f64, f64), s: f64) {
-    if s == 1.0 {
-        return;
-    }
-    let grow = |r: &mut Rect| {
-        *r = Rect::new(centre.0 + (r.x - centre.0) * s, centre.1 + (r.y - centre.1) * s, r.w * s, r.h * s);
-    };
-    for item in items {
-        match item {
-            Item::Box { rect, radius, edge, .. } => {
-                grow(rect);
-                *radius *= s;
-                if let Some((w, _)) = edge {
-                    *w *= s;
-                }
-            }
-            Item::Text { rect, size, .. } | Item::Label { rect, size, .. } => {
-                grow(rect);
-                *size *= s;
-            }
-            Item::Image { rect, .. } => grow(rect),
-        }
+    if s != 1.0 {
+        items.iter_mut().for_each(|i| i.scale(centre, s));
     }
 }
 
@@ -832,7 +808,7 @@ impl DuoWc {
 
     /// Start the app of a desktop file through [`LAUNCHER`] (the session's environment, `gio
     /// launch`), with an activation token and the launch hint for `output`; `what` for the log.
-    pub fn launch_desktop_file(&mut self, path: &std::path::Path, output: &str, what: &str) {
+    fn launch_desktop_file(&mut self, path: &std::path::Path, output: &str, what: &str) {
         let token = self.activation_state.create_external_token(None).0.clone();
         self.launch_hint = Some(crate::state::LaunchHint {
             output: output.to_owned(),

@@ -29,16 +29,60 @@ pub enum Item {
     Image { rect: Rect, key: String },
     /// Text from the left edge of `rect`, centred on its height, `size` px high.
     Label { rect: Rect, text: String, size: f64, colour: Rgb },
+    /// A [`Item::Label`] in the display serif ([`crate::glyphs::SERIF`]).
+    Heading { rect: Rect, text: String, size: f64, colour: Rgb },
+    /// A soft shadow under a box at `rect` with corners of `radius`, `soft` px wide.
+    Shadow { rect: Rect, radius: f64, soft: f64, alpha: f32 },
 }
 
-/// A label drawn: its text, its height (physical px), its colour.
-type TextKey = (String, u32, [u8; 3]);
+impl Item {
+    /// Where it is.
+    pub fn rect_mut(&mut self) -> &mut Rect {
+        match self {
+            Item::Box { rect, .. }
+            | Item::Text { rect, .. }
+            | Item::Image { rect, .. }
+            | Item::Label { rect, .. }
+            | Item::Heading { rect, .. }
+            | Item::Shadow { rect, .. } => rect,
+        }
+    }
+
+    /// Grown or shrunk to `s` of its size about `centre`.
+    pub fn scale(&mut self, centre: (f64, f64), s: f64) {
+        let r = self.rect_mut();
+        *r = grown(*r, centre, s);
+        match self {
+            Item::Box { radius, edge, .. } => {
+                *radius *= s;
+                if let Some((w, _)) = edge {
+                    *w *= s;
+                }
+            }
+            Item::Text { size, .. } | Item::Label { size, .. } | Item::Heading { size, .. } => *size *= s,
+            Item::Shadow { radius, soft, .. } => {
+                *radius *= s;
+                *soft *= s;
+            }
+            Item::Image { .. } => {}
+        }
+    }
+}
+
+/// `r` grown or shrunk to `s` of its size about `centre`.
+pub fn grown(r: Rect, centre: (f64, f64), s: f64) -> Rect {
+    Rect::new(centre.0 + (r.x - centre.0) * s, centre.1 + (r.y - centre.1) * s, r.w * s, r.h * s)
+}
+
+/// A label drawn: its text, its height (physical px), its colour, in the serif or not.
+type TextKey = (String, u32, [u8; 3], bool);
 
 /// The painter: the box shader and the caches.
 #[derive(Default)]
 pub struct Painter {
     gfx: crate::fx::Gfx,
     fonts: Option<crate::glyphs::Fonts>,
+    serif: Option<crate::glyphs::Fonts>,
     texts: HashMap<TextKey, (MemoryRenderBuffer, (i32, i32))>,
     images: HashMap<String, (MemoryRenderBuffer, (i32, i32))>,
 }
@@ -97,6 +141,9 @@ impl Painter {
         if self.fonts.is_none() && items.iter().any(|i| matches!(i, Item::Text { .. } | Item::Label { .. })) {
             self.fonts = Some(crate::glyphs::Fonts::load(&crate::glyphs::FACES));
         }
+        if self.serif.is_none() && items.iter().any(|i| matches!(i, Item::Heading { .. })) {
+            self.serif = Some(crate::glyphs::Fonts::load(&crate::glyphs::SERIF));
+        }
         let mut out = Vec::new();
         for (n, item) in items.iter().enumerate() {
             match item {
@@ -121,17 +168,25 @@ impl Painter {
                         scale,
                     ));
                 }
-                Item::Text { rect, text, size, colour } | Item::Label { rect, text, size, colour } => {
+                Item::Shadow { rect, radius, soft, alpha } => {
+                    let shadow = crate::fx::RoundedBox::shadow(*rect, *radius, *soft, *alpha * fade);
+                    out.push(self.gfx.rounded(renderer, &format!("{prefix}/{n}"), shadow, scale));
+                }
+                Item::Text { rect, text, size, colour }
+                | Item::Label { rect, text, size, colour }
+                | Item::Heading { rect, text, size, colour } => {
                     let px = (size * scale).round().max(1.0) as u32;
                     let c8 =
                         [(colour[0] * 255.0) as u8, (colour[1] * 255.0) as u8, (colour[2] * 255.0) as u8];
-                    let key = (text.clone(), px, c8);
+                    let serif = matches!(item, Item::Heading { .. });
+                    let key = (text.clone(), px, c8, serif);
                     if !self.texts.contains_key(&key) {
                         if self.texts.len() > 800 {
                             self.texts.clear();
                         }
+                        let fonts = if serif { &self.serif } else { &self.fonts };
                         let Some((pixels, w, h)) =
-                            self.fonts.as_ref().and_then(|f| f.render(text, px as f32, *colour))
+                            fonts.as_ref().and_then(|f| f.render(text, px as f32, *colour))
                         else {
                             continue;
                         };
@@ -150,7 +205,7 @@ impl Painter {
                     };
                     let (cx, cy) = rect.center();
                     // a label from the rect's left edge, other text centred
-                    let left = matches!(item, Item::Label { .. });
+                    let left = matches!(item, Item::Label { .. } | Item::Heading { .. });
                     let x = if left { rect.x * scale } else { cx * scale - size_px.0 as f64 / 2.0 };
                     let at = (x.round(), (cy * scale - size_px.1 as f64 / 2.0).round());
                     let drawn = (at.0, at.1, size_px.0 as f64, size_px.1 as f64);
@@ -217,4 +272,38 @@ fn bitmap(
     )
     .ok()
     .map(Element::Icon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_grows_about_a_point_with_everything_it_has() {
+        // the shade's sheet grows out of the clock: its corner there stays where it is
+        let at = (100.0, 50.0);
+        let mut b = Item::Box {
+            rect: Rect::new(60.0, 50.0, 40.0, 20.0),
+            radius: 8.0,
+            fill: [0.0; 3],
+            alpha: 1.0,
+            edge: Some((2.0, [0.0; 3])),
+        };
+        b.scale(at, 0.5);
+        let Item::Box { rect, radius, edge, .. } = b else { unreachable!() };
+        assert_eq!(rect, Rect::new(80.0, 50.0, 20.0, 10.0));
+        assert_eq!((radius, edge.unwrap().0), (4.0, 1.0));
+        let mut h = Item::Heading {
+            rect: Rect::new(100.0, 50.0, 10.0, 10.0),
+            text: "Sunday".into(),
+            size: 24.0,
+            colour: [0.0; 3],
+        };
+        h.scale(at, 0.5);
+        assert!(matches!(h, Item::Heading { size, .. } if size == 12.0));
+        let mut s =
+            Item::Shadow { rect: Rect::new(0.0, 0.0, 10.0, 10.0), radius: 8.0, soft: 20.0, alpha: 0.2 };
+        s.scale(at, 0.5);
+        assert!(matches!(s, Item::Shadow { radius, soft, .. } if (radius, soft) == (4.0, 10.0)));
+    }
 }

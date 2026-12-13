@@ -491,9 +491,10 @@ pub fn compositor_takes(state: &DuoWc, output: &str, at: Point<f64, Logical>) ->
     if state.carry.drag.is_some() || state.carry.landing.is_some() || state.desk.drag.is_some() {
         return true;
     }
-    // Folio's keyboard, dock and app drawer (duo-wc's own): the pen's tip is a finger on them
-    // (over the Journal a tap on an icon must not become ink).
+    // Folio's keyboard, dock, app drawer and shade (duo-wc's own): the pen's tip is a finger on
+    // them (over the Journal a tap on an icon must not become ink).
     state.osk_takes(output, at)
+        || state.shade_takes(output, at)
         || state.dock_takes(output, at)
         || state.output_by_name(output).is_some_and(|o| state.divider_takes(&o, at))
 }

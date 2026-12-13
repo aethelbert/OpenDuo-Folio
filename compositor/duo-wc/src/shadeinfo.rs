@@ -76,12 +76,6 @@ pub fn mmcli_mobile(json: &str) -> Mobile {
         present: !sim.is_empty() && sim != "--",
         locked: state == "locked",
         data_on: state == "connected",
-        tech: g["access-technologies"]
-            .as_array()
-            .and_then(|a| a.first())
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
     }
 }
 
@@ -665,7 +659,7 @@ mod tests {
         let m = mmcli_mobile(
             r#"{"modem":{"generic":{"state":"connected","sim":"/org/freedesktop/ModemManager1/SIM/0","access-technologies":["lte"]}}}"#,
         );
-        assert_eq!(m, Mobile { present: true, locked: false, data_on: true, tech: "lte".into() });
+        assert_eq!(m, Mobile { present: true, locked: false, data_on: true });
         let locked =
             mmcli_mobile(r#"{"modem":{"generic":{"state":"locked","sim":"/x","access-technologies":[]}}}"#);
         assert!(locked.locked && !locked.data_on);

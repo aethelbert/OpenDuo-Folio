@@ -85,7 +85,7 @@ impl DuoWc {
             let busy = self.taskview.open
                 || self.carry.drag.is_some()
                 || self.dock_up()
-                || self.shade_open()
+                || self.shade_on(&name)
                 || crate::drawer::with(|d| d.get(&name, crate::drawer::APPS).is_some_and(|x| x.visible(now)))
                 || crate::drawer::with(|d| {
                     d.get(&name, crate::drawer::SHADE).is_some_and(|x| x.visible(now))

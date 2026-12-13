@@ -60,12 +60,12 @@ screenshots):
 | **Home** | a home screen with apps on each panel | an ink **Journal** (an always-open dotted page for the pen) on one panel and **Today** (the day, next tasks, messages, now playing, battery, a pinned note) on the other; lasso ink to turn it into a task or pin it |
 | **Status bar** | one bar per panel | one bar over both panels: the clock once, the name of the app in front, notification glyphs; it takes the colour of the app under it |
 | **App launching** | duo-shell's dock and an app grid that covers its panel (GTK) | a **dock** along the handle edge (pinned apps, open apps, the drawer button) and an **app drawer window** that never covers the whole device; search, pin, hide and reorder. Drawn by the compositor in Rust |
-| **Shade** | the quick menu, opened from a panel's status bar | a shade that follows the finger: the first pull shows notifications, the second every setting; with both panels lit, notes come down on one and settings on the other |
+| **Shade** | the quick menu, opened from a panel's status bar | a sheet that floats out of the taskbar's clock, or comes with a swipe down from the top: notifications, brightness and the switches, with your page beside it in view and the other panel still usable |
 | **Gestures** | duo-wc's edge swipes: a short swipe up for the dock, a long one for the app grid, swipe and hold for the task overview | swipe up over an app to **carry** it: drop it on the other screen, on the hinge to span, up to send it home, or flick it across; swipe up and pause for **multitasking**, one column of cards per screen (swipe away to close, flick to the hinge to move) |
 | **Keyboard** | phosh-osk-stub (Squeekboard as a fallback) | Folio's own keyboard, drawn by the compositor: full, split and floating per posture, resizable, a number row, a Linux row (Esc, Ctrl, Super, Alt, Fn), word suggestions, haptics, Night, Paper and Glass themes |
 | **Windows** | each toolkit's own look | square windows, no title-bar buttons, the Folio look applied to GTK 3, GTK 4/libadwaita and Qt apps |
 | **Lock and glance** | OpenDuo's lock | a lock on one display; the closed phone's spine glance lights for notifications and the charger; power key twice for the torch (closed) or the camera (open) |
-| **Postures** | book, tent, laptop | the same, with layouts for the stacked (portrait, two screens) posture: the shade and drawer chain across both panels |
+| **Postures** | book, tent, laptop | the same, with layouts for the stacked (portrait, two screens) posture: the app drawer floats across both panels, the shade beside the clock on the upper one |
 | **A desktop simulator** | none | `scripts/sim/duo-sim --shell folio` runs the compositor and Folio in a window on a PC |
 
 Everything Folio draws is moving into the compositor (Rust, on the GPU):

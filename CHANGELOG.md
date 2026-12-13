@@ -354,6 +354,26 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   and shellcheck. Tried on the phone with Android's Settings, side by side
   and stacked (synthetic touches). Not tried: other apps, another keyboard
   chosen in Android, a layout other than US.
+- The notification shade is a sheet that floats out of the taskbar's clock
+  (the canvas's B, the owner, 2026-12-13) instead of covering both panels:
+  the date, the notifications, brightness and eight switches in one row,
+  beside the clock held either way, with the page next to it in view and
+  the other panel still its app's to write on. A tap on the clock brings
+  it and puts it away, a swipe down from the top brings it with the
+  finger; pushing it up or back, a tap beside it or back closes it. The
+  sun beside the brightness switches automatic brightness, and holding a
+  switch opens Settings (the shade's gear pointed at a file that was not
+  there). Gone: the second pull, the tiles with names, and the
+  notifications' own buttons. The pen works on it (before, its tip went to
+  the app underneath).
+- The taskbar shows the icons of up to three apps with notifications
+  waiting beside the clock, in place of the dot; its apps make room.
+  Tested with host tests (duo-wc 631), rustfmt and clippy for the phone
+  and the simulator. Tried on the phone, side by side and stacked
+  (synthetic touches, made-up notifications): opening, closing, pulling
+  half-way, scrolling, dismissing, brightness, do not disturb, Settings
+  from a held switch, the sheet over an app. Not tried: a real finger, the
+  pen on it, the player row, one panel alone, the dark theme.
 
 ### Hardware
 - Mainline Linux 7.3 on the Surface Duo 2 (SM8350) with Debian 13 (trixie).

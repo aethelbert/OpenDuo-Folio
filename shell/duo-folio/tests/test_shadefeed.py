@@ -6,14 +6,13 @@ from types import SimpleNamespace
 from duofolio.shadefeed import MAX_NOTES, icon_name, shade_list
 
 
-def note(nid, at, summary="Hello", body="Line one\nLine two", actions=(), app="Chat", icon=None):
+def note(nid, at, summary="Hello", body="Line one\nLine two", app="Chat", icon=None):
     return SimpleNamespace(
         id=nid,
         app_name=app,
         summary=summary,
         body=body,
         at=at,
-        actions=list(actions),
         key=lambda: app or str(nid),
         icon=lambda: icon,
     )
@@ -21,9 +20,7 @@ def note(nid, at, summary="Hello", body="Line one\nLine two", actions=(), app="C
 
 class ShadeListTest(unittest.TestCase):
     def test_fields_as_duo_wc_reads_them(self):
-        notes = [
-            note(7, 1000.0, actions=[("default", ""), ("reply", "Reply")], icon=("name", "chat"))
-        ]
+        notes = [note(7, 1000.0, icon=("name", "chat"))]
         got = shade_list(notes, 1030.0, lambda at: "09:00", lambda n: "chat")
         self.assertEqual(
             got,
@@ -35,7 +32,6 @@ class ShadeListTest(unittest.TestCase):
                     "body": "Line one",
                     "time": "now",
                     "icon": "chat",
-                    "actions": [["reply", "Reply"]],
                 }
             ],
         )
@@ -50,10 +46,9 @@ class ShadeListTest(unittest.TestCase):
         self.assertEqual(got[0]["summary"], "Chat")
 
     def test_capped(self):
-        notes = [note(i, 0.0, actions=[(str(k), "x") for k in range(6)]) for i in range(80)]
+        notes = [note(i, 0.0) for i in range(80)]
         got = shade_list(notes, 0.0, str, lambda n: None)
         self.assertEqual(len(got), MAX_NOTES)
-        self.assertEqual(len(got[0]["actions"]), 3)
 
 
 class IconNameTest(unittest.TestCase):

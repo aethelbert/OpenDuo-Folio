@@ -1250,7 +1250,11 @@ the files kept their `dock` names.
   keeps a maximized window clear of it; drawn after Windows 10X's taskbar (the canvas's board 3:
   the launcher as four dots, 34 px icons on 52 px slots). At its far end (stacked the top of the
   upper panel, side by side the right end of the right one): the clock, the battery, the network
-  and a dot while notifications wait. The rest is one row along both strips: the one launcher and
+  and, past a thin line, the icons of up to three apps whose notifications wait, the newest first
+  (2026-12-13; 18 px, an app's symbolic icon in the strip's colour where its theme has one, else
+  its own). The apps on that strip make room for them on a spring as far as its margin
+  (`Track::waiting`); past that there are fewer icons (`waiting_fit`) and at last a dot, so the
+  strip holds as many apps with notifications as without. The rest is one row along both strips: the one launcher and
   multitasking, a divider, then the favourite and running apps (six with the buttons on either
   strip alone: their slots narrow to 43 px when they must), each with a line on its outer side
   while it runs (longer, in the accent, for the focused one). It rests in one of three places
@@ -1331,8 +1335,7 @@ multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
 - **One corner radius**, `CORNER` = 8 logical px (the owner, 2026-11-21: the corners "should all
   be 8px", they felt haphazard). What is square on purpose stays square (windows, multitasking
   cards, the glass over a whole panel); a shape smaller than two corners (a slider's track, a
-  dot) rounds to its half. The shade's round quick icons are gone: every one was also a tile on
-  the settings face.
+  dot) rounds to its half.
 - **The interface's colours** by role (background, surface, raised, text, muted, accent,
   attention), Mica's by default (`Palette::MICA`, design E "Fluent and modern paper", the
   owner's choice on 2026-12-12: #EEEAE6 ground, #FAF8F4 surfaces, #FFFDFA cards, #141414 text,
@@ -1344,7 +1347,7 @@ multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs`:
   duo-wc looks at the file at most every 2 s and draws again in the new colours (the keyboard,
   the drawer, the shade, the taskbar, the app icons' plates and its tinted icons); a role the
   file lacks or gets wrong keeps the default's. Text on a fill of the accent or the attention
-  colour (the shade's tiles that are on, its "auto", the keyboard's pressed keys and buttons) is
+  colour (the shade's switches that are on, the keyboard's pressed keys and buttons) is
   white or black, whichever reads better on it (`look::on`): white on Mica's blue, black on Mica
   dark's light blue. On a light palette multitasking frosts the home screen instead of darkening
   it.
@@ -1359,44 +1362,55 @@ Settings' module reaching the shade, the drawer, Today and the bar within second
 stylesheet, and back to Night when the file went. Not tried: the Paper preset on the phone, a
 colour picked in Settings by hand on the phone (tried in Settings' GTK test), the keyboard in
 other colours.
-## Folio's notification shade (2026-11-21)
+## Folio's notification shade (2026-12-13)
 
 With Folio as the shell duo-wc draws and drives the notification shade itself (`shadestate.rs`,
-with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`; mockup board 9). The design:
-`docs/superpowers/specs/2026-11-21-folio-shade-rust-design.md`.
+with the pure `shademodel.rs`, `shadeview.rs` and `shadeinfo.rs`): a paper sheet that floats out of
+the taskbar's clock over one panel, the page beside it still in view (the canvas's "B: Out of the
+clock", the owner, 2026-12-13). It replaces the shade of 2026-11-21, which covered both panels with
+notes on one and settings on the other (`docs/superpowers/specs/2026-11-21-folio-shade-rust-design.md`).
 
-- **Pulling.** A swipe down from the top edge brings it with the finger and lets it settle on the
-  drawers' rules. Stacked it is one sheet over both panels: the upper panel's share first, then
-  the lower's; a finger let go near the hinge is picked up by a finger on the lower panel's top
-  within 300 ms (the two digitizers see two touches). Side by side both panels come down
-  together. A second pull on one panel turns its notes to every setting.
-- **Faces.** Two panels: the notes (date, notifications, what plays) on one, every
-  setting (the time, the gear, brightness, tiles; four across on a wide panel) on the other,
-  stacked the settings above. One panel: the notes first.
+- **Where.** In the corner by the clock, 8 px clear of the strip and the panel's edges
+  (`shadeview::place`): stacked 396 x 522 px at the top beside the strip, side by side 430 x 600 px
+  above it at the right, smaller on a smaller panel. Its size stays as notifications go, so the
+  switches do not move under the finger.
+- **What.** The date in the serif of Folio's screens (`glyphs::SERIF`, EB Garamond) and Clear all;
+  the notifications, the newest first (icon, title, one line of text, the app and the time, a
+  cross), what plays as the last row; brightness, with the sun beside it switching the automatic
+  brightness (in the accent while on); and eight switches in one row: Wi-Fi, Bluetooth, mobile
+  data, airplane mode, do not disturb, the torch, automatic rotation, finger writing. No buttons of
+  the notifications' own: a tap opens one.
+- **Coming and going.** A tap on the clock brings it and puts it away. A swipe down from the top
+  edge brings it on that panel with the finger (all the way in 300 px) and lets it settle on the
+  drawers' rules. It grows from the clock's side and fades in as the floating drawer does
+  (`drawermodel::float_look`); its shadow waits until the paper is nearly solid.
+- **Touches** on its panel are its own, but for the taskbar's and a back swipe: a switch flips at
+  once and is read back after; held 600 ms it opens Settings; the slider follows the finger (sent
+  at most every 120 ms and on the lift); the list scrolls; a push up, a push back into the strip, a
+  tap beside the sheet or back puts it away. Anything the taskbar opens puts it away too. The other
+  panel stays its apps': one writes on there with the sheet open. A pen's tip counts as a finger on
+  it (`tablet::compositor_takes`).
 - **Readings** are duo-wc's own, read on a thread every 3 s while the screen is lit and Folio is
   the shell (slower ones every 15 s or when the shade comes): rfkill, the backlight and
   `/etc/duo2/brightness.conf`, the battery, the torch LED, the rotation and pen settings, the Wi-Fi
-  name from wpa_supplicant's socket, Do not disturb (gsettings), mobile data (mmcli), the player
-  (busctl on the session bus). **Switches** go through `duo-shell-helper` (sudo -n), gsettings,
-  the torch LED and MPRIS; a tile shows the new state at once and is read back after.
-- **Touches** while it is down are its own, except a pull from the top edge (the second pull) and
-  a back swipe: tiles, the brightness slider (sent at most every 120 ms and on the
-  lift), scrolling the notes (cut at the list's edges), a card opens its notification, x dismisses
-  it, its buttons, Clear all, the gear opens Settings, play and pause; a tap below the cards, a push
-  up (judged on the panel under the finger) or back puts it away.
+  name from wpa_supplicant's socket (the taskbar's), Do not disturb (gsettings), mobile data
+  (mmcli), the player (busctl on the session bus). **Switches** go through `duo-shell-helper`
+  (sudo -n), gsettings, the torch LED and MPRIS. A locked SIM's switch asks for its PIN.
 - **Notifications** come from OpenDuo's notification service (Folio's `shadefeed.py`) with the
-  trusted `set_notifications` request (at most 50, three buttons each). What is tapped goes to
-  trusted subscribers only, as `{"event":"shade_action","action":"open"|"action"|"dismiss"|
-  "clear"|"pen"|"sim",...}`. Notification icons that a theme has only as symbolic ones are drawn
-  from those, light (`appicons::locate`).
-- It is drawn in front of everything on both panels, on the blurred picture of what is behind it
-  (`crate::blur`). `duoctl shade open|close|again [output]` (administrator) for testing.
+  trusted `set_notifications` request (at most 50). What is tapped goes to trusted subscribers
+  only, as `{"event":"shade_action","action":"open"|"dismiss"|"clear"|"pen"|"sim",...}`.
+  Notification icons that a theme has only as symbolic ones are drawn from those in the text colour
+  (`appicons::locate`); one without an icon gets a bell.
+- It steps aside for what needs the user (a call ringing, a question, the SIM PIN, the power menu).
+  `duoctl shade open|close [output]` (administrator) for testing.
 
-Tried on the phone (2026-11-21, stacked, synthetic touches): the pull from the upper panel, the
-pull over both panels across the hinge, Do not disturb switched and back, the brightness slider,
-two notifications with their icons and buttons (Reply reached the sending app), dismissing one,
-back, a tap below and a push up closing it. Not tried: side by side, one panel and its second
-pull, many notifications scrolling, the player card, a pen on the shade.
+Tried on the phone (2026-12-13, synthetic touches, made-up notifications), side by side and
+stacked: the clock's tap both ways, the pull from the top on either panel and half-way, a short pull
+going back, a push up and one back into the strip, a tap beside it, a tap on the other panel leaving
+it open, back on its panel and on the other, the cross, the brightness slider and the sun, do not disturb on and off, eight notifications scrolling, a switch held
+opening Settings, the sheet over an app, the launcher while it is open. Not tried: a real finger,
+the pen on it or beside it, the player row, a locked SIM, one panel
+alone, the dark theme.
 
 ## Desktop simulator (feature `windowed`)
 

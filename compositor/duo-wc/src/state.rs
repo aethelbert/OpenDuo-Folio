@@ -1933,13 +1933,9 @@ impl DuoWc {
                 }
             }
         }
-        // Folio's notification shade in front of everything, on its glass (crate::shadestate)
-        let phys = self
-            .space
-            .output_geometry(output)
-            .map(|g| g.size.to_physical_precise_round(output.current_scale().fractional_scale()));
+        // Folio's notification shade in front of everything (crate::shadestate)
         if !self.lock.locked && self.ambient.is_none() {
-            self.shade.put_in_front(&mut device.renderer, output, phys, &mut elements);
+            self.shade.put_in_front(&mut device.renderer, output, &mut elements);
         }
         if !cursor.is_empty() {
             elements.splice(0..0, cursor);

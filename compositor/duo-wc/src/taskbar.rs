@@ -16,8 +16,10 @@
 //!   ([`along`], [`settle`]); a window opening on one panel while the other is free sends all of
 //!   it there ([`follow_split`]). A strip it left is bare but for a grip.
 //! - **The end panel** holds the status at its far end (stacked the top, side by side the right):
-//!   the network, the battery, the time and a dot while notifications wait. A tap brings the
-//!   shade down.
+//!   the time, the battery, the network and, past a thin line, the icons of up to three apps
+//!   whose notifications wait (the canvas's "B: Out of the clock", the owner, 2026-12-13; as
+//!   many as the row leaves room for, a dot where it leaves none). A tap brings the shade out
+//!   of it and puts it away again ([`crate::shadestate`]).
 //! - One panel holds both, the apps that fit between them.
 //!
 //! The strip is the paper glass of the interface's colours on the home screen and the app's
@@ -62,6 +64,12 @@ pub const DIVIDER: f64 = 13.0;
 pub const STATUS_ACROSS: f64 = 140.0;
 /// The status' length along a strip down the panel (a side).
 pub const STATUS_DOWN: f64 = 116.0;
+/// A waiting app's icon beside the clock.
+pub const WAIT_ICON: f64 = 18.0;
+/// Between two of them.
+pub const WAIT_GAP: f64 = 6.0;
+/// The gap with the thin line before them.
+pub const WAIT_LINE: f64 = 8.0;
 /// The time's text size.
 pub const CLOCK_TEXT: f64 = 15.0;
 /// How far along the strip a finger goes before it moves the apps (the Surface Duo's dock: "how
@@ -138,6 +146,10 @@ pub struct Track {
     pub end: f64,
     /// The status' length on the end strip.
     pub status: f64,
+    /// How much longer the waiting apps' icons make it. What is on this strip makes room for them
+    /// as far as its margin; past that they give way ([`waiting_fit`]), so it holds as many apps
+    /// with notifications as without.
+    pub waiting: f64,
 }
 
 impl Track {
@@ -183,7 +195,7 @@ fn rest(track: &Track, n: usize, k: usize) -> Along {
         |total: f64| ((track.start - total) / 2.0).clamp(MARGIN, (track.start - MARGIN - total).max(MARGIN));
     let base = track.start + track.gap;
     let on_end = |total: f64| {
-        let hi = track.end - 2.0 * MARGIN - track.status;
+        let hi = track.end - 2.0 * MARGIN - track.status - track.waiting;
         base + ((track.end - total) / 2.0).clamp(MARGIN, (hi - total).max(MARGIN))
     };
     let run = |from: f64, m: usize| (0..m).map(move |i| from + i as f64 * slot);
@@ -450,8 +462,8 @@ pub struct Status {
     pub battery: Option<u32>,
     /// The connection.
     pub link: Link,
-    /// Notifications wait.
-    pub unread: bool,
+    /// The images of the apps whose notifications wait, the newest first.
+    pub waiting: Vec<String>,
     /// The app drawer is up (its button lit).
     pub drawer: bool,
     /// The shade is down (the status lit).
@@ -471,7 +483,7 @@ pub struct Look {
     pub fg: Rgb,
     /// A running app's line, the divider.
     pub dim: Rgb,
-    /// The focused app's line, the waiting dot.
+    /// The focused app's line, the dot for waiting notifications.
     pub accent: Rgb,
 }
 
@@ -642,6 +654,75 @@ fn status_len(edge: Edge) -> f64 {
     }
 }
 
+/// A piece of the status.
+enum Piece {
+    Glyph(Glyph),
+    Clock,
+}
+
+/// How long the time is along the strip.
+fn clock_len(edge: Edge) -> f64 {
+    if across(edge) {
+        48.0
+    } else {
+        22.0
+    }
+}
+
+/// The status' pieces from the strip's far end inwards, each with the length it takes: the time,
+/// the battery, the network.
+fn pieces(edge: Edge, status: &Status) -> Vec<(f64, Piece)> {
+    let link = match status.link {
+        Link::Wifi => Some(Glyph::Wifi),
+        Link::Mobile => Some(Glyph::Signal),
+        Link::None => None,
+    };
+    let gap = if across(edge) { 10.0 } else { 8.0 };
+    let mut out = vec![(clock_len(edge) + if across(edge) { 8.0 } else { 10.0 }, Piece::Clock)];
+    out.extend(status.battery.map(|p| (GLYPH + gap, Piece::Glyph(battery_glyph(p)))));
+    out.extend(link.map(|g| (GLYPH + gap - if across(edge) { 4.0 } else { 0.0 }, Piece::Glyph(g))));
+    out
+}
+
+/// How far from the strip's far end's margin the status' pieces reach.
+fn pieces_len(edge: Edge, status: &Status) -> f64 {
+    4.0 + pieces(edge, status).iter().map(|(l, _)| l).sum::<f64>()
+}
+
+/// The length of `n` waiting apps' icons with their line.
+fn waiting_len(n: usize) -> f64 {
+    match n {
+        0 => 0.0,
+        n => WAIT_LINE + n as f64 * (WAIT_ICON + WAIT_GAP) - WAIT_GAP,
+    }
+}
+
+/// How much longer than [`status_len`] `n` waiting apps' icons make the status along `edge`
+/// ([`Track::waiting`]).
+fn waiting_extra(edge: Edge, status: &Status, n: usize) -> f64 {
+    (pieces_len(edge, status) + waiting_len(n) - status_len(edge)).max(0.0)
+}
+
+/// How many of `n` waiting apps' icons go between the status' pieces and what `layout` has
+/// nearest to them, clear of it by [`WAIT_GAP`].
+fn waiting_fit(edge: Edge, size: (f64, f64), layout: &Layout, status: &Status, n: usize) -> usize {
+    let Some(at) = layout.status else {
+        return 0;
+    };
+    let things = || {
+        let buttons = layout.launcher.iter().chain(&layout.tasks).copied();
+        buttons.chain(layout.apps.iter().map(|(_, a)| *a))
+    };
+    let used = pieces_len(edge, status);
+    let room = if across(edge) {
+        let near = things().map(|a| a + layout.slot).fold(0.0, f64::max);
+        at + status_len(edge) - used - near
+    } else {
+        things().fold(length(edge, size), f64::min) - at - used
+    };
+    (0..=n).rev().find(|n| waiting_len(*n) + WAIT_GAP <= room + 1e-6).unwrap_or(0)
+}
+
 /// The buttons' and `n` apps' length along the strip.
 fn cluster_len(n: usize) -> f64 {
     2.0 * SLOT + if n > 0 { DIVIDER + n as f64 * SLOT } else { 0.0 }
@@ -793,61 +874,47 @@ pub fn view(
         }
     }
     if let Some(at) = layout.status {
-        let whole = run(edge, size, at, status_len(edge));
+        let icons = waiting_fit(edge, size, layout, status, status.waiting.len());
+        let long = status_len(edge).max(pieces_len(edge, status) + waiting_len(icons) + 4.0);
+        // from the far end inwards: `d` px from it, `len` long
+        let from_end = |d: f64, len: f64| {
+            let a = if across(edge) { at + status_len(edge) - d - len } else { at + d };
+            run(edge, size, a, len)
+        };
+        let whole = from_end(0.0, long);
         if status.shade {
-            items.push(plate(whole, status_len(edge) - 4.0));
+            items.push(plate(whole, long - 4.0));
         }
         hits.push((whole, Hit::Status));
-        let link = match status.link {
-            Link::Wifi => Some(Glyph::Wifi),
-            Link::Mobile => Some(Glyph::Signal),
-            Link::None => None,
-        };
-        let battery = status.battery.map(battery_glyph);
-        // the pieces in order along the strip: (length, what)
-        enum Piece {
-            Glyph(Glyph),
-            Clock,
-            Dot,
+        let mut d = 4.0;
+        for (step, piece) in pieces(edge, status) {
+            items.push(match piece {
+                Piece::Glyph(g) => image(centred(from_end(d, GLYPH), GLYPH), glyph_key(g)),
+                Piece::Clock => Item::Text {
+                    rect: from_end(d, clock_len(edge)),
+                    text: status.clock.clone(),
+                    size: CLOCK_TEXT,
+                    colour: look.fg,
+                },
+            });
+            d += step;
         }
-        let clock_len = if across(edge) { 48.0 } else { 22.0 };
-        let mut pieces: Vec<(f64, Piece)> = Vec::new();
-        if across(edge) {
-            pieces.extend(link.map(|g| (GLYPH + 6.0, Piece::Glyph(g))));
-            pieces.extend(battery.map(|g| (GLYPH + 10.0, Piece::Glyph(g))));
-            pieces.push((clock_len + 8.0, Piece::Clock));
-        } else {
-            pieces.push((clock_len + 10.0, Piece::Clock));
-            pieces.extend(battery.map(|g| (GLYPH + 8.0, Piece::Glyph(g))));
-            pieces.extend(link.map(|g| (GLYPH + 8.0, Piece::Glyph(g))));
-        }
-        if status.unread {
-            pieces.push((10.0, Piece::Dot));
-        }
-        let used: f64 = pieces.iter().map(|(l, _)| l).sum();
-        // right-aligned across, from the top down a side (inside the lit plate's ends)
-        let mut a = if across(edge) { at + status_len(edge) - used - 4.0 } else { at + 4.0 };
-        for (step, piece) in pieces {
-            match piece {
-                Piece::Glyph(g) => {
-                    let slot = run(edge, size, a, GLYPH);
-                    items.push(image(centred(slot, GLYPH), glyph_key(g)));
-                }
-                Piece::Clock => {
-                    let rect = run(edge, size, a, clock_len);
-                    items.push(Item::Text {
-                        rect,
-                        text: status.clock.clone(),
-                        size: CLOCK_TEXT,
-                        colour: look.fg,
-                    });
-                }
-                Piece::Dot => {
-                    let rect = centred(run(edge, size, a, 8.0), 7.0);
-                    items.push(Item::Box { rect, radius: 3.5, fill: look.accent, alpha: 1.0, edge: None });
-                }
+        if icons > 0 {
+            let (cx, cy) = from_end(d - 2.0, WAIT_LINE).center();
+            let line = if across(edge) {
+                Rect::new(cx - 0.5, cy - 9.0, 1.0, 18.0)
+            } else {
+                Rect::new(cx - 9.0, cy - 0.5, 18.0, 1.0)
+            };
+            items.push(Item::Box { rect: line, radius: 0.0, fill: look.dim, alpha: 0.5, edge: None });
+            d += WAIT_LINE;
+            for key in &status.waiting[..icons] {
+                items.push(image(centred(from_end(d, WAIT_ICON), WAIT_ICON), key.clone()));
+                d += WAIT_ICON + WAIT_GAP;
             }
-            a += step;
+        } else if !status.waiting.is_empty() {
+            let rect = centred(from_end(d, 8.0), 7.0);
+            items.push(Item::Box { rect, radius: 3.5, fill: look.accent, alpha: 1.0, edge: None });
         }
     }
     (items, hits)
@@ -882,6 +949,9 @@ pub struct Bar {
     pub split: Split,
     /// A window put it there (both panels free again, it comes back to half each).
     pub by_window: bool,
+    /// How much longer the waiting apps' icons make the status ([`Track::waiting`]): the apps
+    /// beside it make room on a spring.
+    pub waiting: Option<crate::spring::Spring>,
     /// On its way to its rest: how much of it is over on the end strip ([`Split::over`]).
     pub moving: Option<crate::spring::Spring>,
     /// A finger moving them.
@@ -1008,7 +1078,21 @@ impl crate::state::DuoWc {
     /// Whether the row is on its way to its rest (another frame wanted).
     pub fn taskbar_animating(&self) -> bool {
         let now = Instant::now();
-        self.taskbar.moving.is_some_and(|s| !s.done(now))
+        [self.taskbar.moving, self.taskbar.waiting].into_iter().flatten().any(|s| !s.done(now))
+    }
+
+    /// [`Track::waiting`] now, on its way to `want`.
+    fn taskbar_make_room(&mut self, want: f64, now: Instant) -> f64 {
+        use crate::spring::{Params, Spring};
+        let Some(s) = self.taskbar.waiting.as_mut() else {
+            self.taskbar.waiting = Some(Spring::at(want, now, Params::SNAPPY));
+            return want;
+        };
+        if (s.to - want).abs() > 0.5 {
+            s.retarget(want, now);
+            self.queue_redraw_all();
+        }
+        self.taskbar.waiting.map_or(want, |s| s.value(now))
     }
 
     /// The row to the rest `to` on a spring, from where it is (carried on at `speed`, px a
@@ -1129,7 +1213,7 @@ impl crate::state::DuoWc {
         out
     }
 
-    /// The status now.
+    /// The status now (the waiting apps' images aside: the strip that shows them has them made).
     fn taskbar_status(&self) -> Status {
         let r = self.shade_readings();
         let link = if !r.wifi_name.is_empty() {
@@ -1140,7 +1224,7 @@ impl crate::state::DuoWc {
             Link::None
         };
         let clock = if self.taskbar.clock.is_empty() {
-            crate::shadestate::clock(None).0
+            crate::shadestate::clock()
         } else {
             self.taskbar.clock.clone()
         };
@@ -1148,7 +1232,7 @@ impl crate::state::DuoWc {
             clock,
             battery: r.battery,
             link,
-            unread: self.shade_has_notes(),
+            waiting: Vec::new(),
             drawer: self.dock_up(),
             shade: self.shade_open(),
         }
@@ -1160,10 +1244,10 @@ impl crate::state::DuoWc {
             return;
         }
         self.taskbar.ticking = true;
-        self.taskbar.clock = crate::shadestate::clock(None).0;
+        self.taskbar.clock = crate::shadestate::clock();
         let every = Duration::from_secs(5);
         let inserted = self.loop_handle.insert_source(Timer::from_duration(every), move |_, _, state| {
-            let now = crate::shadestate::clock(None).0;
+            let now = crate::shadestate::clock();
             if now != state.taskbar.clock {
                 state.taskbar.clock = now;
                 if !state.taskbar.hits.is_empty() {
@@ -1175,6 +1259,17 @@ impl crate::state::DuoWc {
         if let Err(err) = inserted {
             tracing::warn!(?err, "taskbar: no clock");
         }
+    }
+
+    /// The image of `g` drawn `px` square in `rgb`, made when it is not there yet: its key.
+    fn taskbar_glyph(&mut self, g: Glyph, px: u32, rgb: [u8; 3]) -> String {
+        let key = crate::lineicons::key(g, px, rgb);
+        if !self.dock_has_image(&key) {
+            if let Some(pixels) = crate::lineicons::render(g, px, rgb) {
+                self.dock_set_image(&key, &pixels, (px as i32, px as i32));
+            }
+        }
+        key
     }
 
     /// What the strip draws on `output` this frame (none where it does not show): the images it
@@ -1201,15 +1296,19 @@ impl crate::state::DuoWc {
         let scale = self.output_by_name(output).map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0);
         let edge = self.home_edge(output);
         let apps = self.taskbar_apps();
+        let mut status = self.taskbar_status();
+        let waiting = self.shade_waiting();
         // two panels: the apps along both strips as split now; one: all that fit on it
         let layout = match Self::taskbar_ends(&panels) {
             Some(((start, srect), (end, erect))) => {
                 let (sedge, eedge) = (self.home_edge(&start), self.home_edge(&end));
+                let icons = waiting_extra(eedge, &status, waiting.len());
                 let track = Track {
                     start: length(sedge, (srect.w, srect.h)),
                     gap: crate::layout::HINGE_GAP_PX as f64 / scale,
                     end: length(eedge, (erect.w, erect.h)),
                     status: status_len(eedge),
+                    waiting: self.taskbar_make_room(icons, now),
                 };
                 self.taskbar.count = apps.len().min(track.holds());
                 self.taskbar.track = Some(track);
@@ -1228,7 +1327,6 @@ impl crate::state::DuoWc {
                 layout_one(edge, (rect.w, rect.h), part, apps.len())
             }
         };
-        let status = self.taskbar_status();
         // the app's colour beside the strip while an app is on the panel
         let app_here = self.taskbar_window_on(output);
         let tint =
@@ -1237,12 +1335,17 @@ impl crate::state::DuoWc {
         let fg = bytes(look.fg);
         let glyph_px = (GLYPH * scale).round().max(1.0) as u32;
         for g in glyphs(&layout, &status) {
-            let key = crate::lineicons::key(g, glyph_px, fg);
-            if !self.dock_has_image(&key) {
-                if let Some(pixels) = crate::lineicons::render(g, glyph_px, fg) {
-                    self.dock_set_image(&key, &pixels, (glyph_px as i32, glyph_px as i32));
-                }
-            }
+            self.taskbar_glyph(g, glyph_px, fg);
+        }
+        if layout.status.is_some() {
+            let px = (WAIT_ICON * scale).round().max(1.0) as u32;
+            status.waiting = waiting
+                .iter()
+                .map(|icon| match icon {
+                    Some(name) => self.shade_want_waiting(name, px, fg),
+                    None => self.taskbar_glyph(Glyph::Bell, px, fg),
+                })
+                .collect();
         }
         let icon_px = (ICON * scale).round().max(1.0) as u32;
         let ids: Vec<String> =
@@ -1288,6 +1391,9 @@ impl crate::state::DuoWc {
     pub fn taskbar_tap(&mut self, output: &str, hit: Hit) {
         tracing::info!(output, ?hit, "taskbar tap");
         self.feel("tap");
+        if hit != Hit::Status {
+            self.shade_close("the taskbar");
+        }
         match hit {
             Hit::Launcher => {
                 if self.dock_up() {
@@ -1302,7 +1408,7 @@ impl crate::state::DuoWc {
             }
             Hit::App(id) => self.dock_launch(&id, output),
             Hit::Status => {
-                if self.shade_open() {
+                if self.shade_on(output) {
                     self.shade_close("the taskbar's status");
                 } else {
                     self.shade_open_now(output);
@@ -1322,13 +1428,7 @@ mod tests {
     }
 
     fn status() -> Status {
-        Status {
-            clock: "10:24".into(),
-            battery: Some(76),
-            link: Link::Wifi,
-            unread: true,
-            ..Status::default()
-        }
+        Status { clock: "10:24".into(), battery: Some(76), link: Link::Wifi, ..Status::default() }
     }
 
     fn stacked() -> [(String, Rect); 2] {
@@ -1348,7 +1448,7 @@ mod tests {
 
     fn track_stacked() -> Track {
         // the owner's stacked phone: two 538 px strips down the right edges, the hinge between
-        Track { start: 538.0, gap: 26.0, end: 538.0, status: STATUS_DOWN }
+        Track { start: 538.0, gap: 26.0, end: 538.0, status: STATUS_DOWN, waiting: 0.0 }
     }
 
     #[test]
@@ -1471,7 +1571,7 @@ mod tests {
         let sbs = side_by_side();
         assert!(!runs_outward(Edge::Bottom, sbs[0].1, sbs[1].1));
         assert!(runs_outward(Edge::Bottom, sbs[1].1, sbs[0].1));
-        let t = Track { start: 538.0, gap: 26.0, end: 538.0, status: STATUS_ACROSS };
+        let t = Track { start: 538.0, gap: 26.0, end: 538.0, status: STATUS_ACROSS, waiting: 0.0 };
         let (start, end) = split_layouts(&t, 6, 3.0, (false, true));
         assert!(start.launcher.unwrap() < start.apps[0].1);
         assert!((end.status.unwrap() - (538.0 - MARGIN - STATUS_ACROSS)).abs() < 1e-9);
@@ -1481,7 +1581,7 @@ mod tests {
     fn either_strip_alone_holds_the_buttons_and_six_apps() {
         // all of them, the buttons too, go to one strip at either end of the swipe
         for (status, outward) in [(STATUS_DOWN, (true, false)), (STATUS_ACROSS, (false, true))] {
-            let t = Track { start: 538.0, gap: 26.0, end: 538.0, status };
+            let t = Track { start: 538.0, gap: 26.0, end: 538.0, status, waiting: 0.0 };
             let n = t.holds();
             assert!(n >= 6, "6-0 and 0-6: {n}");
             let slot = t.slot(n);
@@ -1740,6 +1840,7 @@ mod tests {
         assert_eq!(hits.len(), 1);
         let (r, h) = &hits[0];
         assert_eq!(*h, Hit::Status);
+        assert_eq!(dots(&items), 0, "nothing waits");
         assert!(r.y <= MARGIN + 0.01, "at the top: {r:?}");
         assert!(items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "10:24")));
         let shown: Vec<String> = images(&items).into_iter().map(|(k, _)| k).collect();
@@ -1757,6 +1858,116 @@ mod tests {
         );
         let r = hits[0].0;
         assert!((r.x + r.w - (538.0 - MARGIN)).abs() < 0.01, "{r:?}");
+    }
+
+    /// The dots for waiting notifications among `items`.
+    fn dots(items: &[Item]) -> usize {
+        items.iter().filter(|i| matches!(i, Item::Box { radius, .. } if *radius == 3.5)).count()
+    }
+
+    /// The status with `n` apps' notifications waiting.
+    fn with_waiting(n: usize) -> Status {
+        Status { waiting: (0..n).map(|i| format!("waiting/{i}")).collect(), ..status() }
+    }
+
+    #[test]
+    fn waiting_apps_show_past_a_line_beside_the_clock_the_newest_first() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let s = Status { shade: true, ..with_waiting(3) };
+        for (edge, size) in [(Edge::Right, (757.0, 538.0)), (Edge::Bottom, (538.0, 757.0))] {
+            let (items, hits) =
+                view(edge, size, &layout_one(edge, size, Part::End, 0), &[], &s, &look, &ak, &gk);
+            // from the far end (the top, or the right) inwards: the time, the battery, the
+            // network, the line, the icons
+            let at = |r: &Rect| if edge == Edge::Right { r.center().1 } else { size.0 - r.center().0 };
+            let clock = items.iter().find_map(|i| match i {
+                Item::Text { rect, .. } => Some(at(rect)),
+                _ => None,
+            });
+            let mut order: Vec<(f64, String)> =
+                images(&items).iter().map(|(k, r)| (at(r), k.clone())).collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert!(clock.unwrap() < order[0].0);
+            let keys: Vec<&str> = order.iter().map(|(_, k)| k.as_str()).collect();
+            assert_eq!(keys, ["glyph/battery80", "glyph/wifi", "waiting/0", "waiting/1", "waiting/2"]);
+            assert_eq!(dots(&items), 0, "the icons say it");
+            // a tap on them is the status', and the lit plate is behind all of it
+            let (status_at, _) = hits.iter().find(|(_, h)| *h == Hit::Status).unwrap();
+            let plate = items.iter().find_map(|i| match i {
+                Item::Box { rect, radius, .. } if *radius == 8.0 => Some(*rect),
+                _ => None,
+            });
+            for (key, r) in images(&items) {
+                for around in [status_at, &plate.unwrap()] {
+                    let (x, y) = (r.x, r.y);
+                    assert!(around.contains(x, y) && around.contains(x + r.w - 0.1, y + r.h - 0.1), "{key}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_icons_never_lie_on_the_row_and_half_of_it_leaves_room_for_three() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let s = with_waiting(3);
+        for (edge, size, status, outward) in [
+            (Edge::Right, (757.0, 538.0), STATUS_DOWN, (true, false)),
+            (Edge::Bottom, (538.0, 757.0), STATUS_ACROSS, (false, true)),
+        ] {
+            let waiting = waiting_extra(edge, &s, 3);
+            let t = Track { start: 538.0, gap: 26.0, end: 538.0, status, waiting };
+            assert_eq!(t.holds(), Track { waiting: 0.0, ..t }.holds(), "as many apps as without");
+            for n in 0..=t.holds() {
+                let apps: Vec<AppItem> = (0..n).map(|i| app(&format!("a{i}"), false, false)).collect();
+                let icons_at = |p: f64| {
+                    let (_, end) = split_layouts(&t, n, p, outward);
+                    let (items, hits) = view(edge, size, &end, &apps, &s, &look, &ak, &gk);
+                    let icons: Vec<Rect> = images(&items)
+                        .into_iter()
+                        .filter(|(k, _)| k.starts_with("waiting"))
+                        .map(|(_, r)| r)
+                        .collect();
+                    for (r, _) in hits.iter().filter(|(_, h)| *h != Hit::Status) {
+                        for i in &icons {
+                            let gap = WAIT_GAP - 0.01;
+                            let apart = r.x + r.w + gap <= i.x
+                                || i.x + i.w + gap <= r.x
+                                || r.y + r.h + gap <= i.y
+                                || i.y + i.h + gap <= r.y;
+                            assert!(apart, "{n} apps, {p} over: {i:?} on {r:?}");
+                        }
+                    }
+                    // something always says that they wait
+                    assert!(!icons.is_empty() || dots(&items) == 1);
+                    icons.len()
+                };
+                assert_eq!(icons_at(Split::Start.over(n) as f64), 3);
+                assert_eq!(icons_at(Split::Half.over(n) as f64), 3, "{n} apps on {edge:?}");
+                // all of it here: it goes over as far as the margin for them
+                let all_here = icons_at(Split::End.over(n) as f64);
+                assert!(n > 4 || all_here >= 2, "{n} apps, all here: {all_here}");
+                for step in 0..=20 {
+                    icons_at(Split::End.over(n) as f64 * step as f64 / 20.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_dot_says_it_where_there_is_no_room_for_an_icon() {
+        let (ak, gk) = keys();
+        let look = look(None, &Palette::MICA);
+        let size = (538.0, 757.0);
+        let many: Vec<AppItem> = (0..30).map(|i| app(&format!("a{i}"), false, false)).collect();
+        // an app right up against the status
+        let mut layout = layout_one(Edge::Bottom, size, Part::Both, many.len());
+        let last = layout.status.unwrap() - SLOT;
+        layout.apps = vec![(0, last)];
+        let (items, _) = view(Edge::Bottom, size, &layout, &many, &with_waiting(2), &look, &ak, &gk);
+        assert_eq!(dots(&items), 1);
+        assert!(!images(&items).iter().any(|(k, _)| k.starts_with("waiting")));
     }
 
     #[test]

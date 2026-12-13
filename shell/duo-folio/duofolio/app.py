@@ -527,9 +527,6 @@ def _build_class():
             nid = message.get("id")
             if action == "open" and isinstance(nid, int):
                 self.note_open(output, nid)
-            elif action == "action" and isinstance(nid, int):
-                self.notifications.invoke(nid, str(message.get("key") or ""))
-                self.notifications.dismiss(nid)
             elif action == "dismiss" and isinstance(nid, int):
                 self.notifications.dismiss(nid)
             elif action == "clear":

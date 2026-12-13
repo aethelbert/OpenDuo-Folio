@@ -16,6 +16,14 @@ pub const FACES: [&str; 3] = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
 
+/// The display serif (the date on the shade's sheet, as Folio's screens set theirs), then
+/// [`FACES`] for what it lacks (Debian's fonts-ebgaramond).
+pub const SERIF: [&str; 3] = [
+    "/usr/share/fonts/opentype/ebgaramond/EBGaramond12-Regular.otf",
+    "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+];
+
 /// The fonts that could be read.
 pub struct Fonts {
     faces: Vec<Font>,

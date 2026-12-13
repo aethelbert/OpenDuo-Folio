@@ -3,7 +3,6 @@ duo-wc's `set_notifications` takes them (compositor/duo-wc/src/shademodel.rs, pa
 duo-wc draws the shade and sends back what was tapped (`shade_action`)."""
 
 MAX_NOTES = 50
-MAX_ACTIONS = 3
 
 
 def icon_name(icon, desktop_icon) -> str | None:
@@ -34,7 +33,6 @@ def shade_list(notes, now: float, time_of, icon_of) -> list[dict]:
                 "body": lines[0] if lines else "",
                 "time": "now" if now - n.at < 60 else time_of(n.at),
                 "icon": icon_of(n) or "",
-                "actions": [[k, label] for k, label in n.actions if k != "default"][:MAX_ACTIONS],
             }
         )
     return out

@@ -1,21 +1,22 @@
-//! Folio's notification shade, the live part: duo-wc pulls it down with the finger, draws it,
-//! takes its touches and flips its switches itself; what it shows is [`crate::shademodel`] and
-//! [`crate::shadeview`], the phone's readings [`crate::shadeinfo`] (read by duo-wc), the
-//! notifications OpenDuo's notification service sends (`set_notifications`).
+//! Folio's notification shade, the live part: a sheet that floats out of the taskbar's clock
+//! over one panel (the canvas's "B: Out of the clock", the owner, 2026-12-13). duo-wc brings it,
+//! draws it, takes its touches and flips its switches itself; what it shows is
+//! [`crate::shademodel`] and [`crate::shadeview`], the phone's readings [`crate::shadeinfo`]
+//! (read by duo-wc), the notifications OpenDuo's notification service sends
+//! (`set_notifications`).
 //!
-//! - **Pulling.** A swipe down from the top edge (Folio, unlocked) brings it with the finger and
-//!   lets it settle open or closed on the drawers' rules ([`crate::drawer::settles_open`]).
-//!   Stacked it is one sheet over both panels (the upper panel's stretch, then the lower's:
-//!   [`crate::shademodel::staged`]); side by side both panels come down together. A second pull
-//!   on one panel turns its notes to every setting.
-//! - **Faces.** Two panels: the notes on one, every setting on the other
-//!   ([`crate::shademodel::face`]); one panel: the notes, a second pull for the settings.
-//! - **Touches** while it is up are its own: a tile flips its switch (shown at
-//!   once, read back after), the brightness slider follows the finger, the notes scroll, a card
-//!   opens, × dismisses, its buttons act, Clear all, the gear opens Settings, play/pause; a tap
-//!   below the cards, a swipe up, or back puts it away.
+//! - **Coming and going.** A tap on the clock brings it beside the clock and puts it away. A
+//!   swipe down from the top edge (Folio, unlocked) brings it on that panel with the finger and
+//!   lets it settle open or closed on the drawers' rules ([`crate::drawer::settles_open`]). It
+//!   grows from the clock and fades in, as the floating drawer does.
+//! - **Touches** on its panel are its own while it is up, but for the taskbar's: a switch flips
+//!   (shown at once, read back after; held, Settings), the brightness slider follows the finger
+//!   (the sun beside it: automatic), the notifications scroll, a tap opens one, its cross
+//!   dismisses it, Clear all, play/pause. A tap beside it, a push up or back towards the clock,
+//!   or back puts it away. **The other panel stays its apps'**: one writes on there with the
+//!   sheet open.
 //! - **Events** to trusted subscribers only (notification text is not for apps):
-//!   `{"event":"shade_action","action":"open"|"dismiss"|"action"|"clear"|"pen", ...}`; the
+//!   `{"event":"shade_action","action":"open"|"dismiss"|"clear"|"pen"|"sim", ...}`; the
 //!   notification service and Folio act on them.
 
 use std::collections::{HashMap, HashSet};
@@ -23,66 +24,71 @@ use std::time::{Duration, Instant};
 
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::output::Output;
-use smithay::utils::{Logical, Physical, Point, Size};
-use tracing::{debug, info};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::utils::{Logical, Point};
+use tracing::info;
 
 use crate::appicons::{IconKey, IconWorker};
 use crate::dockprefs::Shape;
+use crate::gesture::Edge;
+use crate::lineicons::Glyph;
+use crate::look::Rgb;
 use crate::overview::Rect;
-use crate::paint::{Item, Painter};
+use crate::paint::{grown, Item, Painter};
 use crate::render::Element;
 use crate::shadeinfo::{Info, Switch};
-use crate::shademodel::{self, Face, Note, Readings};
-use crate::shadeview::{self, Hit, Input, View};
+use crate::shademodel::{self, Note, Readings};
+use crate::shadeview::{self, Hit, Input, Keys, View};
 use crate::spring::{Params, Spring};
 use crate::state::DuoWc;
 
 /// A finger that moved this far is not a tap.
 const SLOP: f64 = 10.0;
-/// How it settles: the shade's coming down: a share of the way (0 away, 1 down), at rest only when there.
+/// How it settles: a share of the way (0 away, 1 there), at rest only when there.
 const SETTLE: Params = Params::SNAPPY.shares();
-/// The glass's blur.
-const GLASS_BLUR: f64 = 0.55;
+/// A finger brings it all the way, or puts it away, over this far (logical px).
+const PULL: f64 = 300.0;
+/// This far there it takes taps (it stands where it will to within a pixel or two).
+const LIVE: f64 = 0.9;
+/// Duo Settings' desktop ID.
+const SETTINGS: &str = "org.duo2os.Settings.desktop";
 /// The brightness goes to the helper at most this often while the finger moves.
 const BRIGHTNESS_EVERY: Duration = Duration::from_millis(120);
-/// The icons' sizes (logical px): the symbolic ones, the notifications' own.
-const SYMBOLIC_PX: f64 = 24.0;
-const NOTE_PX: f64 = 28.0;
-/// Stacked, a pull let go of this near the hinge (a share of the upper panel) is picked up by a
-/// finger on the lower panel's top this soon, this near the edge (px): one pull over both.
-const HANDOFF_SHARE: f64 = 0.85;
-const HANDOFF_TIME: Duration = Duration::from_millis(300);
-const HANDOFF_ZONE: f64 = 90.0;
 
-/// A finger on the shade.
+/// A finger on the shade's panel.
 #[derive(Debug, Clone)]
 struct Touch {
     output: String,
+    down: Instant,
     start: (f64, f64),
     at: (f64, f64),
     hit: Option<Hit>,
+    /// It went down beside the sheet.
+    beside: bool,
     moved: bool,
-    /// Scrolling the notes: the scroll when the finger went down.
+    /// Scrolling the notifications: the scroll when it started.
     scrolling: Option<f64>,
-    /// Pushing the shade back up: the shade when it started.
+    /// Pushing the sheet away: how far it was there when it started.
     closing: Option<f64>,
     /// On the brightness slider.
     slider: bool,
-    /// Pulling the shade on down (picked up at the hinge, stacked).
-    pulling: bool,
-    samples: Vec<(Instant, f64)>,
 }
 
-/// One panel's view and where it is drawn.
-struct PanelView {
+/// The sheet as it is drawn now.
+struct Sheet {
     view: View,
+    /// Where it floats (output-local).
+    at: Rect,
+    /// The strip's edge, which it grows out of.
+    edge: Edge,
     /// The list it was built from ([`Shade::notes_gen`]).
     gen: u64,
-    /// Drawn this far up (px): it slides down.
-    lift: f64,
-    /// It takes touches (fully down).
+    /// How far it has grown, about where, and how much of it shows.
+    grown: f64,
+    from: (f64, f64),
+    shows: f64,
+    /// It takes taps.
     live: bool,
-    face: Face,
 }
 
 /// The shade's state.
@@ -91,32 +97,23 @@ pub struct Shade {
     info: Option<Info>,
     readings: Readings,
     notes: Vec<Note>,
-    /// Bumped whenever the list changes: a view built from an older one keeps the card
+    /// Bumped whenever the list changes: a view built from an older one keeps the notification
     /// under the finger where it was ([`anchored`]).
     notes_gen: u64,
     painter: Painter,
     icons: Option<IconWorker>,
     pending: HashSet<IconKey>,
-    /// 0 closed .. 1 open, over the whole chain.
+    /// 0 away .. 1 there.
     open: Spring,
     /// Following the finger: its value now, and the samples.
     pulled: Option<f64>,
     samples: Vec<(Instant, f64)>,
-    /// The panels it covers, in order (stacked: upper first; side by side: left first).
-    chain: Vec<String>,
-    stacked: bool,
-    /// One panel: its face (a second pull turns it to settings).
-    single_face: Face,
-    scroll: HashMap<String, f64>,
+    /// The panel it is on.
+    panel: String,
+    scroll: f64,
     touches: HashMap<u32, Touch>,
-    views: HashMap<String, PanelView>,
-    layout_key: String,
+    sheet: Option<Sheet>,
     last_brightness: Option<Instant>,
-    /// Stacked: the upper panel let go of a pull at the hinge (when, the lower panel's name).
-    handoff: Option<(Instant, String)>,
-    /// The glass (crate::blur), and where per output: the panel, how far it is lifted.
-    pub blur: crate::blur::Blur,
-    blur_areas: HashMap<String, (Rect, (f64, f64))>,
 }
 
 impl Default for Shade {
@@ -132,37 +129,13 @@ impl Default for Shade {
             open: Spring::at(0.0, Instant::now(), SETTLE),
             pulled: None,
             samples: Vec::new(),
-            chain: Vec::new(),
-            stacked: false,
-            single_face: Face::Notes,
-            scroll: HashMap::new(),
+            panel: String::new(),
+            scroll: 0.0,
             touches: HashMap::new(),
-            views: HashMap::new(),
-            layout_key: String::new(),
+            sheet: None,
             last_brightness: None,
-            handoff: None,
-            blur: Default::default(),
-            blur_areas: HashMap::new(),
         }
     }
-}
-
-/// How much of panel `index` the shade covers when it is `raw` of the way down: stacked, the
-/// chain's stretch; otherwise every panel alike.
-pub fn coverage(raw: f64, index: usize, of: usize, stacked: bool) -> f64 {
-    if stacked {
-        shademodel::staged(raw, index, of)
-    } else {
-        raw.clamp(0.0, 1.05)
-    }
-}
-
-/// Whether the shade stays down after a finger pushed it up to `raw` at `speed` (per second, of
-/// the chain) on panel `index` of `of`: judged on that panel's share, as a drawer.
-pub fn stays_open_after_push(raw: f64, speed: f64, index: usize, of: usize, stacked: bool) -> bool {
-    let (shown, speed) =
-        if stacked { (coverage(raw, index, of, true), speed * of as f64) } else { (raw, speed) };
-    crate::drawer::settles_open(shown, speed)
 }
 
 /// The shell's surfaces the shade steps aside for (they need the user now): duo-wc's
@@ -184,49 +157,73 @@ pub fn cut(r: Rect, clip: Rect) -> Option<Rect> {
     (bottom - top >= 1.0).then(|| Rect::new(r.x, top, r.w, bottom - top))
 }
 
-/// Whether a finger that went down at `y` on panel `output` picks up the pull the upper panel
-/// let go of at the hinge (`handoff`: when, onto which panel), at `now`.
-pub fn picks_up(handoff: Option<&(Instant, String)>, output: &str, y: f64, now: Instant) -> bool {
-    handoff.is_some_and(|(at, onto)| {
-        onto == output && y < HANDOFF_ZONE && now.duration_since(*at) < HANDOFF_TIME
-    })
+/// What a finger that went (`dx`, `dy`) from where it went down on the sheet's panel does: scroll
+/// the list (it started on it, `scroll` of `max` down, and there is more that way), or push the
+/// sheet away ([`shadeview::pushed`], most of the way it went), or nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drag {
+    /// The list goes with the finger.
+    Scroll,
+    /// The sheet does.
+    Push,
+    /// Neither.
+    Nothing,
 }
 
-/// Whether a lift on the shade only closes it (a tap below the cards).
-pub fn closes(hit: Option<&Hit>) -> bool {
-    matches!(hit, Some(Hit::Below))
+/// (See [`Drag`].)
+pub fn drags(edge: Edge, on_list: bool, scroll: f64, max: f64, dx: f64, dy: f64) -> Drag {
+    let more = (dy < 0.0 && scroll < max) || (dy > 0.0 && scroll > 0.0);
+    if on_list && more && dy.abs() >= dx.abs() {
+        Drag::Scroll
+    } else if shadeview::pushed(edge, dx, dy) > 0.5 * dx.hypot(dy) {
+        Drag::Push
+    } else {
+        Drag::Nothing
+    }
 }
 
-/// The local time and the date line ("14:05", "Sat 21 Nov · 88%").
-pub fn clock(battery: Option<u32>) -> (String, String) {
-    let format = |fmt: &str| -> String {
-        // SAFETY: localtime_r and strftime write into the buffers given, sized here
-        unsafe {
-            let now = libc::time(std::ptr::null_mut());
-            let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&now, &mut tm).is_null() {
-                return String::new();
-            }
-            let mut buf = [0u8; 64];
-            let c = std::ffi::CString::new(fmt).unwrap_or_default();
-            let n = libc::strftime(buf.as_mut_ptr() as *mut libc::c_char, buf.len(), c.as_ptr(), &tm);
-            String::from_utf8_lossy(&buf[..n]).into_owned()
+/// The shadow of a sheet that `shows` this much (0 .. 1) held back until its paper is nearly solid:
+/// it lies under the sheet too, and through half-faded paper it turned all of it grey.
+fn held_back(items: &mut [Item], shows: f32) {
+    for item in items {
+        if let Item::Shadow { alpha, .. } = item {
+            *alpha *= shows.powi(3);
         }
-    };
-    let date = format("%a %-d %b");
-    let date = match battery {
-        Some(p) => format!("{date} · {p}%"),
-        None => date,
-    };
-    (format("%H:%M"), date)
+    }
+}
+
+/// Now, as `format` (strftime's words) says it.
+fn now_as(format: &str) -> String {
+    // SAFETY: localtime_r and strftime write into the buffers given, sized here
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return String::new();
+        }
+        let mut buf = [0u8; 64];
+        let c = std::ffi::CString::new(format).unwrap_or_default();
+        let n = libc::strftime(buf.as_mut_ptr() as *mut libc::c_char, buf.len(), c.as_ptr(), &tm);
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    }
+}
+
+/// The local time ("14:05").
+pub fn clock() -> String {
+    now_as("%H:%M")
+}
+
+/// The date ("Sunday 13 December").
+fn date() -> String {
+    now_as("%A %-d %B")
 }
 
 impl Shade {
     fn value(&self, now: Instant) -> f64 {
-        self.pulled.unwrap_or_else(|| self.open.value(now)).clamp(0.0, 1.05)
+        self.pulled.unwrap_or_else(|| self.open.value(now)).clamp(0.0, 1.0)
     }
 
-    /// Whether it is down (or coming): every touch is its own.
+    /// Whether it is there (or coming).
     pub fn up(&self) -> bool {
         self.pulled.is_some() || self.open.to > 0.5
     }
@@ -235,62 +232,28 @@ impl Shade {
         self.pulled.is_some() || !self.open.done(now)
     }
 
-    /// Where to blur behind it on `output`: the panel, how far it is lifted, the strength.
-    pub fn blur_area(&self, output: &str) -> Option<(Rect, (f64, f64), f64)> {
-        self.blur_areas.get(output).map(|(r, shift)| (*r, *shift, GLASS_BLUR))
-    }
-
-    /// The shade and its glass on `output` (`phys`: its size), put in front of `elements`
-    /// (front first): over everything else, the blurred picture of all of it.
+    /// The sheet on `output`, put in front of `elements` (front first).
     pub fn put_in_front(
         &mut self,
         renderer: &mut GlesRenderer,
         output: &Output,
-        phys: Option<Size<i32, Physical>>,
         elements: &mut Vec<Element>,
     ) {
-        let mut front = self.elements(renderer, output);
-        if front.is_empty() {
+        let name = output.name();
+        let Some(s) = self.sheet.as_ref().filter(|_| self.panel == name) else {
             return;
-        }
-        let name = output.name();
-        let scale = output.current_scale().fractional_scale();
-        if let (Some((rect, shift, strength)), Some(phys)) = (self.blur_area(&name), phys) {
-            // the sheet is square: its glass too, lifted with it
-            let glass = crate::blur::Glass { shift, ..crate::blur::Glass::plain(rect, strength) };
-            if let Some(picture) = self.blur.element(renderer, &name, phys, scale, elements, glass) {
-                front.push(picture);
-            }
-        }
-        elements.splice(0..0, front);
-    }
-
-    /// What `output` shows of the shade, front first.
-    fn elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<Element> {
-        let name = output.name();
-        let Some(pv) = self.views.get(&name) else {
-            return Vec::new();
         };
         let scale = output.current_scale().fractional_scale();
-        let clip = Rect::new(
-            pv.view.list_clip.x,
-            pv.view.list_clip.y - pv.lift,
-            pv.view.list_clip.w,
-            pv.view.list_clip.h,
-        );
-        let mut list = pv.view.list.clone();
-        let mut items = pv.view.items.clone();
-        for item in list.iter_mut().chain(items.iter_mut()) {
-            let r = match item {
-                Item::Box { rect, .. }
-                | Item::Text { rect, .. }
-                | Item::Image { rect, .. }
-                | Item::Label { rect, .. } => rect,
-            };
-            r.y -= pv.lift;
-        }
-        // the painter cuts the list's text and images at its edges; its boxes (the cards) are
-        // cut here
+        let clip = grown(s.view.list_clip, s.from, s.grown);
+        let grow = |items: &[Item]| -> Vec<Item> {
+            let mut items = items.to_vec();
+            items.iter_mut().for_each(|i| i.scale(s.from, s.grown));
+            items
+        };
+        let (mut list, mut items) = (grow(&s.view.list), grow(&s.view.items));
+        let shows = s.shows as f32;
+        held_back(&mut items, shows);
+        // the painter cuts the list's text and images at its edges; its boxes are cut here
         list.retain_mut(|i| match i {
             Item::Box { rect, radius, .. } => match cut(*rect, clip) {
                 Some(r) => {
@@ -302,34 +265,30 @@ impl Shade {
             },
             _ => true,
         });
-        let mut out =
-            self.painter.elements(renderer, &format!("shade/{name}/list"), &list, scale, Some(clip));
-        out.extend(self.painter.elements(renderer, &format!("shade/{name}/frame"), &items, scale, None));
-        out
+        let mut front = self.painter.elements_alpha(
+            renderer,
+            &format!("shade/{name}/list"),
+            &list,
+            scale,
+            Some(clip),
+            shows,
+        );
+        let sheet = format!("shade/{name}/sheet");
+        front.extend(self.painter.elements_alpha(renderer, &sheet, &items, scale, None, shows));
+        elements.splice(0..0, front);
     }
 }
 
 impl DuoWc {
-    /// The lit panels the shade covers, in order, and whether they are stacked.
-    fn shade_panels(&self) -> (Vec<(String, Rect)>, bool) {
-        let mut panels: Vec<(String, Rect)> = self
-            .outputs
-            .iter()
-            .filter(|o| o.name().starts_with("DSI") && self.is_lit(&o.name()) && self.pose.in_use(&o.name()))
-            .filter_map(|o| {
-                let g = self.space.output_geometry(o)?;
-                Some((o.name(), Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64)))
-            })
-            .collect();
-        let stacked = panels.len() == 2
-            && (panels[0].1.x - panels[1].1.x).abs() < 1.0
-            && (panels[0].1.y - panels[1].1.y).abs() > 1.0;
-        if stacked {
-            panels.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
-        } else {
-            panels.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+    /// The panel `output` as the sheet sees it, lit and in use: the edge its taskbar is along,
+    /// how deep that is there now, its size.
+    fn shade_place(&self, output: &str) -> Option<(Edge, f64, (f64, f64))> {
+        if !output.starts_with("DSI") || !self.is_lit(output) || !self.pose.in_use(output) {
+            return None;
         }
-        (panels, stacked)
+        let g = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o))?;
+        let strip = if self.taskbar_shows(output) { crate::taskbar::THICK } else { 0.0 };
+        Some((self.home_edge(output), strip, (g.size.w as f64, g.size.h as f64)))
     }
 
     /// Whether the shade may come now.
@@ -364,10 +323,15 @@ impl DuoWc {
         if self.shade.icons.is_none() {
             self.shade.icons =
                 Some(IconWorker::new(&self.loop_handle, "Adwaita", |state: &mut DuoWc, key, pixels| {
-                    let name = shade_icon_key(&key.app, key.tint);
-                    state.shade.painter.set_image(&name, &pixels, (key.size_px as i32, key.size_px as i32));
                     state.shade.pending.remove(&key);
-                    if state.shade.up() {
+                    let size = (key.size_px as i32, key.size_px as i32);
+                    // in a colour: beside the taskbar's clock; as it is: on the sheet
+                    if let Some(rgb) = key.tint {
+                        state.dock_set_image(&waiting_key(&key.app, key.size_px, rgb), &pixels, size);
+                    } else {
+                        state.shade.painter.set_image(&note_key(&key.app), &pixels, size);
+                    }
+                    if state.shade.up() || (key.tint.is_some() && !state.taskbar.hits.is_empty()) {
                         state.queue_redraw_all();
                     }
                 }));
@@ -386,36 +350,65 @@ impl DuoWc {
         &self.shade.readings
     }
 
-    /// Whether notifications wait.
-    pub fn shade_has_notes(&self) -> bool {
-        !self.shade.notes.is_empty()
+    /// The apps with notifications waiting, for the taskbar ([`shademodel::waiting`]).
+    pub fn shade_waiting(&self) -> Vec<Option<String>> {
+        shademodel::waiting(&self.shade.notes)
+    }
+
+    /// The painter's key (the dock's painter draws the taskbar) for a waiting app's icon, `px`
+    /// square in `rgb`; asked for when it is not there yet.
+    pub fn shade_want_waiting(&mut self, icon: &str, px: u32, rgb: [u8; 3]) -> String {
+        let name = waiting_key(icon, px, rgb);
+        if !self.dock_has_image(&name) {
+            self.shade_want_icon(icon, px, Some(rgb));
+        }
+        name
+    }
+
+    /// Ask the icon thread for `icon`, once.
+    fn shade_want_icon(&mut self, icon: &str, px: u32, tint: Option<[u8; 3]>) {
+        let key = IconKey { app: icon.to_owned(), size_px: px, shape: Shape::App, tint };
+        if let Some(worker) = self.shade.icons.as_ref().filter(|_| !self.shade.pending.contains(&key)) {
+            worker.request(key.clone(), Some(icon.to_owned()));
+            self.shade.pending.insert(key);
+        }
     }
 
     /// The notification service's list (`set_notifications`).
     pub fn set_shade_notes(&mut self, notes: &serde_json::Value) {
+        let waiting = self.shade_waiting();
         self.shade.notes = shademodel::parse_notes(notes);
         self.shade.notes_gen += 1;
-        if self.shade.up() {
+        // the taskbar shows whose they are
+        let bar = !self.taskbar.hits.is_empty() && waiting != self.shade_waiting();
+        if self.shade.up() || bar {
             self.queue_redraw_all();
         }
     }
 
-    /// Whether the shade is down (or coming).
+    /// Whether the shade is there (or coming).
     pub fn shade_open(&self) -> bool {
         self.shade.up()
     }
 
-    /// The shade comes: the panels it covers, the readings read now, the dock away.
-    fn shade_begin(&mut self) {
+    /// Whether it is on `output`.
+    pub fn shade_on(&self, output: &str) -> bool {
+        self.shade.up() && self.shade.panel == output
+    }
+
+    /// The shade comes on `output`: the readings read now, the drawer away.
+    fn shade_begin(&mut self, output: &str) {
         self.shade_start();
-        let (panels, stacked) = self.shade_panels();
-        self.shade.chain = panels.iter().map(|(n, _)| n.clone()).collect();
-        self.shade.stacked = stacked;
-        self.shade.layout_key = format!("{panels:?}");
         self.shade.samples.clear();
-        if !self.shade.up() {
-            self.shade.single_face = Face::Notes;
-            self.shade.scroll.clear();
+        if !self.shade_on(output) {
+            if self.shade.panel != output {
+                // from the other panel: it comes anew here
+                self.shade.sheet = None;
+                self.shade.touches.clear();
+                self.shade.open = Spring::at(0.0, Instant::now(), SETTLE);
+            }
+            self.shade.panel = output.to_owned();
+            self.shade.scroll = 0.0;
         }
         if let Some(info) = &self.shade.info {
             info.now(true);
@@ -423,90 +416,54 @@ impl DuoWc {
         self.dock_hide("the shade comes");
     }
 
-    /// Bring the shade down without a finger (`duoctl shade open`).
+    /// Bring the shade on `output` without a finger (a tap on the taskbar's clock).
     pub fn shade_open_now(&mut self, output: &str) {
-        if !self.shade_allowed() {
+        if !self.shade_allowed() || self.shade_place(output).is_none() {
             return;
         }
-        if !self.shade.up() {
-            self.shade_begin();
-        }
+        self.shade_begin(output);
         let now = Instant::now();
         let from = self.shade.value(now);
         self.shade.pulled = None;
         self.shade.open = Spring::new(from, 1.0, now, SETTLE);
-        info!(output, "shade brought down");
+        info!(output, "shade opens");
         self.queue_redraw_all();
     }
 
-    /// The finger pulls the shade down from the top edge of `output`: `travel` on a panel
-    /// `panel_h` high.
-    pub fn shade_pull(&mut self, output: &str, travel: f64, panel_h: f64) {
-        if !self.shade_allowed() {
+    /// A finger pulls the shade in from the top edge of `output`, `travel` from it.
+    pub fn shade_pull(&mut self, output: &str, travel: f64) {
+        if !self.shade_allowed() || self.shade_place(output).is_none() {
             return;
         }
-        let now = Instant::now();
         if self.shade.pulled.is_none() {
-            self.shade_begin();
+            self.shade_begin(output);
         }
-        let share = (travel / panel_h.max(1.0)).clamp(0.0, 1.0);
-        let raw = if self.shade.stacked {
-            let index = self.shade.chain.iter().position(|n| n == output).unwrap_or(0);
-            (index as f64 + share) / self.shade.chain.len().max(1) as f64
-        } else {
-            share
-        };
-        self.shade.pulled = Some(raw);
-        self.shade.samples.push((now, raw));
+        self.shade_drag((travel / PULL).clamp(0.0, 1.0));
+    }
+
+    /// The finger has the sheet `share` of the way there.
+    fn shade_drag(&mut self, share: f64) {
+        self.shade.pulled = Some(share);
+        self.shade.samples.push((Instant::now(), share));
         self.queue_redraw_all();
     }
 
-    /// The pulling finger lifted: it settles open or closed.
-    pub fn shade_release(&mut self, output: &str) {
-        self.shade_settle(output, false);
-    }
-
-    /// The finger let go of the shade: pulled down (`pushed` false: judged on the whole chain)
-    /// or pushed up (judged on the panel under the finger).
-    fn shade_settle(&mut self, output: &str, pushed: bool) {
+    /// The finger that had the sheet let go: it settles open or closed.
+    pub fn shade_release(&mut self) {
         let now = Instant::now();
-        let Some(raw) = self.shade.pulled.take() else {
+        let Some(share) = self.shade.pulled.take() else {
             return;
         };
         let speed = crate::dockstate::velocity(&self.shade.samples);
-        let of = if self.shade.stacked { self.shade.chain.len().max(1) as f64 } else { 1.0 };
-        let open = if pushed {
-            let index = self.shade.chain.iter().position(|n| n == output).unwrap_or(0);
-            stays_open_after_push(raw, speed, index, self.shade.chain.len().max(1), self.shade.stacked)
-        } else {
-            crate::drawer::settles_open(raw * of, speed * of)
-        };
-        // stacked, let go at the hinge: the lower panel may pick the pull up
-        self.shade.handoff = (self.shade.stacked
-            && self.shade.chain.first().is_some_and(|n| n == output)
-            && raw * of >= HANDOFF_SHARE)
-            .then(|| self.shade.chain.get(1).map(|lower| (now, lower.clone())))
-            .flatten();
-        self.shade.open = Spring::moving(raw, speed, if open { 1.0 } else { 0.0 }, now, SETTLE);
-        info!(output, open, "shade let go");
+        let open = crate::drawer::settles_open(share, speed);
+        self.shade.open = Spring::moving(share, speed, if open { 1.0 } else { 0.0 }, now, SETTLE);
+        info!(output = self.shade.panel, open, "shade let go");
         self.queue_redraw_all();
-    }
-
-    /// A second pull while it is down: one panel turns its notes to every setting.
-    pub fn shade_again(&mut self, output: &str) {
-        if self.shade.chain.len() < 2 {
-            self.shade.single_face = match self.shade.single_face {
-                Face::Notes => Face::Settings,
-                Face::Settings => Face::Notes,
-            };
-            debug!(output, "shade: the second pull");
-            self.queue_redraw_all();
-        }
     }
 
     /// Put it away.
     pub fn shade_close(&mut self, why: &str) {
-        if !self.shade.up() && self.shade.views.is_empty() {
+        if !self.shade.up() {
             return;
         }
         let now = Instant::now();
@@ -527,134 +484,101 @@ impl DuoWc {
             info.shown.store(self.shade.up(), std::sync::atomic::Ordering::Relaxed);
         }
         if !self.shade.up() && !self.shade.animating(now) {
-            if !self.shade.views.is_empty() {
-                self.shade.views.clear();
-                self.shade.blur_areas.clear();
+            if self.shade.sheet.take().is_some() {
                 self.queue_redraw_all();
             }
             return;
         }
         // what needs the user now comes first: a call ringing, a question, the SIM PIN, the
-        // power menu (drawn under the shade, they would be out of sight and reach)
+        // power menu (drawn under the sheet, they would be out of sight and reach)
         let wanted_in_front = self.ring.rings()
             || self.outputs.iter().any(|o| {
                 smithay::desktop::layer_map_for_output(o).layers().any(|l| yields_to(l.namespace()))
             });
-        if wanted_in_front && self.shade.up() {
+        if wanted_in_front {
             self.shade_close("something needs the user");
         }
-        let (panels, stacked) = self.shade_panels();
-        if !self.shade_allowed() || panels.is_empty() || format!("{panels:?}") != self.shade.layout_key {
+        let panel = self.shade.panel.clone();
+        let place = self.shade_place(&panel).filter(|_| self.shade_allowed());
+        let Some((edge, strip, size)) = place else {
             self.shade_close("not now");
-            self.shade.views.clear();
-            self.shade.blur_areas.clear();
+            self.shade.open = Spring::at(0.0, now, SETTLE);
+            self.shade.sheet = None;
             return;
-        }
-        let raw = self.shade.value(now);
-        let (time, date) = clock(self.shade.readings.battery);
-        let scale = panels
-            .first()
-            .and_then(|(n, _)| self.output_by_name(n))
-            .map(|o| o.current_scale().fractional_scale())
-            .unwrap_or(1.0);
-        let names: Vec<String> = panels.iter().map(|(n, _)| n.clone()).collect();
-        let two = names.len() == 2;
-        // the icons the views ask for (a Fn closure: borrowed per call)
-        let wanted: std::cell::RefCell<Vec<(String, Option<[u8; 3]>)>> = Default::default();
-        let mut views = HashMap::new();
-        let mut blur_areas = HashMap::new();
-        for (index, (name, rect)) in panels.iter().enumerate() {
-            let face = if two { shademodel::face(name, &names, stacked) } else { self.shade.single_face };
-            let show_time = !two || face == Face::Settings;
-            let cover = coverage(raw, index, names.len(), stacked).min(1.0);
-            if cover <= 0.0 {
-                continue;
-            }
-            let mut scroll = self.shade.scroll.get(name).copied().unwrap_or(0.0);
-            let build = |scroll: f64| {
-                let input = Input {
-                    readings: &self.shade.readings,
-                    notes: &self.shade.notes,
-                    time: &time,
-                    date: &date,
-                };
-                shadeview::view(
-                    input,
-                    face,
-                    (rect.w, rect.h),
-                    !two,
-                    show_time,
-                    scroll,
-                    &|icon: &str, tint| {
-                        wanted.borrow_mut().push((icon.to_owned(), tint));
-                        shade_icon_key(icon, tint)
-                    },
-                )
+        };
+        let at = shadeview::place(edge, strip, size);
+        let scale = self.output_by_name(&panel).map_or(1.0, |o| o.current_scale().fractional_scale());
+        let glyph_px = (shadeview::GLYPH * scale).round().max(1.0) as u32;
+        let today = date();
+        // the images the view asks for (Fn closures: borrowed per call)
+        let icons: std::cell::RefCell<HashSet<String>> = Default::default();
+        let glyphs: std::cell::RefCell<HashMap<String, (Glyph, [u8; 3])>> = Default::default();
+        let build = |scroll: f64| {
+            let input = Input { readings: &self.shade.readings, notes: &self.shade.notes, date: &today };
+            let keys = Keys {
+                icon: &|name: &str| {
+                    icons.borrow_mut().insert(name.to_owned());
+                    note_key(name)
+                },
+                glyph: &|g: Glyph, colour: Rgb| {
+                    let rgb = colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    let key = crate::lineicons::key(g, glyph_px, rgb);
+                    glyphs.borrow_mut().insert(key.clone(), (g, rgb));
+                    key
+                },
             };
-            let mut view = build(scroll);
-            // the list changed since the last view: the card that was first in sight stays
-            // where it was; and the scroll never past the list's end (a list cleared)
-            let max = (view.list_height - view.list_clip.h).max(0.0);
-            let mut want = scroll.clamp(0.0, max);
-            if let Some(old) = self.shade.views.get(name).filter(|pv| pv.gen != self.shade.notes_gen) {
-                let first = old.view.hits.iter().find_map(|(r, h)| match h {
-                    Hit::Note(id) if r.y >= old.view.list_clip.y => Some((*id, r.y)),
-                    _ => None,
-                });
-                if let Some((id, old_top)) = first {
-                    let now_top = view
-                        .hits
-                        .iter()
-                        .find_map(|(r, h)| matches!(h, Hit::Note(i) if *i == id).then_some(r.y));
-                    if let Some(now_top) = now_top {
-                        want = anchored(scroll, old_top, now_top, max);
-                    }
-                }
+            shadeview::view(input, at, scroll, &keys)
+        };
+        let mut scroll = self.shade.scroll;
+        let mut view = build(scroll);
+        // the list changed since the last view: the notification that was first in sight stays
+        // where it was; and the scroll never past the list's end (a list cleared)
+        let max = view.max_scroll();
+        let mut want = scroll.clamp(0.0, max);
+        if let Some(old) = self.shade.sheet.as_ref().filter(|s| s.gen != self.shade.notes_gen) {
+            let first = old.view.tops.iter().find(|(_, top)| *top >= old.view.list_clip.y - 0.5);
+            let now_top = first.and_then(|(id, _)| view.tops.iter().find(|(i, _)| i == id));
+            // at the list's top a new one comes into sight
+            if let (Some((_, old_top)), Some((_, top)), true) = (first, now_top, scroll > 0.0) {
+                want = anchored(scroll, *old_top, *top, max);
             }
-            if (want - scroll).abs() > 0.5 {
-                scroll = want;
-                self.shade.scroll.insert(name.clone(), scroll);
-                view = build(scroll);
-            }
-            let lift = (1.0 - cover) * rect.h;
-            blur_areas.insert(name.clone(), (Rect::new(0.0, 0.0, rect.w, rect.h), (0.0, -lift)));
-            views.insert(
-                name.clone(),
-                PanelView { view, gen: self.shade.notes_gen, lift, live: cover >= 0.98, face },
-            );
         }
-        for (icon, tint) in wanted.into_inner() {
-            let px = ((if tint.is_some() { SYMBOLIC_PX } else { NOTE_PX }) * scale).round() as u32;
-            let key = IconKey { app: icon.clone(), size_px: px, shape: Shape::App, tint };
-            if !self.shade.painter.has_image(&shade_icon_key(&icon, tint))
-                && !self.shade.pending.contains(&key)
-            {
-                if let Some(worker) = &self.shade.icons {
-                    worker.request(key.clone(), Some(icon));
-                    self.shade.pending.insert(key);
+        if (want - scroll).abs() > 0.5 {
+            scroll = want;
+            view = build(scroll);
+        }
+        let (grown, shows) = crate::drawermodel::float_look(self.shade.value(now));
+        let (icons, glyphs) = (icons.into_inner(), glyphs.into_inner());
+        self.shade.scroll = scroll;
+        self.shade.sheet = Some(Sheet {
+            view,
+            at,
+            edge,
+            gen: self.shade.notes_gen,
+            grown,
+            from: shadeview::origin(edge, at),
+            shows,
+            live: self.shade.value(now) >= LIVE,
+        });
+        for (key, (g, rgb)) in glyphs {
+            if !self.shade.painter.has_image(&key) {
+                if let Some(pixels) = crate::lineicons::render(g, glyph_px, rgb) {
+                    self.shade.painter.set_image(&key, &pixels, (glyph_px as i32, glyph_px as i32));
                 }
             }
         }
-        self.shade.views = views;
-        self.shade.blur_areas = blur_areas;
-        if std::mem::take(&mut self.shade.blur.catch_up) {
-            let timer = smithay::reexports::calloop::timer::Timer::from_duration(crate::blur::MIN_GAP);
-            let _ = self.loop_handle.insert_source(timer, |_, _, state: &mut DuoWc| {
-                state.queue_redraw_all();
-                smithay::reexports::calloop::timer::TimeoutAction::Drop
-            });
+        let note_px = (shadeview::NOTE_ICON * scale).round().max(1.0) as u32;
+        for icon in icons {
+            if !self.shade.painter.has_image(&note_key(&icon)) {
+                self.shade_want_icon(&icon, note_px, None);
+            }
         }
     }
 
-    /// Whether every touch is the shade's now.
-    pub fn shade_takes(&self, _output: &str, _at: Point<f64, Logical>) -> bool {
-        self.shade.up() && !self.shade.views.is_empty()
-    }
-
-    /// Whether a finger down at `at` on `output` picks up the pull let go of at the hinge.
-    pub fn shade_picks_up(&self, output: &str, at: Point<f64, Logical>) -> bool {
-        self.shade_local(output, at)
-            .is_some_and(|(_, y)| picks_up(self.shade.handoff.as_ref(), output, y, Instant::now()))
+    /// Whether a touch at `at` (global) on `output` is the shade's: anywhere on its panel but the
+    /// taskbar (its clock puts the sheet away again).
+    pub fn shade_takes(&self, output: &str, at: Point<f64, Logical>) -> bool {
+        self.shade_on(output) && self.shade.sheet.is_some() && !self.taskbar_strip_at(output, at)
     }
 
     /// Whether this finger is the shade's.
@@ -667,57 +591,64 @@ impl DuoWc {
         Some((at.x - g.loc.x as f64, at.y - g.loc.y as f64))
     }
 
-    /// A finger down on the shade.
+    /// A finger down on the shade's panel.
     pub fn shade_touch_down(&mut self, slot: u32, output: &str, at: Point<f64, Logical>) -> bool {
         if !self.shade_takes(output, at) {
             return false;
         }
-        let Some((x, y)) = self.shade_local(output, at) else {
+        let (Some((x, y)), Some(sheet)) = (self.shade_local(output, at), &self.shade.sheet) else {
             return false;
         };
-        let now = Instant::now();
-        let pulling = picks_up(self.shade.handoff.as_ref(), output, y, now);
-        if pulling {
-            self.shade.handoff = None;
-            self.shade.pulled = Some(self.shade.value(now));
-            self.shade.samples.clear();
-        }
-        let hit = (!pulling)
-            .then(|| {
-                self.shade
-                    .views
-                    .get(output)
-                    .filter(|pv| pv.live)
-                    .and_then(|pv| shadeview::hit(&pv.view.hits, x, y))
-            })
-            .flatten();
+        let down = Instant::now();
+        let hit = sheet.live.then(|| shadeview::hit(&sheet.view.hits, x, y)).flatten();
         let slider = hit == Some(Hit::Brightness);
-        self.shade.touches.insert(
-            slot,
-            Touch {
-                output: output.to_owned(),
-                start: (x, y),
-                at: (x, y),
-                hit,
-                moved: false,
-                scrolling: None,
-                closing: None,
-                slider,
-                pulling,
-                samples: vec![(now, y)],
-            },
-        );
+        let switch = matches!(hit, Some(Hit::Setting(_)));
+        let touch = Touch {
+            output: output.to_owned(),
+            down,
+            start: (x, y),
+            at: (x, y),
+            hit,
+            beside: !sheet.at.contains(x, y),
+            moved: false,
+            scrolling: None,
+            closing: None,
+            slider,
+        };
+        self.shade.touches.insert(slot, touch);
         if slider {
-            self.shade_slide(output, x, true);
+            self.shade_slide(x, true);
+        }
+        if switch {
+            // held: Settings, where the rest of it is
+            let hold = Timer::from_duration(Duration::from_millis(crate::gesture::HOLD_MS));
+            let _ = self.loop_handle.insert_source(hold, move |_, _, state: &mut DuoWc| {
+                state.shade_hold(slot, down);
+                TimeoutAction::Drop
+            });
         }
         self.touch_slots.insert(slot, crate::state::TouchSlot::held(output, at, 0));
         true
     }
 
+    /// A finger held still on a switch since `down`: Settings.
+    fn shade_hold(&mut self, slot: u32, down: Instant) {
+        let held = self.shade.touches.get(&slot).filter(|t| t.down == down && !t.moved);
+        let Some(mut t) = held.cloned() else {
+            return;
+        };
+        let output = t.output.clone();
+        self.feel("tap");
+        self.shade_close("a switch held: Settings");
+        // its lift is nobody's
+        t.moved = true;
+        self.shade.touches.insert(slot, t);
+        self.dock_launch(SETTINGS, &output);
+    }
+
     /// The slider under the finger at `x`.
-    fn shade_slide(&mut self, output: &str, x: f64, force: bool) {
-        let Some(track) = self.shade.views.get(output).and_then(|pv| shadeview::slider_track(&pv.view))
-        else {
+    fn shade_slide(&mut self, x: f64, force: bool) {
+        let Some(track) = self.shade.sheet.as_ref().and_then(|s| shadeview::slider_track(&s.view)) else {
             return;
         };
         let value = shadeview::slider_value(track, x);
@@ -732,95 +663,85 @@ impl DuoWc {
         self.queue_redraw_all();
     }
 
-    /// A finger on the shade moved.
+    /// A finger on the shade's panel moved.
     pub fn shade_touch_motion(&mut self, slot: u32, at: Point<f64, Logical>) {
-        let Some(t) = self.shade.touches.get(&slot).cloned() else {
+        let Some(mut t) = self.shade.touches.get(&slot).cloned() else {
             return;
         };
-        let Some((x, y)) = self.shade_local(&t.output, at) else {
+        let (Some((x, y)), Some(sheet)) = (self.shade_local(&t.output, at), &self.shade.sheet) else {
             return;
         };
-        let moved = t.moved || (x - t.start.0).hypot(y - t.start.1) > SLOP;
-        let mut scrolling = t.scrolling;
-        let mut closing = t.closing;
-        if t.pulling {
-            let h = self
-                .output_by_name(&t.output)
-                .and_then(|o| self.space.output_geometry(&o))
-                .map(|g| g.size.h as f64)
-                .unwrap_or(1.0);
-            self.shade_pull(&t.output, y.max(0.0), h);
-        } else if t.slider {
-            self.shade_slide(&t.output, x, false);
-        } else if moved && scrolling.is_none() && closing.is_none() {
-            let pv = self.shade.views.get(&t.output);
-            let in_list = pv
-                .is_some_and(|pv| pv.face == Face::Notes && pv.view.list_clip.contains(t.start.0, t.start.1));
-            let max = pv.map(|pv| (pv.view.list_height - pv.view.list_clip.h).max(0.0)).unwrap_or(0.0);
-            let scroll = self.shade.scroll.get(&t.output).copied().unwrap_or(0.0);
-            let up = t.start.1 - y;
-            if in_list && max > 0.0 && ((up < 0.0 && scroll > 0.0) || (up > 0.0 && scroll < max)) {
-                scrolling = Some(scroll);
-            } else if up > 0.0 {
-                // pushed up (the list at its top, or anywhere else): the shade goes up with it
-                closing = Some(self.shade.value(Instant::now()));
-                self.shade.samples.clear();
+        let (dx, dy) = (x - t.start.0, y - t.start.1);
+        let (edge, max) = (sheet.edge, sheet.view.max_scroll());
+        let on_list = sheet.view.list_clip.contains(t.start.0, t.start.1);
+        t.at = (x, y);
+        if t.slider {
+            self.shade_slide(x, false);
+        } else if !t.moved && dx.hypot(dy) > SLOP {
+            t.moved = true;
+            match drags(edge, on_list, self.shade.scroll, max, dx, dy) {
+                Drag::Scroll => t.scrolling = Some(self.shade.scroll),
+                Drag::Push => {
+                    t.closing = Some(self.shade.value(Instant::now()));
+                    self.shade.samples.clear();
+                }
+                Drag::Nothing => {}
             }
         }
-        if let Some(from) = scrolling {
-            let pv = self.shade.views.get(&t.output);
-            let max = pv.map(|pv| (pv.view.list_height - pv.view.list_clip.h).max(0.0)).unwrap_or(0.0);
-            self.shade.scroll.insert(t.output.clone(), (from + (t.start.1 - y)).clamp(0.0, max));
+        if let Some(from) = t.scrolling {
+            self.shade.scroll = (from - dy).clamp(0.0, max);
         }
-        if let Some(from) = closing {
-            let h = self
-                .output_by_name(&t.output)
-                .and_then(|o| self.space.output_geometry(&o))
-                .map(|g| g.size.h as f64)
-                .unwrap_or(1.0);
-            let of = if self.shade.stacked { self.shade.chain.len().max(1) as f64 } else { 1.0 };
-            let raw = (from - (t.start.1 - y).max(0.0) / (h * of)).clamp(0.0, 1.0);
-            self.shade.pulled = Some(raw);
-            self.shade.samples.push((Instant::now(), raw));
+        if let Some(from) = t.closing {
+            self.shade_drag((from - shadeview::pushed(edge, dx, dy) / PULL).clamp(0.0, 1.0));
         }
-        if let Some(touch) = self.shade.touches.get_mut(&slot) {
-            touch.at = (x, y);
-            touch.moved = moved;
-            touch.scrolling = scrolling;
-            touch.closing = closing;
-            touch.samples.push((Instant::now(), y));
-        }
+        self.shade.touches.insert(slot, t);
         self.queue_redraw_all();
     }
 
-    /// A finger on the shade lifted.
+    /// A finger on the shade's panel lifted.
     pub fn shade_touch_up(&mut self, slot: u32) -> bool {
         let Some(t) = self.shade.touches.remove(&slot) else {
             return false;
         };
         self.touch_slots.remove(&slot);
-        if t.pulling {
-            self.shade_release(&t.output.clone());
-            return true;
-        }
         if t.slider {
-            let x = t.at.0;
-            self.shade_slide(&t.output, x, true);
+            self.shade_slide(t.at.0, true);
             return true;
         }
         if t.closing.is_some() {
-            self.shade_settle(&t.output.clone(), true);
+            self.shade_release();
             return true;
         }
         if t.moved {
             return true;
         }
-        if closes(t.hit.as_ref()) {
-            self.shade_close("a tap below");
+        if t.beside {
+            self.shade_close("a tap beside it");
             return true;
         }
-        let output = t.output.clone();
+        let output = t.output;
+        let mut tell = |action: &str, id: Option<u32>| {
+            let mut event = serde_json::json!({"event": "shade_action", "action": action, "output": output});
+            if let Some(id) = id {
+                event["id"] = id.into();
+            }
+            crate::ipc::broadcast_trusted(self, &event);
+        };
         match t.hit {
+            Some(Hit::Note(id)) => {
+                tell("open", Some(id));
+                self.shade_close("a notification opened");
+            }
+            Some(Hit::Dismiss(id)) => {
+                tell("dismiss", Some(id));
+                self.shade.notes.retain(|n| n.id != id);
+                self.shade.notes_gen += 1;
+            }
+            Some(Hit::Clear) => {
+                tell("clear", None);
+                self.shade.notes.clear();
+                self.shade.notes_gen += 1;
+            }
             Some(Hit::Setting(key)) => self.shade_switch(&key, &output),
             Some(Hit::Auto) => self.shade_switch("auto", &output),
             Some(Hit::PlayPause) => {
@@ -829,51 +750,13 @@ impl DuoWc {
                     info.flip(Switch::PlayPause(p.bus.clone()), None);
                 }
             }
-            Some(Hit::Note(id)) => {
-                crate::ipc::broadcast_trusted(
-                    self,
-                    &serde_json::json!({"event": "shade_action", "action": "open", "id": id, "output": output}),
-                );
-                self.shade_close("a notification opened");
-            }
-            Some(Hit::Dismiss(id)) => {
-                self.shade.notes.retain(|n| n.id != id);
-                self.shade.notes_gen += 1;
-                crate::ipc::broadcast_trusted(
-                    self,
-                    &serde_json::json!({"event": "shade_action", "action": "dismiss", "id": id}),
-                );
-            }
-            Some(Hit::Action(id, key)) => {
-                crate::ipc::broadcast_trusted(
-                    self,
-                    &serde_json::json!({"event": "shade_action", "action": "action", "id": id, "key": key, "output": output}),
-                );
-                self.shade_close("a notification's button");
-            }
-            Some(Hit::Clear) => {
-                self.shade.notes.clear();
-                self.shade.notes_gen += 1;
-                crate::ipc::broadcast_trusted(
-                    self,
-                    &serde_json::json!({"event": "shade_action", "action": "clear"}),
-                );
-            }
-            Some(Hit::Gear) => {
-                self.shade_close("Settings");
-                self.launch_desktop_file(
-                    std::path::Path::new("/usr/share/applications/org.duo2os.Settings.desktop"),
-                    &output,
-                    "Settings",
-                );
-            }
-            Some(Hit::Below) | Some(Hit::Brightness) | Some(Hit::Body) | None => {}
+            Some(Hit::Brightness | Hit::Body) | None => {}
         }
         self.queue_redraw_all();
         true
     }
 
-    /// Flip a quick icon's or a tile's switch: shown at once, read back after.
+    /// Flip a switch: shown at once, read back after.
     fn shade_switch(&mut self, key: &str, output: &str) {
         if key == "data" && self.shade.readings.mobile.locked {
             // a locked SIM: its PIN first (Folio's dialog), over the panel
@@ -950,22 +833,17 @@ impl DuoWc {
 
     /// Every finger on the shade went (a cancel).
     pub fn shade_touch_cancel(&mut self) {
-        let slots: Vec<u32> = self.shade.touches.keys().copied().collect();
-        for slot in slots {
+        for slot in self.shade.touches.drain().map(|(slot, _)| slot).collect::<Vec<u32>>() {
             self.touch_slots.remove(&slot);
         }
-        self.shade.touches.clear();
-        // a pull or a push the cancel cut short settles (it froze part-way, taking every touch)
-        if self.shade.pulled.is_some() {
-            let output = self.shade.chain.first().cloned().unwrap_or_default();
-            self.shade_settle(&output, false);
-        }
+        // a push the cancel cut short settles (it froze part-way, taking every touch)
+        self.shade_release();
     }
 
     /// The interface's colours changed: what the shade drew is made again, its icons tinted
     /// anew.
     pub fn shade_restyle(&mut self) {
-        self.shade.views.clear();
+        self.shade.sheet = None;
         self.shade.painter.forget_images();
         self.shade.pending.clear();
     }
@@ -976,9 +854,14 @@ impl DuoWc {
     }
 }
 
-/// The painter's key for an icon of the shade.
-fn shade_icon_key(icon: &str, tint: Option<[u8; 3]>) -> String {
-    format!("shade/{icon}@{tint:?}")
+/// The painter's key for a notification's icon.
+fn note_key(icon: &str) -> String {
+    format!("shade/{icon}")
+}
+
+/// The dock painter's key for a waiting app's icon beside the clock.
+fn waiting_key(icon: &str, px: u32, rgb: [u8; 3]) -> String {
+    format!("waiting/{icon}/{px}/{rgb:?}")
 }
 
 #[cfg(test)]
@@ -1011,8 +894,8 @@ mod tests {
     }
 
     #[test]
-    fn the_list_keeps_the_card_under_the_finger() {
-        // a card was at 300, a new one above pushed it to 420: scrolled along
+    fn the_list_keeps_the_notification_under_the_finger() {
+        // one was at 300, a new one above pushed it to 420: scrolled along
         assert_eq!(anchored(80.0, 300.0, 420.0, 500.0), 200.0);
         // cleared below: back within the list
         assert_eq!(anchored(400.0, 300.0, 300.0, 0.0), 0.0);
@@ -1020,54 +903,56 @@ mod tests {
     }
 
     #[test]
-    fn no_contents_draws_nothing() {
+    fn nothing_asked_for_draws_nothing() {
         let shade = Shade::default();
         assert!(!shade.up());
-        assert!(shade.views.is_empty());
-        assert!(shade.blur_area("DSI-1").is_none());
+        assert!(shade.sheet.is_none());
     }
 
     #[test]
-    fn a_tap_below_closes() {
-        assert!(closes(Some(&Hit::Below)));
-        assert!(!closes(Some(&Hit::Body)));
-        assert!(!closes(None));
+    fn the_list_scrolls_before_the_sheet_goes() {
+        let drag = |scroll, dx, dy| drags(Edge::Right, true, scroll, 200.0, dx, dy);
+        assert_eq!(drag(0.0, 2.0, -30.0), Drag::Scroll, "more below");
+        assert_eq!(drag(200.0, 2.0, -30.0), Drag::Push, "at its end: up and away");
+        assert_eq!(drag(80.0, 2.0, 30.0), Drag::Scroll, "back up the list");
+        assert_eq!(drag(80.0, 40.0, 5.0), Drag::Push, "back into the strip by the clock");
+        assert_eq!(drag(0.0, 2.0, 30.0), Drag::Nothing, "stacked, down is nowhere");
+        assert_eq!(drags(Edge::Right, false, 0.0, 200.0, 0.0, -30.0), Drag::Push, "off the list");
+        assert_eq!(drags(Edge::Bottom, true, 0.0, 0.0, 0.0, 30.0), Drag::Push, "side by side, down");
     }
 
     #[test]
-    fn cards_are_cut_at_the_list() {
+    fn the_clock_and_the_date_as_drawn() {
+        let time = clock();
+        assert!(time.len() == 5 && time.as_bytes()[2] == b':', "{time}");
+        let date = date();
+        let words: Vec<&str> = date.split(' ').collect();
+        assert!(words.len() == 3 && words[0].ends_with("day"), "{date}");
+        assert!(words[1].parse::<u32>().is_ok_and(|d| (1..=31).contains(&d)), "{date}");
+    }
+
+    #[test]
+    fn a_half_faded_sheet_is_not_greyed_by_its_shadow() {
+        // on the phone (2026-12-13): pulled half-way, the whole sheet was grey
+        let shadow = |shows: f32| {
+            let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+            let mut items = [Item::Shadow { rect, radius: 8.0, soft: 22.0, alpha: 0.26 }];
+            held_back(&mut items, shows);
+            match items[0] {
+                // the painter fades it once more
+                Item::Shadow { alpha, .. } => alpha * shows,
+                _ => unreachable!(),
+            }
+        };
+        assert!(shadow(0.5) < 0.02, "{}", shadow(0.5));
+        assert_eq!(shadow(1.0), 0.26);
+    }
+
+    #[test]
+    fn rows_are_cut_at_the_list() {
         let clip = Rect::new(0.0, 100.0, 300.0, 200.0);
         assert_eq!(cut(Rect::new(10.0, 80.0, 280.0, 60.0), clip), Some(Rect::new(10.0, 100.0, 280.0, 40.0)));
         assert_eq!(cut(Rect::new(10.0, 20.0, 280.0, 60.0), clip), None);
         assert_eq!(cut(Rect::new(10.0, 280.0, 280.0, 60.0), clip), Some(Rect::new(10.0, 280.0, 280.0, 20.0)));
-    }
-
-    #[test]
-    fn the_lower_panel_picks_up_the_pull_at_the_hinge() {
-        let now = Instant::now();
-        let h = (now, "DSI-1".to_owned());
-        assert!(picks_up(Some(&h), "DSI-1", 30.0, now + Duration::from_millis(100)));
-        assert!(!picks_up(Some(&h), "DSI-2", 30.0, now), "only the lower panel");
-        assert!(!picks_up(Some(&h), "DSI-1", 400.0, now), "only at its top");
-        assert!(!picks_up(Some(&h), "DSI-1", 30.0, now + Duration::from_millis(900)), "only at once");
-        assert!(!picks_up(None, "DSI-1", 30.0, now));
-    }
-
-    #[test]
-    fn a_push_up_is_judged_on_the_panel_under_the_finger() {
-        // stacked, pushed up on the lower panel: its share decides
-        assert!(!stays_open_after_push(0.62, 0.0, 1, 2, true), "the lower panel mostly cleared");
-        assert!(stays_open_after_push(0.9, 0.0, 1, 2, true), "barely pushed");
-        assert!(!stays_open_after_push(0.9, -1.5, 1, 2, true), "flung up");
-        // side by side, on its own
-        assert!(!stays_open_after_push(0.3, 0.0, 0, 2, false));
-        assert!(stays_open_after_push(0.7, 0.0, 0, 2, false));
-    }
-
-    #[test]
-    fn stacked_it_comes_down_as_one_sheet() {
-        assert_eq!(coverage(0.25, 0, 2, true), 0.5);
-        assert_eq!(coverage(0.25, 1, 2, true), 0.0);
-        assert_eq!(coverage(0.25, 1, 2, false), 0.25, "side by side together");
     }
 }

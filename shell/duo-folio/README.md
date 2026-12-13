@@ -13,15 +13,14 @@ with the Surface Pen on the Journal work (the owner's report). Not tried on the 
 Folio lock screen, a call, the SIM PIN dialog, landscape, the journal home with the hinge
 (below).
 
-Swipes: down from the top edge pulls the notification shade; swipe up and hold is the task
-overview. The shade and the app drawer are duo-wc's own (Rust; see
+Swipes: down from the top edge (or a tap on the taskbar's clock) brings the notification shade;
+swipe up and hold is the task overview. The shade and the app drawer are duo-wc's own (Rust; see
 compositor/duo-wc/README.md, "Folio's notification shade"): Folio sends it the notifications
 (`shadefeed.py`, the trusted `set_notifications` request, on every change) and acts on what is
-tapped there (`shade_action`: open a notification, its buttons, dismiss, clear all, the pen
-setting, the SIM PIN). The shade follows mockup board 9: the notes on one panel,
-every setting on the other (stacked: the settings above, one sheet over both panels); on one panel
-the notes come first and a second pull turns it to settings. Tried on the phone stacked with
-synthetic touches (2026-11-21); not side by side.
+tapped there (`shade_action`: open a notification, dismiss, clear all, the pen setting, the SIM
+PIN). The shade is a sheet beside the taskbar's clock with the notifications, brightness and the
+switches (2026-12-13; before, mockup board 9 over both panels). Tried on the phone stacked and side
+by side with synthetic touches.
 
 On its side (the panels one above the other) the whole bar goes to the upper panel and Today
 puts its clock in a column beside its tabs; not yet tried on the phone.
@@ -46,8 +45,8 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   side or one screen sideways.
 - **The taskbar** (2026-12-12, design E "Fluent and modern paper"; duo-wc's `taskbar.rs`, in
   place of the thin handle) runs along the absolute bottom: the launcher, multitasking and the
-  favourite and running apps where it starts, the clock, battery, network and a notification
-  dot (they open the shade) at its far end; beside an app it takes the app's colour. Folio's top
+  favourite and running apps where it starts, the clock, battery, network and the icons of the
+  apps with notifications waiting (they open the shade) at its far end; beside an app it takes the app's colour. Folio's top
   status bar is gone from the phone's panels (`barmodel.Roles.taskbar`): Today and the Journal
   start at the top, and keep clear of the taskbar (`barmodel.home_margins`, from duo-wc's
   state's `taskbar`). Tried on the phone stacked (taps on the launcher and the clock); side by
