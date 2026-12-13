@@ -107,9 +107,14 @@ def usr_links(root="/"):
     return out
 
 
-def owned_paths(info="/var/lib/dpkg/info"):
+def owned_paths(info="/var/lib/dpkg/info", packages=None):
+    """The paths dpkg knows: every package's, or these packages' only."""
     owned = set()
     for path in glob.glob(os.path.join(info, "*.list")):
+        # "wireless-regdb.list", "libc6:arm64.list"
+        name = os.path.basename(path)[: -len(".list")].split(":")[0]
+        if packages is not None and name not in {p.split(":")[0] for p in packages}:
+            continue
         try:
             with open(path, errors="replace") as f:
                 owned.update(line.rstrip("\n") for line in f if line.strip())

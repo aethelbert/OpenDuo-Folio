@@ -3,8 +3,8 @@
 
 The phone is Debian trixie with things Debian does not know about: our
 kernel and its modules (not a package), the firmware in /usr/lib/firmware
-(no package owns any of it: a Debian firmware package would overwrite it
-without a word), the ESP (systemd-boot, kernels, DTBs, initrds: written only
+(no package owns any of it but wireless-regdb's radio rules: a Debian firmware
+package would overwrite it without a word), the ESP (systemd-boot, kernels, DTBs, initrds: written only
 by duo2-try / duo2-promote), /usr/local and /opt (our components), our
 rebuilt packages (pipewire 1.4.2-1+duo2.N, libcamera 0.7.2-1~duo2.N, which
 sort above Debian's security updates of the same release, so apt keeps
@@ -393,6 +393,23 @@ def overwrites(new_files, owned, exists, aliases):
                 continue
             out.append((pkg, n, protected_path(n)))
     return out
+
+
+def protected_changes(cmp, owned_before, owned_after, aliases):
+    """What an upgrade did under the protected trees (snapshot.compare_sums): (theirs, bad).
+    A package may change or drop the files it owned before, and add new ones (wireless-regdb
+    lives beside the phone's firmware); a file no package owned is ours and must not change,
+    nor appear unowned. The same rule as `overwrites` has before the install. `owned_*`: the
+    paths of the packages in the upgrade, before and after it."""
+    before = {normalize(p, aliases) for p in owned_before}
+    after = {normalize(p, aliases) for p in owned_after}
+    theirs, bad = [], []
+    for paths, owned in ((cmp["changed"] + cmp["gone"], before), (cmp["new"], after)):
+        for p in paths:
+            if kernel_esp_file(p):
+                continue
+            (theirs if p in owned else bad).append(p)
+    return sorted(theirs), sorted(bad)
 
 
 def parse_verify(text):

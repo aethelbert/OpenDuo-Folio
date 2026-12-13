@@ -58,7 +58,7 @@ below). The state of a typical phone and what is done about each:
 | kernel | OpenDuo's own (`openduo-kernel-surface-duo2-*`, or one put there by hand) | a Debian kernel would run its hooks, fill `/boot`, confuse the boot entries | `linux-image-*`, `linux-headers-*`, `flash-kernel`, `grub*`, `shim*`, `u-boot*` pinned to −1 (`/etc/apt/preferences.d/duo2-never`), refused by `duo2-update` |
 | systemd-boot | only `systemd-boot-efi` and `-tools` | the `systemd-boot` package's postinst runs `bootctl update`, its unit writes the ESP at boot | `systemd-boot` pinned to −1; the ESP is mounted read-only |
 | ESP (`/boot/efi`) | automounted read-only: kernels, DTBs, initramfs images, entries | only `duo2-boot` (packaged kernels) and `scripts/duo2-try` / `duo2-promote` write it | `duo2-update` compares every file's sha256 before and after; the packaged kernels' own files are expected to change |
-| firmware (`/usr/lib/firmware`) | the phone's own files, owned by no package | a Debian `firmware-*` package would overwrite them silently | `firmware-*` pinned to −1; downloaded packages are looked into; sha256 before and after |
+| firmware (`/usr/lib/firmware`) | the phone's own files, owned by no package (only `wireless-regdb`'s radio rules are Debian's) | a Debian `firmware-*` package would overwrite them silently | `firmware-*` pinned to −1; downloaded packages are looked into; sha256 before and after: a file no package owned must not change, a package may change its own |
 | modules (`/usr/lib/modules`) | the running kernel's | — | sha256 before and after (a packaged kernel may take over its own release's files) |
 | `initramfs-tools` | `update_initramfs=no` | a trigger would build an initramfs | the conffile is kept (`--force-confold`) and checked afterwards |
 | mesa, ModemManager, libqmi, systemd | Debian's | GPU, modem, PID 1 behave differently | allowed; `duo2-update` says what to try afterwards |
@@ -429,7 +429,7 @@ back):
   charging, no other apt), a snapshot with the packages about to change repacked
   (`dpkg-repack`: the way back works offline), `apt-get dist-upgrade` with our
   config files kept, then the checks (the ESP, the firmware and the running
-  kernel's modules unchanged, `dpkg --audit`, the Waydroid patch,
+  kernel's modules unchanged but for an upgraded package's own files, `dpkg --audit`, the Waydroid patch,
   `update_initramfs=no`, no Debian kernel in `/boot`, our rebuilds still ours, no
   new failed unit, what still runs old code).
 - `rollback [SNAPSHOT] [--yes] [--remove-new]`: the packages back to a

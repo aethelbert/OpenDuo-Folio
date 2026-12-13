@@ -560,6 +560,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Bug reports with personal identifiers masked.
 
 ### Fixed
+- A time zone set while the phone runs shows at once everywhere: the taskbar,
+  the shade and the Journal's page of today kept the zone they had started
+  with. Tried on the phone (UTC and back, the taskbar and Today's clock).
+- The night's system update counted as failed when a package changed its own
+  files beside the phone's firmware (`wireless-regdb`): all 61 packages were
+  in, and the phone said they were not. Only a file no package owned counts
+  now (`aptplan.protected_changes`). Tried on the phone with that update's
+  own snapshot and packages; not with another update yet.
 - A phone that froze right after an update could come back with OpenDuo's
   own scripts and services empty (no mobile network, no automatic sleep): the
   packages' installers wrote them without syncing. Every package and the

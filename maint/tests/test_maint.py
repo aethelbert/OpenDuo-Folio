@@ -258,6 +258,42 @@ class Snapshots(unittest.TestCase):
             {"changed": ["/boot/efi/b"], "gone": ["/boot/efi/a"], "new": ["/boot/efi/new"]},
         )
 
+    def test_a_package_may_change_its_own_files(self):
+        """wireless-regdb updated its own files beside the phone's firmware (2026-12-13): the
+        install had finished, and was reported as failed."""
+        fw = "/usr/lib/firmware/"
+        cmp = {
+            "changed": [fw + "qcom/ours.bin", fw + "regulatory.db-debian", "/boot/efi/duo2/Image"],
+            "gone": [fw + "old.db", fw + "qcom/lost.bin"],
+            "new": [fw + "new.db", fw + "qcom/unknown.bin", "/boot/efi/openduo/k/Image"],
+        }
+        before = {"/lib/firmware/regulatory.db-debian", "/lib/firmware/old.db"}
+        after = {"/lib/firmware/regulatory.db-debian", fw + "new.db", fw + "qcom/ours.bin"}
+        theirs, bad = aptplan.protected_changes(cmp, before, after, {"/lib/": "/usr/lib/"})
+        self.assertEqual(theirs, [fw + "new.db", fw + "old.db", fw + "regulatory.db-debian"])
+        # ours stays ours, also when a package has just taken it over
+        self.assertEqual(
+            bad,
+            [
+                "/boot/efi/duo2/Image",
+                fw + "qcom/lost.bin",
+                fw + "qcom/ours.bin",
+                fw + "qcom/unknown.bin",
+            ],
+        )
+
+    def test_owned_paths_of_some_packages(self):
+        with tempfile.TemporaryDirectory() as info:
+            for name in ("wireless-regdb", "libc6:arm64", "libc6-dev:arm64"):
+                with open(os.path.join(info, name + ".list"), "w") as f:
+                    f.write("/.\n/x/%s\n" % name)
+            self.assertEqual(
+                system.owned_paths(info, ["wireless-regdb", "libc6"]),
+                {"/.", "/x/wireless-regdb", "/x/libc6:arm64"},
+            )
+            self.assertEqual(system.owned_paths(info, []), set())
+            self.assertEqual(len(system.owned_paths(info)), 4)
+
     def test_protected_sums(self):
         with tempfile.TemporaryDirectory() as root:
             for rel in (

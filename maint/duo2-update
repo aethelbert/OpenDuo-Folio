@@ -269,25 +269,36 @@ def boot_files():
     )
 
 
-def after(snapshot_name, failed_before, boot_before=frozenset()):
-    """The checks after an upgrade: [(ok, text)]."""
+def some(paths, most=10):
+    return ", ".join(paths[:most]) + (" ..." if len(paths) > most else "")
+
+
+def after(
+    snapshot_name, failed_before, boot_before=frozenset(), owned_before=frozenset(), names=()
+):
+    """The checks after an upgrade of the packages `names`, which owned the paths `owned_before`
+    until then: [(ok, text)]."""
     out = []
     path = os.path.join(snap.ROOT, snapshot_name) if snapshot_name else None
     if path and os.path.exists(os.path.join(path, "protected.sha256")):
         with open(os.path.join(path, "protected.sha256")) as f:
             before = snap.parse_sums(f.read())
         cmp = snap.compare_sums(before, system.protected_sums())
-        bad = [
-            p for p in cmp["changed"] + cmp["gone"] + cmp["new"] if not aptplan.kernel_esp_file(p)
-        ]
+        theirs, bad = aptplan.protected_changes(
+            cmp,
+            owned_before,
+            system.owned_paths(packages=names),
+            aptplan.usr_aliases(system.usr_links()),
+        )
         out.append(
             (
                 not bad,
                 "ESP, firmware, modules: %s"
                 % (
                     "unchanged"
+                    + (" (but for a package's own: %s)" % some(theirs) if theirs else "")
                     if not bad
-                    else "CHANGED: %s" % ", ".join(bad[:10]) + (" ..." if len(bad) > 10 else "")
+                    else "CHANGED: " + some(bad)
                 ),
             )
         )
@@ -367,6 +378,7 @@ def cmd_run(args):
         return 1
     failed_before = system.failed_units()
     boot_before = boot_files()
+    owned_before = system.owned_paths(packages=r["names"])
     snapshot_name = None
     repack = [] if "--no-repack" in args else r["upgraded"] + r["removed"]
     say("== snapshot (%d packages repacked: the way back)" % len(repack))
@@ -395,7 +407,7 @@ def cmd_run(args):
     # disk. Write everything out before the install counts as done.
     say("== sync")
     os.sync()
-    checks = after(snapshot_name, failed_before, boot_before)
+    checks = after(snapshot_name, failed_before, boot_before, owned_before, r["names"])
     say("== after the upgrade")
     for ok, text in checks:
         say("  %s %s" % ("ok  " if ok else "BAD ", text))
