@@ -215,6 +215,14 @@ class System(unittest.TestCase):
             [("a", "Speakers"), ("b", "b")],
         )
         self.assertEqual(system.parse_sinks("nonsense"), [])
+        # the speakers' sound profile stands in front of them: not an output of its own
+        self.assertEqual(
+            system.parse_sinks(
+                '[{"name": "a", "description": "Speakers", "properties": {"device.api": "alsa"}},'
+                ' {"name": "p", "properties": {"filter.smart": "true"}}]'
+            ),
+            [("a", "Speakers")],
+        )
 
     def test_busctl(self):
         self.assertEqual(

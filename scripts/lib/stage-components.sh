@@ -13,14 +13,15 @@
 # The built parts are taken as they are (rebuild them first after a source
 # change): duo-wc (compositor/duo-wc/build-aarch64.sh), the free half of the
 # sensor stack (scripts/build-sensors.sh), lpac (telephony/lpac/build.sh),
-# Nibfair (apps/nibfair/build-aarch64.sh), duo2-touchd (touch/build-touchd.sh).
+# Nibfair (apps/nibfair/build-aarch64.sh), the speaker profile
+# (audio/build-aarch64.sh), duo2-touchd (touch/build-touchd.sh).
 # A component whose built part is missing is an error, except duo2-touchd: the
 # touch component is staged without it (the runtime from the owner's phone
 # brings its own).
 #
 # Image components (no argument: all of these): duo-wc duo-shell duo-folio duo-apps
 # duo-settings duo-screencast battery power telephony plymouth android maint
-# hotspot firewall homecrypt devmode sensors stock. Package-only components
+# hotspot firewall homecrypt devmode sensors stock audio. Package-only components
 # (named explicitly): touch nibfair.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd)
@@ -30,7 +31,7 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 shift
 IMAGE_COMPONENTS="duo-wc duo-shell duo-folio duo-apps duo-settings duo-screencast battery power telephony plymouth
-android maint hotspot firewall homecrypt devmode sensors stock"
+android maint hotspot firewall homecrypt devmode sensors stock audio"
 # shellcheck disable=SC2086  # the list is split into words on purpose
 [ $# -gt 0 ] || set -- $IMAGE_COMPONENTS
 mkdir -p "$OUT"
@@ -137,6 +138,13 @@ for c in "$@"; do
         mkdir -p "$d/scripts"
         cp -a "$R/scripts/collect-firmware.sh" "$R/scripts/mdt2mbn.py" "$R/scripts/camx-sensor-tables.py" \
             "$R/scripts/camx-module-dump.py" "$R/scripts/axml2xml.py" "$d/scripts/"
+        ;;
+    audio)
+        need "$R/audio/out/duo2_speakers.so" audio/build-aarch64.sh
+        mkdir -p "$d"
+        # the gains are the overlay's file: the profile and they belong together
+        cp -a "$R/audio/out/duo2_speakers.so" "$R/audio/dist/50-duo2-speakers.conf" "$R/audio/install-files.sh" \
+            "$R/rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8350/SurfaceDuo2-HiFi.conf" "$d/"
         ;;
     nibfair)
         need "$R/apps/nibfair/out/nibfair" apps/nibfair/build-aarch64.sh

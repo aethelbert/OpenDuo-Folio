@@ -36,6 +36,18 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   arrives piece by piece, its line fills with the minute, it follows the finger.
   Both tried on a phone stacked, without a PIN, with synthetic touches; side by
   side and the PIN's keys in the simulator only.
+- The back swipe shows a small tab in the theme that slides out of the edge with
+  the finger, turns the accent's colour (with a tick one feels) once letting go
+  goes back, and slips away again. Tried on a phone stacked with synthetic
+  touches; side by side and the other themes in the simulator.
+
+### Sound
+- The phone's own speakers are much louder and fuller: the amplifiers' gains go
+  up 16 dB, to the kernel's cap, and a sound profile made for these speakers
+  (`audio/`: bass by its overtones, an even tone, gentle compression, a limiter)
+  stands before them. The same volume setting is louder than before, for
+  notifications and ringing too. Measured on one phone; not tried: hours of loud
+  playing, a call after it, Bluetooth beside it.
 
 ### Development
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window

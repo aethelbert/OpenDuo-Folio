@@ -108,10 +108,11 @@ jobs:
           JOBS=$(nproc) scripts/build-kernel.sh all
           cat out/linux/include/config/kernel.release
 
-      - name: duo-wc and Nibfair (Rust, aarch64)
+      - name: duo-wc, Nibfair and the speaker profile (Rust, aarch64)
         run: |
           JOBS=$(nproc) compositor/duo-wc/build-aarch64.sh
           JOBS=$(nproc) apps/nibfair/build-aarch64.sh
+          JOBS=$(nproc) audio/build-aarch64.sh
 
       - name: Sensors (the free half, under qemu) and lpac
         run: |

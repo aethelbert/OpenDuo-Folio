@@ -47,7 +47,7 @@ echo "== the next version (a scratch worktree, one more commit)"
 N=$T/next
 git -C "$R" worktree add -q --detach "$N" HEAD
 trap 'git -C "$R" worktree remove --force "$N" 2>/dev/null || true' EXIT
-for p in compositor/duo-wc/out apps/nibfair/out; do
+for p in compositor/duo-wc/out apps/nibfair/out audio/out; do
     mkdir -p "$N/$p"
     cp -a "$R/$p/." "$N/$p/"
 done

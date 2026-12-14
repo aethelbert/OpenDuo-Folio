@@ -50,6 +50,9 @@
 #                                    runtime, sensor configuration, camera tables and power
 #                                    profile, read from its stock partitions), its unit
 #                                    NOT enabled here (this image has firmware/linux)
+#   audio/install.sh                 its own install-files.sh (shared: run here too): the
+#                                    speakers' sound profile (a LADSPA plugin, PipeWire's
+#                                    filter chain with it) and their gains (UCM)
 #   sensors/install-files.sh         the FREE half only (scripts/install-sensors.sh
 #                                    brings the stock half): hexagonrpcd (patched), libssc,
 #                                    iio-sensor-proxy 3.9 (out/duo2-sensors-bin), duo-posed,
@@ -121,6 +124,9 @@ sh homecrypt/install-files.sh
 
 echo "== sensors (the free half), duo-posed, duo-brightness"
 sh sensors/install-files.sh
+
+echo "== the speakers' sound profile"
+sh audio/install-files.sh
 
 # The tool only: an image built here carries the firmware tree already
 # (firmware/linux), so its first-boot unit is not enabled. A published image

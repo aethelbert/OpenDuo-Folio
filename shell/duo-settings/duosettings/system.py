@@ -183,12 +183,17 @@ def set_mute(muted):
 
 
 def parse_sinks(text):
-    """`pactl -f json list sinks` -> [(name, description)]."""
+    """`pactl -f json list sinks` -> [(name, description)], without what only stands in front of
+    another output (a smart filter: the speakers' sound profile, audio/)."""
     try:
         sinks = json.loads(text)
     except ValueError:
         return []
-    return [(s.get("name", ""), s.get("description") or s.get("name", "")) for s in sinks]
+    return [
+        (s.get("name", ""), s.get("description") or s.get("name", ""))
+        for s in sinks
+        if (s.get("properties") or {}).get("filter.smart") != "true"
+    ]
 
 
 def sinks():

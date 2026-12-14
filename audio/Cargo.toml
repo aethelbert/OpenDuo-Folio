@@ -1,0 +1,24 @@
+[package]
+name = "duo2-speakers"
+version = "0.1.0"
+edition = "2021"
+description = "The Surface Duo 2's speaker profile: a LADSPA plugin for PipeWire's filter chain"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "duo2_speakers"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+# A developer's tool (README.md, "Measuring"): not installed
+[[bin]]
+name = "speaker-measure"
+path = "src/bin/measure.rs"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true

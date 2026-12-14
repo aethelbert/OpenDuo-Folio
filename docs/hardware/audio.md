@@ -13,7 +13,9 @@
   mainline `sm8350.dtsi` APR node is right, no topology file is needed and the
   machine driver is the `sm8250.c` family.
 - Stock speaker protection (ADSP module + calibration) is not available; the
-  system uses a volume limit instead.
+  kernel caps the speakers' gains instead (`sm8250.c`: digital -3 dB, amplifier
+  0 dB, as for the other WSA883x boards without it), and the speaker profile
+  before them never sends more than -1 dBFS.
 - Bluetooth audio is host-side BlueZ + PipeWire (A2DP, and HFP over HCI). The
   stock SLIMbus offload is not used.
 
@@ -23,7 +25,10 @@
   `HiFi` (speaker + microphones) and `VoiceCall` (phone calls). PipeWire and
   WirePlumber run as the GUI user's systemd user units (with lingering); the
   default sink is the speaker, starting at 30 %. Hardware gains are fixed by
-  the UCM profile.
+  the UCM profile, at the kernel's caps since 2026-12-14 (16 dB lower before:
+  at 100 % the phone's own microphones could not hear the speakers).
+- The speakers' sound profile ([audio/](../../audio/README.md)): a filter of
+  our own in PipeWire's filter chain, before the speakers' sink only.
 - The ADSP sleeps while PipeWire is idle (runtime PM votes are released).
 
 ## Quirks the code relies on
@@ -49,6 +54,12 @@
   not known. Debian's `screen-capture` and `camera-shutter` are the two such
   sounds: `shell/duo-folio/install-files.sh` puts 48 kHz copies into
   `/usr/local/share/sounds/freedesktop`, which is searched first.
+- **Do not read the amplifiers' temperature while a sound starts or plays**
+  (`temp1_input` of the `wsa883x` hwmon devices). With the amplifier off, the
+  driver wakes the chip and talks to it over SoundWire, holding a lock the
+  starting sound needs too. Read once a second while a sound started, it hung
+  the phone on 2026-12-14 until the hung-task panic restarted it; the same
+  sound without the reads played well. The exact lock order is not proven.
 - `pw-play --raw` exits early here; use a WAV, `pw-cat` or `paplay`.
 - The speaker bring-up scripts (`scripts/duo2-spk-silence`,
   `scripts/duo2-mic-levels`) play digital silence or only record, and do not

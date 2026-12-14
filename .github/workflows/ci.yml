@@ -41,6 +41,7 @@ jobs:
       netns: ${{ steps.c.outputs.netns }}
       duowc: ${{ steps.c.outputs.duowc }}
       nibfair: ${{ steps.c.outputs.nibfair }}
+      audio: ${{ steps.c.outputs.audio }}
       kernel: ${{ steps.c.outputs.kernel }}
       patches: ${{ steps.c.outputs.patches }}
       files: ${{ steps.c.outputs.files }}
@@ -105,7 +106,7 @@ jobs:
               for c in ("power", "telephony", "hotspot", "sensors", "android", "maint", "battery",
                         "camera", "video", "devmode", "firewall", "homecrypt", "rootfs", "scripts",
                         "shell/duo-settings", "touch", "shell/duo-shell", "shell/duo-screencast",
-                        "shell/duo-apps", "shell/duo-folio", "compositor/duo-wc", "apps/nibfair")
+                        "shell/duo-apps", "shell/duo-folio", "compositor/duo-wc", "apps/nibfair", "audio")
           ]
           lint = [
               {"component": c, "advisory": a}
@@ -131,6 +132,7 @@ jobs:
               print("netns=" + json.dumps(hit("firewall/", "hotspot/", "android/firewall.nft")), file=out)
               print("duowc=" + json.dumps(hit("compositor/duo-wc/")), file=out)
               print("nibfair=" + json.dumps(hit("apps/nibfair/")), file=out)
+              print("audio=" + json.dumps(hit("audio/")), file=out)
               print("kernel=" + json.dumps(hit("kernel/patches/")), file=out)
               print("patches=" + json.dumps(patches), file=out)
               print("files=" + json.dumps(changed if files is not None else ["--all"]), file=out)
@@ -297,6 +299,31 @@ jobs:
             ~/.cargo/git
             apps/nibfair/target
           key: nibfair-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('apps/nibfair/Cargo.lock') }}
+      - run: cargo test --locked
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  audio:
+    needs: changes
+    if: needs.changes.outputs.audio == 'true'
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        working-directory: audio
+    steps:
+      - name: Packages
+        working-directory: /
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git gcc libc6-dev
+      - uses: actions/checkout@v4
+      - name: Rust
+        working-directory: /
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal \
+              --default-toolchain "$RUST_TOOLCHAIN" --component clippy,rustfmt
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings

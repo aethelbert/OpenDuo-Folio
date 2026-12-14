@@ -37,6 +37,7 @@ OpenDuo-Folio is its own repository, a fork that keeps OpenDuo's history
 | `touch/` | `duo2-touchd`: Microsoft's heat-map library driven on Android's runtime, the pen | C++ (Apache-2.0), Python tools |
 | `sensors/` | postures (`duo-posed`), automatic brightness, patches for hexagonrpc / libssc / diag | Python, patches |
 | `power/` | automatic sleep, wake sources, charge hold, RTC, torch | Python, shell, udev/systemd |
+| `audio/` | the speakers' sound profile: a LADSPA plugin for PipeWire's filter chain, and the gains | Rust |
 | `telephony/` | modem, calls audio, SMS, mobile data, eSIM (lpac), VoLTE trial (81voltd) | Python, shell, patches |
 | `hotspot/`, `firewall/`, `devmode/`, `homecrypt/`, `maint/`, `battery/`, `android/`, `video/`, `camera/` | hotspot, nftables firewall, developer mode and bug reports, home encryption, updates and backups, battery statistics, Waydroid, browser video, libcamera packages | Python, shell |
 | `apps/nibfair/` | pen games | Rust, C (MIT) |
@@ -75,6 +76,7 @@ scripts/lint-services [--fix] <component>...
 # Rust (in Docker; cargo is not needed on the host)
 compositor/duo-wc/build-aarch64.sh [build|test|check]      # check = rustfmt + clippy -D warnings
 apps/nibfair/build-aarch64.sh [build|test]
+audio/build-aarch64.sh [build|test|check]
 
 # GTK pages and tiles rendered in a container
 shell/duo-settings/tests/run-gtk.sh tests/gtk_<page>.py

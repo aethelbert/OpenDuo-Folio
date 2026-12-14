@@ -62,7 +62,7 @@ common_checks() {
     # the built programs find their libraries (the packages' Depends)
     local f missing
     for f in /usr/local/bin/duo-wc /usr/local/bin/nibfair /usr/local/bin/lpac /usr/local/bin/hexagonrpcd \
-        /usr/local/libexec/iio-sensor-proxy; do
+        /usr/local/libexec/iio-sensor-proxy /usr/local/lib/ladspa/duo2_speakers.so; do
         [ -e "$f" ] || continue
         missing=$(ldd "$f" 2>&1 | grep 'not found' || true)
         check "libraries of $f" "[ -z '$missing' ]"

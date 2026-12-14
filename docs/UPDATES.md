@@ -85,6 +85,7 @@ OpenDuo's own parts are Debian packages built from this repository
 | `openduo-battery-surface-duo2` | the battery usage statistics |
 | `openduo-telephony-surface-duo2` | modem hook, mobile data, call audio, SMS, eSIM (`lpac`, arm64) |
 | `openduo-sensors-surface-duo2` | the free half of the sensor stack, duo-posed, duo-brightness (arm64) |
+| `openduo-audio-surface-duo2` | the speakers' sound profile and gains (arm64) |
 | `openduo-hotspot` | the mobile hotspot and USB tethering |
 | `openduo-android` | Waydroid's hardening and session (no Android image) |
 | `openduo-maint` | updates, snapshots, backups, the kernels' boot entries |
