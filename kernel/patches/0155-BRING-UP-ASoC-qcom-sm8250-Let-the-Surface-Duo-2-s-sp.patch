@@ -1,0 +1,56 @@
+From 08753cec9f5056f8ddd414bc5ab4a5aadb9cac1f Mon Sep 17 00:00:00 2001
+From: aethelbert <32116930+aethelbert@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:42:36 +1100
+Subject: [PATCH 155/155] BRING-UP: ASoC: qcom: sm8250: Let the Surface Duo 2's
+ speakers have 6 dB
+
+The cap for boards without active speaker protection, -3 dB digital and
+0 dB on the amplifier, leaves the Surface Duo 2's two loudspeakers hard to
+hear even at full volume. The stock system gives them 0 dB digital and the
+amplifier's full gain, about 20 dB more, under the ADSP's protection.
+
+Let the amplifiers of the two loudspeakers go up to 6 dB on this board.
+The total stays some 15 dB below the stock one. User space removes what is
+below 210 Hz, which moves the membranes most, and limits the peaks; what a
+long loud sound does to the coils is not measured by anything. The
+earpiece, held to the ear, keeps 0 dB.
+
+Assisted-by: Claude:claude-opus-5-5
+---
+ sound/soc/qcom/sm8250.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/qcom/sm8250.c b/sound/soc/qcom/sm8250.c
+index 5051e520c..3b05406c6 100644
+--- a/sound/soc/qcom/sm8250.c
++++ b/sound/soc/qcom/sm8250.c
+@@ -3,6 +3,7 @@
+ 
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+@@ -35,13 +36,19 @@ struct sm8250_snd_data {
+  * cannot use. Cap the digital gain at -3 dB and the amplifier gain at 0 dB,
+  * as sc8280xp.c does for the same amplifiers. Controls of amplifiers that
+  * are not on the card are skipped (snd_soc_limit_volume() fails quietly).
++ *
++ * The Surface Duo 2's two loudspeakers may have 6 dB on the amplifier (1.5 dB
++ * a step): user space takes the low bass away and limits the peaks before
++ * them. Its earpiece may not.
+  */
+ static void sm8250_limit_speaker_volume(struct snd_soc_card *card)
+ {
++	int pa_max = of_machine_is_compatible("microsoft,surface-duo2") ? 21 : 17;
++
+ 	snd_soc_limit_volume(card, "WSA_RX0 Digital Volume", 81);
+ 	snd_soc_limit_volume(card, "WSA_RX1 Digital Volume", 81);
+-	snd_soc_limit_volume(card, "SpkrLeft PA Volume", 17);
+-	snd_soc_limit_volume(card, "SpkrRight PA Volume", 17);
++	snd_soc_limit_volume(card, "SpkrLeft PA Volume", pa_max);
++	snd_soc_limit_volume(card, "SpkrRight PA Volume", pa_max);
+ 	snd_soc_limit_volume(card, "Receiver PA Volume", 17);
+ }
+ 

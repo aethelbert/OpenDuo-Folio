@@ -27,7 +27,8 @@ anything below 800 Hz (11 dB less at 500 Hz, 21 dB at 315 Hz). In order:
 Three things outside the filter belong to it:
 
 - **The amplifiers' gains** stand at the caps the kernel sets for speakers
-  without protection, 16 dB above what they were. The caps are untouched.
+  without protection, 16 dB above what they were, and 6 dB more on a kernel with
+  patch `0155`, which raises the two loudspeakers' cap.
 - **The compander is off** (the UCM profile), as on the ThinkPad X13s, which has
   the same amplifiers. With it on, everything above about -9 dBFS came out 12 dB
   quieter than what was just below it: the louder the sound, the quieter.
@@ -43,9 +44,10 @@ after the compander, the curve and the present tuning:
 | 50 % | about +13 dB | about +9 dB |
 | 100 % | about +4 dB | about +2 dB |
 
-At 100 % there is little more to have from software: the caps decide. The stock
-system goes about 20 dB higher and has its DSP watch each speaker's voltage and
-current meanwhile.
+That is at the old caps; `0155` adds 6 dB to all four. At 100 % there is little
+more to have from software: the caps decide. The stock system goes about 20 dB
+above the old ones and has its DSP watch each speaker's voltage and current
+meanwhile; here nothing does.
 
 The same steps in the same order (bass by overtones, an EQ that takes the hard
 4 kHz down and warms the low end, compressor, limiter) are what others use for

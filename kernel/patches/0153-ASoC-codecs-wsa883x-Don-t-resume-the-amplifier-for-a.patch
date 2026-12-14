@@ -1,0 +1,118 @@
+From da5508ce7d3574d4e33f4461c57b53d4a252d8e8 Mon Sep 17 00:00:00 2001
+From: aethelbert <32116930+aethelbert@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:21:05 +1100
+Subject: [PATCH 153/153] ASoC: codecs: wsa883x: Don't resume the amplifier for
+ a reading
+
+Reading temp1_input of a suspended amplifier resumes it, and the SoundWire
+bus with it. On Qualcomm SoCs that can deadlock. The bus prepares its
+clock, so the clock framework's prepare_lock is held while the provider,
+the LPASS WSA macro, is resumed, and the VA macro, which provides the WSA
+macro's fsgen clock. The macros prepare and unprepare clocks in their own
+runtime PM callbacks. When a microphone has just been opened:
+
+  read of temp1_input               VA macro runtime resume
+  -------------------               -----------------------
+  clk_prepare(bus clock)            RPM_RESUMING
+    takes prepare_lock
+    resumes the WSA macro
+      clk_prepare(fsgen)            pm_clk_resume()
+        waits for the VA macro        waits for prepare_lock
+
+prepare_lock is global, so the rest of the system soon waits as well.
+Device links with DL_FLAG_PM_RUNTIME resume the macros before the lock is
+taken and so avoid this, but fw_devlink only adds them in its default mode,
+not with fw_devlink=permissive or fw_devlink=on.
+
+Any user may read the sensor at any time, and a reading is not worth
+waking the audio path for. Measure only while the amplifier is active,
+and otherwise report the last value, as is already done while the power
+amplifier is on, or -ENODATA if there is none yet. Don't mark the
+amplifier as busy either: a monitor that polls the sensor more often than
+the autosuspend delay kept it, the bus and the DSP's clocks on for good.
+
+Reproduced in QEMU, with a mock bus and mock DSP clocks under the real
+WSA883x, WSA macro and VA macro drivers and fw_devlink=permissive: it hung
+in the first round before, and not in 400 rounds now. Not tested on
+hardware.
+
+Fixes: a02c42d41af7 ("ASoC: codecs: wsa883x: Implement temperature reading and hwmon")
+Assisted-by: Claude:claude-opus-5-5
+---
+ sound/soc/codecs/wsa883x.c | 29 ++++++++++++++++++++++++-----
+ 1 file changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/sound/soc/codecs/wsa883x.c b/sound/soc/codecs/wsa883x.c
+index 41707c7e4..0085dfef3 100644
+--- a/sound/soc/codecs/wsa883x.c
++++ b/sound/soc/codecs/wsa883x.c
+@@ -480,10 +480,11 @@ struct wsa883x_priv {
+ 	bool hw_init;
+ 	/*
+ 	 * Protects temperature reading code (related to speaker protection) and
+-	 * fields: temperature and pa_on.
++	 * fields: temperature, temp_valid and pa_on.
+ 	 */
+ 	struct mutex sp_lock;
+ 	unsigned int temperature;
++	bool temp_valid;
+ 	bool pa_on;
+ };
+ 
+@@ -1464,6 +1465,16 @@ static struct snd_soc_dai_driver wsa883x_dais[] = {
+ 	},
+ };
+ 
++static int wsa883x_get_cached_temp(struct wsa883x_priv *wsa883x, long *temp)
++{
++	if (!wsa883x->temp_valid)
++		return -ENODATA;
++
++	*temp = wsa883x->temperature * 1000;
++
++	return 0;
++}
++
+ static int wsa883x_get_temp(struct wsa883x_priv *wsa883x, long *temp)
+ {
+ 	unsigned int d1_msb = 0, d1_lsb = 0, d2_msb = 0, d2_lsb = 0;
+@@ -1480,13 +1491,19 @@ static int wsa883x_get_temp(struct wsa883x_priv *wsa883x, long *temp)
+ 		 * Reading temperature is possible only when Power Amplifier is
+ 		 * off. Report last cached data.
+ 		 */
+-		*temp = wsa883x->temperature * 1000;
+-		return 0;
++		return wsa883x_get_cached_temp(wsa883x, temp);
+ 	}
+ 
+-	ret = pm_runtime_resume_and_get(wsa883x->dev);
++	/*
++	 * Do not wake a suspended amplifier for a reading, which anyone may ask
++	 * for at any time: resuming the bus prepares its clock, and that can
++	 * deadlock with the runtime PM of the clock's provider.
++	 */
++	ret = pm_runtime_get_if_active(wsa883x->dev);
+ 	if (ret < 0)
+ 		return ret;
++	if (!ret)
++		return wsa883x_get_cached_temp(wsa883x, temp);
+ 
+ 	mask = WSA883X_PA_FSM_BYP_DC_CAL_EN_MASK |
+ 	       WSA883X_PA_FSM_BYP_CLK_WD_EN_MASK |
+@@ -1536,13 +1553,15 @@ static int wsa883x_get_temp(struct wsa883x_priv *wsa883x, long *temp)
+ 	if (val >= WSA883X_LOW_TEMP_THRESHOLD &&
+ 	    val <= WSA883X_HIGH_TEMP_THRESHOLD) {
+ 		wsa883x->temperature = val;
++		wsa883x->temp_valid = true;
+ 		*temp = val * 1000;
+ 		ret = 0;
+ 	} else {
+ 		ret = -EAGAIN;
+ 	}
+ out:
+-	pm_runtime_put_autosuspend(wsa883x->dev);
++	/* Not marked as busy: polling must not keep the amplifier awake */
++	__pm_runtime_put_autosuspend(wsa883x->dev);
+ 
+ 	return ret;
+ }

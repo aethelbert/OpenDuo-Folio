@@ -636,6 +636,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   monitors); copying memory is two to five times faster. The phone's kernel
   since 2026-12-14, `7.3.4-duo2-g8fedc4c09`; the battery's draw was not
   measured.
+- Kernel: reading a speaker amplifier's temperature no longer wakes the
+  amplifier (`0153`), which could hang the whole phone when a recording started
+  at that moment (docs/hardware/audio.md). Tried on one phone.
+- Kernel: the phone's two loudspeakers may play 6 dB louder (`0155`), and a gain
+  limit is now one amplifier's, no longer every amplifier's (`0154`): the
+  earpiece keeps its own. Tried on one phone for one boot, with a minute of loud
+  music; not tried: longer, a call. There is no speaker protection.
 - The updates purged the package of the kernel that `duo2.conf`, the last way
   back, boots: it would have started without its modules (WiFi, touch).
   `duo2-boot obsolete` spares it now, and `scripts/duo2-promote --packaged`

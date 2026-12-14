@@ -6,7 +6,7 @@
 kernel-compatible SPDX identifier, that one applies. Patches by other
 authors (class 3 below) keep their authors' terms.
 
-OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 152 patches in this
+OpenDuo's kernel is Linux **v7.3.4** (stable) plus the 155 patches in this
 directory, in order. They are exported from the `duo2` branch of the kernel
 tree:
 
@@ -36,7 +36,12 @@ connector, off at boot, switched by `power/duo2-pen-charger` (it needs
 kernel since 2026-12-14 as `7.3.4-duo2-g8fedc4c09`) are the CPU and LLCC
 bandwidth monitors: nothing asked for memory speed on the CPUs' behalf, and
 copying memory is two to five times faster with them
-(docs/hardware/app-starts.md).
+(docs/hardware/app-starts.md). `0153` (2026-12-14) keeps a read of a speaker
+amplifier's temperature from waking the amplifier, which could hang the whole
+phone; `0154` gives each amplifier a gain limit of its own, and `0155` lets the
+two loudspeakers have 6 dB (docs/hardware/audio.md). The three were tried on a
+phone on 2026-12-14 for one boot (`7.3.4-duo2-g08753cec9`); they are **not in
+the phone's default kernel**.
 `duo2-clean` is the
 bring-up series of the kernel promoted on 2026-11-15 (`7.3.4-duo2-g3ba7db140`)
 with the same code: its commit messages rewritten in upstream style and
@@ -53,8 +58,8 @@ commit).
 
 | Class | Meaning | Patches |
 | --- | --- | --- |
-| 1 | Upstreamable driver, binding or DT change (as it is, or after the work in the notes) | 91 |
-| 2 | `BRING-UP:` device-local workaround, diagnostic or vendor code; not for upstream as it is (every such subject starts with `BRING-UP:`) | 36 |
+| 1 | Upstreamable driver, binding or DT change (as it is, or after the work in the notes) | 96 |
+| 2 | `BRING-UP:` device-local workaround, diagnostic or vendor code; not for upstream as it is (every such subject starts with `BRING-UP:`) | 37 |
 | 3 | Backport or cherry-pick of someone else's posted or out-of-tree work | 22 |
 
 The **Upstream** column says what to do with it:
@@ -81,7 +86,7 @@ The smallest, clearest fixes to upstream code, each standing alone:
 8. `0035` net: qrtr: ns: Retry the announcement to a node that cannot receive it yet
 9. `0124`, `0125` drm/msm/dpu: the command-mode CTL fixes
 10. `0085` ASoC: qcom: qdsp6: q6asm-dai: Offer 24-bit PCM as S32_LE, not S24_LE
-11. `0031`, `0032`, `0107` q6afe and wsa883x fixes
+11. `0031`, `0032`, `0107`, `0153` q6afe and wsa883x fixes, `0154` ASoC: ops: the gain limits
 12. `0131`, `0132` wifi: ath11k regulatory fixes
 13. `0134` leds: flash: leds-qcom-flash torch resolution
 14. `0127` drm/msm/dsi/phy: Unprepare the interface clock across system sleep
@@ -156,7 +161,8 @@ What is left, and why:
   "Macros with complex values"), constant macro arguments (`0037`), the
   spi-hid trace header's `TRACE_EVENT` layout, an upstream commit id quoted
   from a stable tree (`0031`), a firmware log line quoted with its own
-  spelling (`0036`).
+  spelling (`0036`), the mainline commit in the `Fixes:` tag of `0153` (this
+  tree's history starts at v7.3).
 - Kept to match the files around them: the long `/bits/ 8` port lines of
   the SoundWire node (`0029`) and the `qcom,protection-domain` lines (`0108`),
   which sm8250.dtsi / sm8450.dtsi and sm8350.dtsi write the same way;
@@ -322,3 +328,6 @@ What is left, and why:
 | 0150 | 1 | arm64: dts: qcom: sm8350-microsoft-surface-duo2 | Add the pen charger | series | board DT series; the Pen Cover's wireless power transmitter (TLMM GPIO 39, low = on) as a regulator-output connector, off at boot; userspace's rule as stock's (power/duo2-pen-charger) |
 | 0151 | 1 | dt-bindings: interconnect: qcom,msm8998-bwmon | Document SM8350 bwmons | first | with 0152 |
 | 0152 | 1 | arm64: dts: qcom: sm8350 | Add the CPU and LLCC bandwidth monitors | first | with 0151; on the Surface Duo 2: copying 64 MB on cpu7 2.9 -> 15 GB/s, at rest the lowest vote as before; not tried on another SM8350 board |
+| 0153 | 1 | ASoC: codecs: wsa883x | Don't resume the amplifier for a reading | first | not in 7.4-rc7 or linux-next of 2026-12-14; wsa884x reads its temperature the same way and is not changed (no such amplifier here); tried in QEMU with mock DSP clocks and a mock bus, and on a phone: 1160 reads while 30 recordings started |
+| 0154 | 1 | ASoC: ops | Limit only the control snd_soc_limit_volume() names | first | a limit was every instance's of the same codec, the last call won; whether someone has posted a fix was not looked up |
+| 0155 | 2 | ASoC: qcom: sm8250 | Let the Surface Duo 2's speakers have 6 dB | no | needs 0154 (without it the earpiece's limit wins) and the speaker profile in `audio/`; no speaker protection |
