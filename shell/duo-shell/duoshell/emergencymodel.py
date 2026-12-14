@@ -23,6 +23,8 @@ socketpair (callsmodel.py); the shell checks the number again here
 
 import json
 
+from . import lockpad
+
 ALWAYS = ("112", "911")
 NO_SIM = ("000", "08", "110", "999", "118", "119")  # ModemManager's, mm-iface-modem-voice.c
 
@@ -233,6 +235,11 @@ def button(width, height, pin_lock):
     return (width / 2, height * (0.78 if width <= height else 0.74), pw, ph)
 
 
+def above_button(width, height):
+    """How far down a PIN's keys may go: upright the pill is under them."""
+    return height if width > height else height - 24.0
+
+
 def in_box(box, x, y, pad=6):
     cx, cy, w, h = box
     return abs(x - cx) <= w / 2 + pad and abs(y - cy) <= h / 2 + pad
@@ -276,7 +283,4 @@ def layout(width, height, n_suggestions):
 
 
 def key_at(keys, x, y):
-    for key, cx, cy, r in keys:
-        if (x - cx) ** 2 + (y - cy) ** 2 <= (r * 1.15) ** 2:
-            return key
-    return None
+    return lockpad.key_at(keys, x, y)

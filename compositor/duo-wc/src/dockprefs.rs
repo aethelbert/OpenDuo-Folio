@@ -121,6 +121,10 @@ pub struct Prefs {
     pub shape: Shape,
     /// Apps left out of the drawer (desktop IDs; search still finds them).
     pub hidden: Vec<String>,
+    /// The dock is a thin line beside an app ([`crate::thinbar`]).
+    pub thin_beside_apps: bool,
+    /// ... and on the home screens (pushed away there).
+    pub thin_at_home: bool,
 }
 
 /// The stacked grid's default (over both panels).
@@ -138,6 +142,8 @@ impl Default for Prefs {
             labels: true,
             shape: Shape::Squircle,
             hidden: Vec::new(),
+            thin_beside_apps: true,
+            thin_at_home: false,
         }
     }
 }
@@ -181,14 +187,17 @@ pub fn parse(text: &str) -> Prefs {
         }
     };
     let word = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or("");
+    let yes = |key: &str, default: bool| v.get(key).and_then(Value::as_bool).unwrap_or(default);
     Prefs {
         pinned: ids("pinned"),
         stacked: grid("stacked", STACKED),
         side: grid("side", SIDE),
         icon_size: IconSize::parse(word("icon_size")).unwrap_or(d.icon_size),
-        labels: v.get("labels").and_then(Value::as_bool).unwrap_or(d.labels),
+        labels: yes("labels", d.labels),
         shape: Shape::parse(word("shape")).unwrap_or(d.shape),
         hidden: ids("hidden"),
+        thin_beside_apps: yes("thin_beside_apps", d.thin_beside_apps),
+        thin_at_home: yes("thin_at_home", d.thin_at_home),
     }
 }
 
@@ -203,6 +212,8 @@ fn fields(p: &Prefs) -> Map<String, Value> {
         "labels": p.labels,
         "shape": p.shape.name(),
         "hidden": p.hidden,
+        "thin_beside_apps": p.thin_beside_apps,
+        "thin_at_home": p.thin_at_home,
     });
     match v {
         Value::Object(map) => map,
@@ -296,6 +307,7 @@ mod tests {
         assert_eq!((d.stacked, d.side), (Grid { columns: 5, rows: 8 }, Grid { columns: 4, rows: 6 }));
         assert_eq!((d.icon_size, d.labels, d.shape), (IconSize::Medium, true, Shape::Squircle));
         assert!(d.pinned.is_empty() && d.hidden.is_empty());
+        assert!(d.thin_beside_apps && !d.thin_at_home);
         assert_eq!(parse(""), d);
         assert_eq!(parse("{\"grid\":7}"), d);
         assert_eq!(parse("[1,2]"), d);
@@ -314,6 +326,8 @@ mod tests {
             labels: false,
             shape: Shape::Circle,
             hidden: vec!["c.desktop".into()],
+            thin_beside_apps: false,
+            thin_at_home: true,
         };
         assert_eq!(parse(&to_json(&p)), p);
     }

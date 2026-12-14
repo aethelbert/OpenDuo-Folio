@@ -1,8 +1,9 @@
 //! The lock screen's compositor side: ext-session-lock-v1.
 //!
 //! A lock client (duo-shell's `duo-lock`) asks to lock; from then on duo-wc
-//! draws nothing but the client's lock surfaces (one per panel; a panel
-//! without one shows the empty background), sends every touch on a lit panel
+//! draws nothing but its own lock screen ([`crate::lockscene`]: the clock, the
+//! date, what is waiting) and the client's lock surfaces in front of it (one
+//! per panel), sends every touch on a lit panel
 //! to the lock surface there and the keyboard to the active panel's. No
 //! window, layer surface (status bar, keyboard, notifications), overview or
 //! edge swipe shows or reacts while locked. The power key still blanks and
@@ -416,6 +417,7 @@ impl DuoWc {
         self.lock.locked = true;
         self.lock.restored = true;
         self.lock.surfaces.clear();
+        self.lock_scene_begin();
         store_flag(true);
         self.events_dirty = true;
         self.refresh_keyboard_focus();
@@ -423,6 +425,7 @@ impl DuoWc {
     }
 
     fn end_lock(&mut self) {
+        self.lock_scene_leave();
         self.lock.locked = false;
         self.lock.restored = false;
         store_flag(false);
@@ -470,8 +473,12 @@ impl SessionLockHandler for DuoWc {
         self.overview_close("locked");
         self.cancel_all_touches();
         self.held_touches.clear();
+        let taken_over = self.lock.locked;
         self.lock.locked = true;
         self.lock.surfaces.clear();
+        if !taken_over {
+            self.lock_scene_begin();
+        }
         self.events_dirty = true;
         self.refresh_keyboard_focus();
         self.queue_redraw_all();

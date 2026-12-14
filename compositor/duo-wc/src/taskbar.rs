@@ -29,8 +29,10 @@
 //! own colour beside an app (sampled as the handle's was, crate::tint), its glyphs dark or light
 //! to read on it ([`crate::lineicons`]). A tap is a button's; a swipe in from the strip is still
 //! the app drawer's (crate::input holds a finger there as at the edge); held still, multitasking.
-//! Windows keep clear of it ([`THICK`]) and Folio's keyboard sits above it ([`nav_depth`]);
-//! hidden locked and under a fullscreen window. Multitasking leaves it there ([`crate::deck`]).
+//! Windows keep clear of it and Folio's keyboard sits above it ([`nav_depth`]); hidden locked and
+//! under a fullscreen window. Multitasking leaves it there ([`crate::deck`]).
+//!
+//! Beside an app, and wherever it is pushed towards the edge, it is a thin line ([`crate::thinbar`]).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -106,6 +108,8 @@ pub enum Hit {
     App(String),
     /// The status: the shade.
     Status,
+    /// The thin line's grip: the dock comes out ([`crate::thinbar`]).
+    Line,
 }
 
 /// What a panel's strip holds.
@@ -556,8 +560,8 @@ pub enum Move {
     Swipe,
     /// Along the strip: the row moves with the finger.
     Slide,
-    /// Out past the edge: not the strip's.
-    Release,
+    /// Out towards the edge: the dock is pushed away ([`crate::thinbar`]).
+    Away,
 }
 
 /// A finger down on the strip along `edge` at `start`, now at `at` (output-local or global, the
@@ -565,14 +569,15 @@ pub enum Move {
 /// is the one it leans to ([`crate::gesture::leans_in`]), never neither.
 pub fn classify(edge: Edge, start: (f64, f64), at: (f64, f64)) -> Move {
     let (inwards, along) = crate::gesture::travel_from(edge, start, at);
-    if inwards < -crate::gesture::BACKWARDS_MAX {
-        return Move::Release;
+    let leans_out = crate::gesture::leans_in(-inwards, along);
+    if -inwards >= crate::gesture::BACKWARDS_MAX && leans_out {
+        return Move::Away;
     }
     let leans_in = crate::gesture::leans_in(inwards, along);
     if inwards >= crate::gesture::HOME_SWIPE_MIN && leans_in {
         return Move::Swipe;
     }
-    if along >= SLIDE_MIN && !leans_in {
+    if along >= SLIDE_MIN && !leans_in && !leans_out {
         return Move::Slide;
     }
     Move::Holding
@@ -607,23 +612,19 @@ pub fn strip_shows(blocked: bool, room: bool, fullscreen: bool) -> bool {
 }
 
 /// How deep the strip Folio's keyboard leaves clear at its panel's absolute bottom is: the
-/// strip's own depth where the strip shows (the keyboard above it, held either way), else the
-/// keyboard's own swipe strip.
-pub fn nav_depth(strip_here: bool) -> f64 {
-    if strip_here {
-        THICK
-    } else {
-        crate::fkplace::NAV_H
-    }
+/// strip's own depth where the strip shows (`strip`; the keyboard above it, held either way), else
+/// the keyboard's own swipe strip.
+pub fn nav_depth(strip: Option<f64>) -> f64 {
+    strip.unwrap_or(crate::fkplace::NAV_H)
 }
 
 /// Whether the strip runs across the panel (along its bottom or top).
-fn across(edge: Edge) -> bool {
+pub(crate) fn across(edge: Edge) -> bool {
     matches!(edge, Edge::Bottom | Edge::Top)
 }
 
 /// The strip's length.
-fn length(edge: Edge, size: (f64, f64)) -> f64 {
+pub(crate) fn length(edge: Edge, size: (f64, f64)) -> f64 {
     if across(edge) {
         size.0
     } else {
@@ -631,24 +632,29 @@ fn length(edge: Edge, size: (f64, f64)) -> f64 {
     }
 }
 
-/// The strip along `edge` of a panel of `size` (output-local).
-pub fn strip(edge: Edge, size: (f64, f64)) -> Rect {
-    run(edge, size, 0.0, length(edge, size))
+/// The strip along `edge` of a panel of `size`, `deep` px of it (output-local).
+pub fn strip(edge: Edge, size: (f64, f64), deep: f64) -> Rect {
+    run_in(edge, size, 0.0, length(edge, size), deep)
 }
 
-/// The part of the strip from `a` to `a + len` along it (output-local).
+/// The part of the whole dock's strip from `a` to `a + len` along it (output-local).
 fn run(edge: Edge, size: (f64, f64), a: f64, len: f64) -> Rect {
+    run_in(edge, size, a, len, THICK)
+}
+
+/// The same of a strip `deep` px deep.
+pub(crate) fn run_in(edge: Edge, size: (f64, f64), a: f64, len: f64, deep: f64) -> Rect {
     let (w, h) = size;
     match edge {
-        Edge::Bottom => Rect::new(a, h - THICK, len, THICK),
-        Edge::Top => Rect::new(a, 0.0, len, THICK),
-        Edge::Right => Rect::new(w - THICK, a, THICK, len),
-        Edge::Left => Rect::new(0.0, a, THICK, len),
+        Edge::Bottom => Rect::new(a, h - deep, len, deep),
+        Edge::Top => Rect::new(a, 0.0, len, deep),
+        Edge::Right => Rect::new(w - deep, a, deep, len),
+        Edge::Left => Rect::new(0.0, a, deep, len),
     }
 }
 
 /// A square of side `s` centred in `r`.
-fn centred(r: Rect, s: f64) -> Rect {
+pub(crate) fn centred(r: Rect, s: f64) -> Rect {
     let (cx, cy) = r.center();
     Rect::new(cx - s / 2.0, cy - s / 2.0, s, s)
 }
@@ -701,7 +707,7 @@ enum Piece {
 }
 
 /// The time in two: "5:55" and "PM"; on 24 hours the second is empty.
-fn clock_halves(clock: &str) -> (&str, &str) {
+pub(crate) fn clock_halves(clock: &str) -> (&str, &str) {
     clock.split_once(' ').unwrap_or((clock, ""))
 }
 
@@ -815,23 +821,14 @@ pub fn battery_glyph(percent: u32) -> Glyph {
     Glyph::Battery(((percent.min(100) + 5) / 10 * 10) as u8)
 }
 
-/// The strip on a panel of `size` with its absolute bottom at `edge`, showing `layout` (with
-/// `apps` the list its indices point into): what it draws (back to front) and where it takes
-/// touches. `app_key` names an app's icon image, `glyph_key` a glyph's.
-#[allow(clippy::too_many_arguments)] // the strip, what it holds, how it looks, its images
-pub fn view(
-    edge: Edge,
-    size: (f64, f64),
-    layout: &Layout,
-    apps: &[AppItem],
-    status: &Status,
-    look: &Look,
-    app_key: &dyn Fn(&str) -> String,
-    glyph_key: &dyn Fn(Glyph) -> String,
-) -> (Vec<Item>, Vec<(Rect, Hit)>) {
+/// The strip itself, `deep` px of it along `edge` of a panel of `size`, what is on it drawn over it;
+/// `over`: how much of the shadow of one out over an app shows ([`crate::thinbar`]).
+pub fn ground(edge: Edge, size: (f64, f64), deep: f64, look: &Look, over: f32) -> Vec<Item> {
     let mut items = Vec::new();
-    let mut hits = Vec::new();
-    let s = strip(edge, size);
+    let s = strip(edge, size, deep);
+    if over > 0.0 {
+        items.push(Item::Shadow { rect: s, radius: 0.0, soft: 28.0, alpha: 0.34 * over });
+    }
     items.push(Item::Box {
         rect: s,
         radius: 0.0,
@@ -856,6 +853,25 @@ pub fn view(
             skin: Skin::Plain,
         });
     }
+    items
+}
+
+/// What is on the strip of a panel of `size` with its absolute bottom at `edge`, showing `layout`
+/// (with `apps` the list its indices point into): what it draws (back to front) and where it takes
+/// touches. `app_key` names an app's icon image, `glyph_key` a glyph's.
+#[allow(clippy::too_many_arguments)] // the strip, what it holds, how it looks, its images
+pub fn view(
+    edge: Edge,
+    size: (f64, f64),
+    layout: &Layout,
+    apps: &[AppItem],
+    status: &Status,
+    look: &Look,
+    app_key: &dyn Fn(&str) -> String,
+    glyph_key: &dyn Fn(Glyph) -> String,
+) -> (Vec<Item>, Vec<(Rect, Hit)>) {
+    let mut items = Vec::new();
+    let mut hits = Vec::new();
     let len = length(edge, size);
     let step = layout.slot;
     // a touch is taken where most of a thing shows (one crossing the hinge: where more of it is)
@@ -1014,18 +1030,37 @@ pub fn view(
     (items, hits)
 }
 
-/// The render elements of a strip's `items` on `output` at `scale`, front first.
+/// A strip as it is drawn now.
+#[derive(Debug, Clone, Default)]
+pub struct Strip {
+    /// The strip itself ([`ground`]).
+    pub ground: Vec<Item>,
+    /// The dock's things ([`view`]), and how much they show.
+    pub dock: (Vec<Item>, f32),
+    /// The thin line's ([`crate::thinbar::line`]), the same.
+    pub line: (Vec<Item>, f32),
+}
+
+/// The render elements of `strip` on `output` at `scale`, front first.
 pub fn elements(
     painter: &mut crate::paint::Painter,
     renderer: &mut GlesRenderer,
     output: &str,
-    items: &[Item],
+    strip: &Strip,
     scale: f64,
 ) -> Vec<Element> {
-    if items.is_empty() {
-        return Vec::new();
+    let mut out = Vec::new();
+    for (name, items, shows) in [
+        ("dock", &strip.dock.0, strip.dock.1),
+        ("line", &strip.line.0, strip.line.1),
+        ("ground", &strip.ground, 1.0),
+    ] {
+        if !items.is_empty() && shows > 0.0 {
+            let key = format!("taskbar/{output}/{name}");
+            out.extend(painter.elements_alpha(renderer, &key, items, scale, None, shows));
+        }
     }
-    painter.elements(renderer, &format!("taskbar/{output}"), items, scale, None)
+    out
 }
 
 /// The taskbar's state between frames.
@@ -1056,6 +1091,12 @@ pub struct Bar {
     pub track: Option<Track>,
     /// Which panels had a window when last looked at ([`follow_split`]).
     pub occupied: Vec<(String, bool)>,
+    /// How each panel's strip is between the thin line and the dock ([`crate::thinbar`]).
+    pub opening: HashMap<String, crate::thinbar::Opening>,
+    /// The panel whose dock is out of the line over its app.
+    pub out_over: Option<String>,
+    /// A finger pushing the dock away.
+    pub push: Option<crate::thinbar::Push>,
 }
 
 /// A finger moving the apps along the strips.
@@ -1119,7 +1160,7 @@ impl crate::state::DuoWc {
     }
 
     /// Whether a window (not minimised) is on `output`, spanned ones on both.
-    fn taskbar_window_on(&self, output: &str) -> bool {
+    pub(crate) fn taskbar_window_on(&self, output: &str) -> bool {
         self.space.elements().any(|w| {
             !*crate::state::window_data(w).minimized.borrow()
                 && match &*crate::state::window_data(w).placement.borrow() {
@@ -1174,6 +1215,7 @@ impl crate::state::DuoWc {
     pub fn taskbar_animating(&self) -> bool {
         let now = Instant::now();
         [self.taskbar.moving, self.taskbar.waiting].into_iter().flatten().any(|s| !s.done(now))
+            || self.taskbar.opening.values().any(|o| o.moving(now))
     }
 
     /// [`Track::waiting`] now, on its way to `want`.
@@ -1391,19 +1433,19 @@ impl crate::state::DuoWc {
         key
     }
 
-    /// What the strip draws on `output` this frame (none where it does not show): the images it
+    /// What the strip draws on `output` this frame (nothing where it does not show): the images it
     /// needs made or asked for, its touch areas kept.
-    pub fn taskbar_plan(&mut self, output: &str) -> Vec<Item> {
+    pub fn taskbar_plan(&mut self, output: &str) -> Strip {
         self.taskbar.hits.remove(output);
         if !self.taskbar_shows(output) {
-            return Vec::new();
+            return Strip::default();
         }
         let panels = self.taskbar_panels();
         let Some(part) = parts(&panels).into_iter().find(|(n, _)| n == output).map(|(_, p)| p) else {
-            return Vec::new();
+            return Strip::default();
         };
         let Some(&(_, rect)) = panels.iter().find(|(n, _)| n == output) else {
-            return Vec::new();
+            return Strip::default();
         };
         self.taskbar_tick();
         self.shade_readings_start();
@@ -1417,8 +1459,11 @@ impl crate::state::DuoWc {
         let (mut apps, recent) = self.taskbar_apps();
         let mut status = self.taskbar_status();
         let waiting = self.shade_waiting();
-        // two panels: the apps along both strips as split now; one: all that fit on it
-        let layout = match Self::taskbar_ends(&panels) {
+        let (open, over) = self.taskbar_opening(output, now);
+        // two panels: the apps along both strips as split now; one, or out over an app: all that
+        // fit on it
+        let all = apps.clone();
+        let mut layout = match Self::taskbar_ends(&panels) {
             Some(((start, srect), (end, erect))) => {
                 let (sedge, eedge) = (self.home_edge(&start), self.home_edge(&end));
                 let icons = waiting_extra(eedge, &status, waiting.len());
@@ -1449,11 +1494,35 @@ impl crate::state::DuoWc {
                 layout_one(edge, (rect.w, rect.h), part, apps.len())
             }
         };
+        if over {
+            let fits = layout_one(edge, (rect.w, rect.h), Part::Both, all.len()).apps.len();
+            apps = make_room(all, fits, &recent);
+            layout = layout_one(edge, (rect.w, rect.h), Part::Both, apps.len());
+        }
         // the app's colour beside the strip while an app is on the panel
         let app_here = self.taskbar_window_on(output);
         let tint =
             app_here.then(|| self.handle_tints.iter().find(|(o, _)| o == output).map(|(_, c)| *c)).flatten();
         let look = look(tint, &crate::look::palette(), crate::look::theme());
+        let size = (rect.w, rect.h);
+        let mut strip = Strip::default();
+        let (dock_shows, line_shows) = crate::thinbar::shows(open);
+        let mut line_hits = Vec::new();
+        if line_shows > 0.0 {
+            let (items, hits) =
+                self.taskbar_line(edge, size, holds_status(part), &status, &waiting, &look, scale);
+            strip.line = (items, line_shows);
+            line_hits = hits;
+        }
+        // a line in the app's colour is told from the app by a hairline
+        let hairline = look.hairline.or((open < 1.0).then(|| crate::look::mix(look.fill, look.fg, 0.1)));
+        let shadow = if over { open as f32 } else { 0.0 };
+        let deep = crate::thinbar::depth(open);
+        strip.ground = ground(edge, size, deep, &Look { hairline, ..look }, shadow);
+        if dock_shows <= 0.0 {
+            self.taskbar.hits.insert(output.to_owned(), line_hits);
+            return strip;
+        }
         let fg = bytes(look.fg);
         let glyph_px = (GLYPH * scale).round().max(1.0) as u32;
         for g in glyphs(&layout, &status) {
@@ -1473,12 +1542,49 @@ impl crate::state::DuoWc {
         let ids: Vec<String> =
             layout.apps.iter().filter_map(|(i, _)| apps.get(*i)).map(|a| a.id.clone()).collect();
         let app_key = self.dock_want_icons(&ids, icon_px);
-        let (items, hits) =
-            view(edge, (rect.w, rect.h), &layout, &apps, &status, &look, &|id| app_key(id), &|g| {
+        let (mut items, mut hits) =
+            view(edge, size, &layout, &apps, &status, &look, &|id| app_key(id), &|g| {
                 crate::lineicons::key(g, glyph_px, fg)
             });
-        self.taskbar.hits.insert(output.to_owned(), hits);
-        items
+        // its things go out with its edge
+        let (dx, dy) = crate::thinbar::shifted(edge, open);
+        let by = |r: &mut Rect| *r = Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+        items.iter_mut().for_each(|i| by(i.rect_mut()));
+        hits.iter_mut().for_each(|(r, _)| by(r));
+        strip.dock = (items, dock_shows);
+        self.taskbar.hits.insert(output.to_owned(), if open > 0.5 { hits } else { line_hits });
+        strip
+    }
+
+    /// The thin line's things on a panel of `size` ([`crate::thinbar::line`]), their images made.
+    #[allow(clippy::too_many_arguments)] // the line, what it holds, how it looks
+    fn taskbar_line(
+        &mut self,
+        edge: Edge,
+        size: (f64, f64),
+        has_status: bool,
+        status: &Status,
+        waiting: &[Option<String>],
+        look: &Look,
+        scale: f64,
+    ) -> (Vec<Item>, Vec<(Rect, Hit)>) {
+        let fg = bytes(look.fg);
+        let px = |s: f64| (s * scale).round().max(1.0) as u32;
+        let (glyph, wait) = (px(crate::thinbar::PICTURES.0), px(crate::thinbar::PICTURES.1));
+        let mut icons = Vec::new();
+        if has_status {
+            for g in crate::thinbar::glyphs(edge, status) {
+                self.taskbar_glyph(g, glyph, fg);
+            }
+            for icon in waiting {
+                icons.push(match icon {
+                    Some(name) => self.shade_want_waiting(name, wait, fg),
+                    None => self.taskbar_glyph(Glyph::Bell, wait, fg),
+                });
+            }
+        }
+        let status = has_status.then_some((status, icons.as_slice()));
+        crate::thinbar::line(edge, size, status, look, &|g| crate::lineicons::key(g, glyph, fg))
     }
 
     /// What the strip has at `at` (global logical px) on `output`, where it shows.
@@ -1487,8 +1593,8 @@ impl crate::state::DuoWc {
         let o = self.output_by_name(output)?;
         let g = self.space.output_geometry(&o)?;
         let (x, y) = (at.x - g.loc.x as f64, at.y - g.loc.y as f64);
-        let edge = self.home_edge(output);
-        if !strip(edge, (g.size.w as f64, g.size.h as f64)).contains(x, y) {
+        let deep = crate::thinbar::depth(self.taskbar_open_now(output));
+        if !strip(self.home_edge(output), (g.size.w as f64, g.size.h as f64), deep).contains(x, y) {
             return None;
         }
         hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, h)| h.clone())
@@ -1505,14 +1611,20 @@ impl crate::state::DuoWc {
         let Some(g) = self.space.output_geometry(&o) else {
             return false;
         };
-        strip(self.home_edge(output), (g.size.w as f64, g.size.h as f64))
+        let deep = crate::thinbar::depth(self.taskbar_open_now(output));
+        strip(self.home_edge(output), (g.size.w as f64, g.size.h as f64), deep)
             .contains(at.x - g.loc.x as f64, at.y - g.loc.y as f64)
     }
 
     /// A tap on the strip.
     pub fn taskbar_tap(&mut self, output: &str, hit: Hit) {
         tracing::info!(output, ?hit, "taskbar tap");
+        if hit == Hit::Line {
+            self.shade_close("the taskbar");
+            return self.taskbar_out(output);
+        }
         self.feel("tap");
+        self.taskbar_back_in("something on it picked");
         if hit != Hit::Status {
             self.shade_close("the taskbar");
         }
@@ -1542,6 +1654,7 @@ impl crate::state::DuoWc {
                     self.shade_open_now(output);
                 }
             }
+            Hit::Line => {}
         }
         self.queue_redraw_all();
     }
@@ -1649,7 +1762,7 @@ mod tests {
         let bare = Layout { grip: 1.0, ..Layout::default() };
         let (items, hits) = view(Edge::Right, (757.0, 538.0), &bare, &[], &status(), &look, &ak, &gk);
         assert!(hits.is_empty() && images(&items).is_empty());
-        let s = strip(Edge::Right, (757.0, 538.0));
+        let s = strip(Edge::Right, (757.0, 538.0), THICK);
         let grip = items.iter().find_map(|i| match i {
             Item::Box { rect, radius, .. } if *radius > 0.0 => Some(*rect),
             _ => None,
@@ -1811,6 +1924,13 @@ mod tests {
             let at = (start.0 - 60.0 * c, start.1 - 60.0 * s);
             assert_ne!(classify(Edge::Right, start, at), Move::Holding, "{degrees} degrees off straight in");
         }
+        // out towards the edge it is pushed away (until 2026-12-14 that did nothing), along it or
+        // at an angle the row still slides
+        assert_eq!(classify(Edge::Right, (720.0, 300.0), (733.0, 303.0)), Move::Away);
+        assert_eq!(classify(Edge::Right, (720.0, 300.0), (750.0, 320.0)), Move::Away);
+        assert_eq!(classify(Edge::Right, (720.0, 300.0), (735.0, 330.0)), Move::Slide);
+        assert_eq!(classify(Edge::Right, (720.0, 300.0), (729.0, 300.0)), Move::Holding);
+        assert_eq!(classify(Edge::Bottom, (200.0, 720.0), (202.0, 735.0)), Move::Away);
         // side by side: the strip along the bottom
         assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (200.0 + SLIDE_MIN, 738.0)), Move::Slide);
         assert_eq!(classify(Edge::Bottom, (200.0, 740.0), (205.0, 740.0 - SWIPE_MIN)), Move::Swipe);
@@ -1880,8 +2000,8 @@ mod tests {
         assert!(!strip_shows(true, true, false), "locked, multitasking, the glance");
         assert!(!strip_shows(false, false, false), "no room kept");
         assert!(!strip_shows(false, true, true), "a fullscreen window");
-        assert_eq!(nav_depth(true), THICK);
-        assert_eq!(nav_depth(false), crate::fkplace::NAV_H);
+        assert_eq!(nav_depth(Some(THICK)), THICK);
+        assert_eq!(nav_depth(None), crate::fkplace::NAV_H);
     }
 
     #[test]
@@ -1924,8 +2044,8 @@ mod tests {
     #[test]
     fn the_strip_runs_down_the_right_edge_stacked() {
         // the absolute bottom of a stacked panel is its right edge (as held)
-        assert_eq!(strip(Edge::Right, (757.0, 538.0)), Rect::new(757.0 - THICK, 0.0, THICK, 538.0));
-        assert_eq!(strip(Edge::Bottom, (538.0, 757.0)), Rect::new(0.0, 757.0 - THICK, 538.0, THICK));
+        assert_eq!(strip(Edge::Right, (757.0, 538.0), THICK), Rect::new(757.0 - THICK, 0.0, THICK, 538.0));
+        assert_eq!(strip(Edge::Bottom, (538.0, 757.0), THICK), Rect::new(0.0, 757.0 - THICK, 538.0, THICK));
     }
 
     #[test]
@@ -1955,7 +2075,7 @@ mod tests {
             ]
         );
         // all on the strip, down it in order, centred along it
-        let s = strip(Edge::Right, (757.0, 538.0));
+        let s = strip(Edge::Right, (757.0, 538.0), THICK);
         for (r, _) in &hits {
             assert!(r.x >= s.x && r.x + r.w <= s.x + s.w + 0.01, "{r:?}");
         }

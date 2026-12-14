@@ -51,12 +51,12 @@ pub fn bottom_opens_drawer(r: Rect) -> bool {
 
 /// The strip kept clear for the taskbar along `edge` (the absolute bottom) of
 /// the panel at `r`, with the other lit panels at `others`: the taskbar's
-/// depth, none where that edge faces the hinge.
-pub fn room_for(r: Rect, edge: Edge, others: &[Rect]) -> f64 {
+/// `depth` beside a window, none where that edge faces the hinge.
+pub fn room_for(r: Rect, edge: Edge, others: &[Rect], depth: f64) -> f64 {
     if faces_hinge(r, edge, others) {
         0.0
     } else {
-        crate::taskbar::THICK
+        depth
     }
 }
 
@@ -125,13 +125,14 @@ impl crate::state::DuoWc {
     pub fn handle_update(&mut self) {
         let names: Vec<String> =
             self.outputs.iter().map(|o| o.name()).filter(|n| n.starts_with("DSI")).collect();
+        let depth = self.taskbar_window_depth();
         let rooms: Vec<(String, i32)> = names
             .iter()
             .filter_map(|n| {
                 let (mine, all) = self.handle_rects(n);
                 let edge = self.home_edge(n);
                 let wanted = self.taskbar_room(n);
-                let room = mine.filter(|_| wanted).map(|r| room_for(r, edge, &all)).unwrap_or(0.0);
+                let room = mine.filter(|_| wanted).map(|r| room_for(r, edge, &all, depth)).unwrap_or(0.0);
                 (room > 0.0).then(|| (n.clone(), room.round() as i32))
             })
             .collect();
@@ -148,7 +149,8 @@ impl crate::state::DuoWc {
     }
 
     /// The strip kept clear for the taskbar along the absolute bottom of
-    /// `output` (logical px; 0: none).
+    /// `output` (logical px; 0: none), by the windows; what is drawn there may be deeper
+    /// ([`crate::thinbar`]).
     pub fn handle_room(&self, output: &str) -> i32 {
         self.handle_rooms.iter().find(|(o, _)| o == output).map(|(_, r)| *r).unwrap_or(0)
     }
@@ -193,15 +195,15 @@ mod tests {
         let upper = Rect::new(0.0, 0.0, 757.0, 538.0);
         let lower = Rect::new(0.0, 538.0, 757.0, 538.0);
         // stacked: the absolute bottom is each panel's right side, kept clear on both
-        assert_eq!(room_for(lower, Edge::Right, &[upper, lower]), bar);
-        assert_eq!(room_for(upper, Edge::Right, &[upper, lower]), bar);
+        assert_eq!(room_for(lower, Edge::Right, &[upper, lower], bar), bar);
+        assert_eq!(room_for(upper, Edge::Right, &[upper, lower], bar), bar);
         // a bottom that faces the hinge has none
-        assert_eq!(room_for(upper, Edge::Bottom, &[upper, lower]), 0.0);
+        assert_eq!(room_for(upper, Edge::Bottom, &[upper, lower], bar), 0.0);
         // side by side, one screen: at the bottom
         let left = Rect::new(0.0, 0.0, 538.0, 757.0);
         let right = Rect::new(538.0, 0.0, 538.0, 757.0);
-        assert_eq!(room_for(left, Edge::Bottom, &[left, right]), bar);
-        assert_eq!(room_for(right, Edge::Bottom, &[left, right]), bar);
+        assert_eq!(room_for(left, Edge::Bottom, &[left, right], bar), bar);
+        assert_eq!(room_for(right, Edge::Bottom, &[left, right], bar), bar);
         // the strip off the window's area on that edge
         let zone = (0, 0, 757, 538);
         assert_eq!(clear_of(zone, (757, 538), Edge::Right, 40), (0, 0, 717, 538));

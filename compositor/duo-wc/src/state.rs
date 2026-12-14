@@ -373,6 +373,9 @@ pub struct SwipeTouch {
     pub dock: bool,
     /// It pulls Folio's notification shade (crate::shadestate).
     pub shade: bool,
+    /// It brings the dock out of its thin line (crate::thinbar): the touch it was, for what it
+    /// takes when it goes on past the dock.
+    pub reach: Option<HeldTouch>,
 }
 
 /// The data of a window, which every mapped window has.
@@ -573,6 +576,8 @@ pub struct DuoWc {
     pub shot: crate::shotcard::ShotCard,
     /// The power key's menu (crate::powermenu).
     pub powermenu: crate::powermenu::PowerMenu,
+    /// What a locked phone shows (crate::lockscene).
+    pub lockscene: crate::lockscene::LockScene,
     /// Folio's taskbar at the device's absolute bottom (crate::taskbar).
     pub taskbar: crate::taskbar::Bar,
     /// The strips kept clear for the taskbar at the panels' absolute bottoms (crate::handle), per
@@ -1854,7 +1859,7 @@ impl DuoWc {
         let plan = self.overview_plan(output);
         let split = self.split_plan(output);
         let ambient = self.ambient_for(&output.name());
-        let locked = (self.lock.locked && self.ambient.is_none()).then(|| self.lock_surface(output));
+        let locked = (self.lock.locked && self.ambient.is_none()).then(|| self.lock_front(output));
         let carry = self.carry_plan(output);
         let has_pointer = self.seat.get_pointer().is_some();
         let x11_popups = self.x11_overlays();
@@ -1911,6 +1916,12 @@ impl DuoWc {
                 (&mut self.dock.blur, dock_glass),
             ],
         );
+        // What a locked phone shows, behind the lock client; let in, it leaves in front of
+        // everything (crate::lockscene).
+        if self.ambient.is_none() {
+            let (locked, painter) = (self.lock.locked, &mut self.shade.painter);
+            self.lockscene.put(painter, &mut device.renderer, output, locked, &mut elements);
+        }
         // Folio's notification shade in front of everything (crate::shadestate)
         if !self.lock.locked && self.ambient.is_none() {
             self.shade.put_in_front(&mut device.renderer, output, &mut elements);
@@ -3570,9 +3581,10 @@ impl DuoWc {
             taskbar: self
                 .handle_rooms
                 .iter()
-                .map(|(o, room)| {
-                    let edge = self.home_edge(o).name().to_owned();
-                    (o.clone(), crate::events::TaskbarRoom { edge, room: *room })
+                .map(|(o, _)| {
+                    // by the home screens, which stay as they are under an app (crate::thinbar)
+                    let (edge, room) = (self.home_edge(o).name().to_owned(), self.taskbar_home_depth());
+                    (o.clone(), crate::events::TaskbarRoom { edge, room: room.round() as i32 })
                 })
                 .collect(),
         }

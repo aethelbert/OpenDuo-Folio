@@ -73,6 +73,16 @@ class Prefs(unittest.TestCase):
         with open(self.path) as f:
             self.assertEqual(json.load(f)["pinned"], ["a.desktop"])
 
+    def test_the_dock_is_a_thin_line_beside_an_app_unless_told_otherwise(self):
+        # dockprefs.rs's thin_beside_apps (crate::thinbar); the finger sets it too
+        self.assertTrue(dockprefs.load(self.path)["thin_beside_apps"])
+        self.write({"thin_beside_apps": "no", "thin_at_home": True})
+        self.assertTrue(dockprefs.load(self.path)["thin_beside_apps"])
+        dockprefs.update(self.path, thin_beside_apps=False)
+        self.assertFalse(dockprefs.load(self.path)["thin_beside_apps"])
+        with open(self.path) as f:
+            self.assertTrue(json.load(f)["thin_at_home"], "what the finger set at home is kept")
+
     def test_choices_are_duo_wcs(self):
         self.assertEqual([v for v, _n in dockprefs.SIZES], ["small", "medium", "large"])
         self.assertEqual([v for v, _n in dockprefs.SHAPES], ["app", "squircle", "circle"])

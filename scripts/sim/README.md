@@ -23,6 +23,10 @@ sudo pacman -S --needed squeekboard foot     # optional: on-screen keyboard, a t
 
 `duo-sim` checks for them and names what is missing.
 
+The lock screen's client (the PIN's keys, the emergency button) needs the protocols' files too,
+`wayland-protocols`; without them `duo-sim` says so, and a locked simulator has nothing to get in
+by: lock it only with them.
+
 ## Run
 
 ```sh

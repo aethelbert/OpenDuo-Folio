@@ -140,6 +140,14 @@ export HOME=$profile/home XDG_CONFIG_HOME=$profile/config XDG_DATA_HOME=$profile
     XDG_STATE_HOME=$profile/state XDG_CACHE_HOME=$profile/cache
 export XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=$host_wayland
 export DUO_SIM_SHELL=$shell_name
+# The lock screen's client, which the shell starts by name: laid out as install-files.sh lays it
+# out on the phone, its Wayland protocols generated here.
+mkdir "$run/lock"
+cp "$repo/shell/duo-shell/duo-lock" "$run/lock/"
+ln -s "$repo/shell/duo-shell/duoshell" "$run/lock/duoshell"
+python3 -I "$repo/shell/duo-shell/lock/gen-protocols.py" "$run/lock/protocols" >/dev/null ||
+    echo "duo-sim: no lock screen client (wayland-protocols is missing?)" >&2
+export PATH=$run/lock:$PATH
 export DUO_SIM_REPO=$repo DUO_SIM_HOST_WAYLAND=$host_wayland DUO_SIM_HOST_RUNTIME=$host_runtime
 echo "duo-sim: runtime $run, profile $profile"
 # In the background, so a SIGTERM or SIGINT to this script reaches the

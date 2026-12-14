@@ -65,6 +65,9 @@
 //! `{"event":"keyboard_layout_added","layout":"de","variant":""}` (the shell
 //! adds it to the system's list).
 //!
+//! `{"event":"look"}`: the theme or its colours changed while the phone is locked; the lock screen's
+//! client asks for `get_state`'s `lock` again (crate::lockscene).
+//!
 //! `taskbar` is the room Folio's taskbar keeps along each panel's absolute
 //! bottom (crate::taskbar, crate::handle): per panel its `edge` (`bottom`,
 //! `right`, `left`) and `room` (logical px); a panel without one is not

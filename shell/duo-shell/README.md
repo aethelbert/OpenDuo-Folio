@@ -728,8 +728,8 @@ are pressed where the finger went down and lifted; a swipe up still unlocks
 a swipe lock. Pictures: `out/shell-shots/lock-call-*.png` (not in git).
 
 **Emergency calls from the lock screen** (2026-11-09,
-telephony/README.md "Emergency calls"): an "Emergency call" pill (red;
-below the PIN keypad, beside it on its side, above the swipe lock's hint;
+telephony/README.md "Emergency calls"): an "Emergency call" pill (red in the
+classic look, a button of the theme in Folio's; below the PIN keypad, beside it on its side, above the swipe lock's hint;
 not while a call is up or ringing) opens an emergency keypad over the whole
 panel: "Emergency call", the number typed, one-tap buttons for 112 and the
 country's own numbers (the network's and the SIM's MCC; a tap types the
@@ -770,6 +770,17 @@ clock's panel does nothing, a swipe up on either panel unlocks. Not tried:
 a PIN lock, a call while locked. (duo-posed puts its own posture back at
 once, so a closed phone cannot be faked for the glance: that needs the
 phone really folded.)
+
+**Since 2026-12-14 duo-wc draws the clock, the date, the notifications and
+the hint** (compositor/duo-wc/README.md "Folio's lock screen"), so that they
+move. duo-lock finds that in `get_state`'s `lock` (`scene`, the panels'
+parts and the theme's colours) and on the `look` event, and then paints only
+the PIN's dots and keys, the emergency button and its keypad and the call
+card on a clear surface, the keys as slabs with the theme's corners
+(`lockstyle.py`). Upright, the PIN's keys end above the emergency button
+(`emergencymodel.above_button`). Without a duo-wc that draws it, duo-lock
+draws all of it as before. The swipe lock is tried on the phone; the PIN's
+keys and the emergency keypad in the simulator only.
 
 **When it locks**: when the phone is **folded closed** (duo-wc's state says
 `posture: closed`, from duo-posed; `lock_on_close` in the lock's policy, on

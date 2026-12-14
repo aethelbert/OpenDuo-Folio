@@ -1158,7 +1158,8 @@ notifications, dock, lock screen client, the overview's card labels) is
   phone; `duoctl set_session_lock on` until restart. `duoctl unlock` ends a
   lock whatever the client does (the way back over ssh); a restart of duo-wc
   comes up LOCKED again, and with a PIN every start does, a reboot's too (black until the shell's `duo-lock` takes over).
-  The client is the shell's `duo-lock`.
+  The client is the shell's `duo-lock`; under Folio the clock and all that moves are duo-wc's own
+  ("Folio's lock screen" below), the client's surface is clear and has the keys and buttons.
   `duoctl unlock` tells the lock client (`ext_session_lock_v1.finished`):
   duo-lock answers `unlock_and_destroy` and exits, so the shell can lock
   again (it used to keep running and block every later lock); that
@@ -1193,6 +1194,30 @@ notifications, dock, lock screen client, the overview's card labels) is
   keyboard focus change that would leave or enter a client being torn down
   waits for one too. A panic is logged with its backtrace (`main.rs`; the
   unit sets `RUST_BACKTRACE=1`).
+
+## Folio's lock screen (2026-12-14)
+
+The owner: "It's very static right now", and to match the design of the rest. `lockscene.rs` draws
+it in the theme's colours, type and corners, light and dark; `duo-lock` still decides who gets in and paints
+only what it is asked with (the PIN's keys, the emergency button and its keypad, a call).
+
+- **One display over both panels** (`parts`, in `get_state`'s `lock` as `clock` and `unlock`, which
+  duo-lock follows): the clock on the first lit panel in reading order, the way in on the other.
+  What is waiting is beside the way in, with a PIN under the clock and by the app's name only.
+- **It arrives** when a panel lights up (`arrived`, about half a second): the time rises, the line under it draws
+  itself, then the date, the notifications one after the other, the button, the hint. The line is
+  the minute: it fills as the minute passes, and the digits that change then roll.
+- **It goes with the finger** on a lock without a PIN: a swipe up takes it along, too short a one
+  lets it fall back, one that unlocks sends it off the top as its ground fades over the session.
+- **The ground is there from the first locked frame**, also while no client is (after a restart).
+  A scene cannot be made without saying whether there is a PIN (`LockScene::new`): a start that
+  comes up locked would otherwise show the notifications' summaries behind the keys.
+- The theme changed while locked reaches the client as the `look` event.
+
+Tried on the phone (2026-12-14, stacked, Affluent dark, no PIN, synthetic touches and the power
+key): the arrival, a notification, a short swipe falling back, a long one unlocking. In the
+simulator only: side by side, the other six themes, light, the PIN's keys and the emergency keypad.
+Not tried: a call while locked, a phone really folded and opened.
 
 ## Folio's app drawer and the taskbar (2026-11-21, the taskbar 2026-12-12)
 
@@ -1313,6 +1338,19 @@ the files kept their `dock` names.
   clock opening the shade, the favourites on themed plates; Foot moved under the apps sent them
   to the upper panel, a slide down the upper strip brought them back; Folio's keyboard beside
   the strip with every key showing. Not tried: side by side, a real finger's slide.
+- **The dock as a thin line** (`thinbar.rs`, 2026-12-14; the owner: "It should not disappear, just
+  become thinner"). Beside an app the strip is 20 px deep instead of 64: the app's colour, a grip
+  in the middle, and the time, the battery, the network and the waiting apps small at the status'
+  end; the app has the other 44 px. The home screen keeps the whole dock. A push towards the edge
+  takes the dock along with the finger and leaves the line, also on the home screen, and also with
+  a window open. A short swipe in from the line, or a tap on its grip, brings the whole dock out
+  over the app, which does not move; a touch anywhere else, something picked on it or a push puts
+  it away. A swipe that goes on past 96 px is the one it was before: it carries the window, or
+  brings the drawer. `dock.json` keeps both (`thin_beside_apps`, on by default and a switch in Duo
+  Settings > Dock and app drawer; `thin_at_home`); the state's `dock` has each panel's depth.
+  Tried on the phone stacked (2026-12-14, synthetic touches): out, pushed away, out by the grip,
+  put away by a touch on the app, the home screen's dock pushed and brought back, a window carried
+  home from the line. Side by side only in the simulator; not a real finger.
 
 - **Folio's keyboard, where it is** (`fkplace.rs`, pure; `keyboard.json`, v3). Side by side it keeps
   to the outer edge, the thumb's: the left one on the left screen, the right one on the right. What

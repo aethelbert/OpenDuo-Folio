@@ -29,7 +29,7 @@ pub fn frame(state: &mut DuoWc) {
     }
     state.carry_tick();
     state.overview_tick();
-    let animating = state.overview_animating()
+    let mut animating = state.overview_animating()
         || state.carry_animating()
         || crate::drawer::animating_now()
         || state.dock_animating()
@@ -37,6 +37,7 @@ pub fn frame(state: &mut DuoWc) {
         || state.pen_menu_animating()
         || state.shot_animating()
         || state.power_menu_animating()
+        || state.lock_scene_animating()
         || state.taskbar_animating();
     let x11_popups = state.x11_overlays();
     let outputs: Vec<Option<Output>> = PANEL_NAMES.iter().map(|n| state.output_by_name(n)).collect();
@@ -56,12 +57,11 @@ pub fn frame(state: &mut DuoWc) {
         let plan = state.overview_plan(output);
         let split = state.split_plan(output);
         let ambient = state.ambient_for(&name);
-        let locked = if ambient != Ambient::Off {
-            None
-        } else {
-            state.lock.locked.then(|| state.lock_surface(output))
-        };
+        let locked =
+            if ambient != Ambient::Off { None } else { state.lock.locked.then(|| state.lock_front(output)) };
         let taskbar = state.taskbar_plan(&name);
+        // (the plan may have set the dock moving: the line opening, the row making room)
+        animating |= state.taskbar_animating();
         let size = state.space.output_geometry(output).map(|g| g.size);
         let Some(sim) = state.sim.as_mut() else {
             return;
@@ -106,6 +106,10 @@ pub fn frame(state: &mut DuoWc) {
             ],
         );
         let size = size.map(|s| (s.w as f64, s.h as f64));
+        if ambient == Ambient::Off {
+            let (locked, painter) = (state.lock.locked, &mut state.shade.painter);
+            state.lockscene.put(painter, renderer, output, locked, &mut elements);
+        }
         if !state.lock.locked && ambient == Ambient::Off {
             state.shade.put_in_front(renderer, output, &mut elements);
             state.annotate.put_in_front(renderer, output, size, &mut elements);

@@ -1,5 +1,6 @@
-"""Settings > App drawer: Folio's app drawer (duo-wc's own: its grid in each posture, the
-icons' size, names and shape) and which apps it shows (hidden ones are still found by search).
+"""Settings > App drawer: whether the dock is a thin line beside an app, Folio's app drawer
+(duo-wc's own: its grid in each posture, the icons' size, names and shape) and which apps it shows
+(hidden ones are still found by search).
 The favourites are set in the drawer itself (hold an icon). Everything goes into the file duo-wc
 reads when the drawer next comes up (dockprefs)."""
 
@@ -40,9 +41,23 @@ def installed_apps():
 
 class DockPage(Page):
     icon = "view-app-grid-symbolic"
-    title = _("App drawer")
+    title = _("Dock and app drawer")
 
     def build(self):
+        g = self.group(
+            _("Dock"),
+            _(
+                "Push the dock towards the edge and it becomes a thin line; swipe in from the "
+                "line, or tap its middle, and the dock is back."
+            ),
+        )
+        self.thin = switch_row(
+            _("Thin line beside an app"),
+            subtitle=_("The app has the room; the home screen keeps the whole dock"),
+            on_toggle=lambda on: dockprefs.update(thin_beside_apps=on),
+        )
+        g.add(self.thin)
+
         g = self.group(
             _("App drawer"),
             _(
@@ -130,6 +145,7 @@ class DockPage(Page):
         shapes = [v for v, _n in dockprefs.SHAPES]
         select_quietly(self.size, sizes.index(p["icon_size"]))
         set_quietly(self.labels, p["labels"])
+        set_quietly(self.thin, p["thin_beside_apps"])
         select_quietly(self.shape, shapes.index(p["shape"]))
         for app_id, row in self.app_rows.items():
             set_quietly(row, app_id not in p["hidden"])

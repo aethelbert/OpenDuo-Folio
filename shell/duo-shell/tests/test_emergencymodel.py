@@ -92,14 +92,14 @@ class Keypad(unittest.TestCase):
 
     def test_the_lock_button_clears_the_pin_keypad(self):
         for w, h in ((538, 757), (757, 538)):
-            keys = lockpad.keypad(w, h, top=h * 0.36)
+            keys = lockpad.keypad(w, em.above_button(w, h), top=h * 0.36)
             cx, cy, bw, bh = em.button(w, h, pin_lock=True)
             self.assertTrue(0 <= cx - bw / 2 and cx + bw / 2 <= w and cy + bh / 2 <= h)
             for key, kx, ky, r in keys:
-                # no key's circle reaches into the pill
-                nx = min(max(kx, cx - bw / 2), cx + bw / 2)
-                ny = min(max(ky, cy - bh / 2), cy + bh / 2)
-                self.assertGreater((kx - nx) ** 2 + (ky - ny) ** 2, r * r, (w, key))
+                # no key, drawn as a slab, comes near the pill
+                beside = abs(kx - cx) - bw / 2 - r * lockpad.KEY_W
+                above = abs(ky - cy) - bh / 2 - r * lockpad.KEY_H
+                self.assertGreater(max(beside, above), 10, (w, key))
             cx, cy, bw, bh = em.button(w, h, pin_lock=False)
             self.assertLess(cy + bh / 2, h * 0.88 - 16)  # above the swipe hint
 

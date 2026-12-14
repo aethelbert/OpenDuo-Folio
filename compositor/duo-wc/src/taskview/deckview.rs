@@ -268,11 +268,16 @@ impl DuoWc {
         };
         let name = output.name();
         let top = self.top_inset(output).round() as i32;
+        // (a screen with no app has the whole dock, deeper than a window's room)
+        let room = match self.handle_room(&name) {
+            0 => 0,
+            room => room.max(self.taskbar_depth(&name).round() as i32),
+        };
         let (x, y, w, h) = crate::handle::clear_of(
             (0, top, g.size.w, (g.size.h - top).max(0)),
             (g.size.w, g.size.h),
             self.home_edge(&name),
-            self.handle_room(&name),
+            room,
         );
         Rect::new(x as f64, y as f64, w as f64, h as f64)
     }

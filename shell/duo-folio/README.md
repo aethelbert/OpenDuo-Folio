@@ -39,7 +39,7 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   drawer), a sheet coming in from that edge, never the whole screen; a swipe back towards it puts
   it away. The favourites come first with a line under them (hold an icon: Add to favourites,
   Remove from favourites, Hide); search with Folio's keyboard. The dock it once had is gone: its
-  pinned apps are the favourites. Settings > App drawer sets the grids, the icon size, names and
+  pinned apps are the favourites. Settings > Dock and app drawer sets the grids, the icon size, names and
   shape, and the hidden apps. Tried on the phone stacked with synthetic touches; not side by
   side or one screen sideways.
 - **The taskbar** (2026-12-12, design E "Affluent and modern paper"; duo-wc's `taskbar.rs`, in
@@ -49,7 +49,12 @@ Gestures (tried on the phone with synthetic touches; the owner finds they need t
   status bar is gone from the phone's panels (`barmodel.Roles.taskbar`): Today and the Journal
   start at the top, and keep clear of the taskbar (`barmodel.home_margins`, from duo-wc's
   state's `taskbar`). Tried on the phone stacked (taps on the launcher and the clock); side by
-  side not tried.
+  side not tried. Beside an app it is a thin line (2026-12-14, `thinbar.rs`), and pushed towards
+  the edge also on the home screen; a short swipe in from the line, or a tap on its grip, brings
+  the whole of it back.
+- **The lock screen** (2026-12-14, duo-wc's `lockscene.rs`) is in the theme too, and moves: it
+  arrives piece by piece when the screens light, its line fills with the minute, and it follows the
+  finger that unlocks it (compositor/duo-wc/README.md "Folio's lock screen").
 - **Swipe up and pause (450 ms)**: multitasking, felt (a haptic tick), one scrolling column of cards per screen (along
   the hinge; stacked one column over both); a card swiped left or right closes, felt too (the
   owner, 2026-11-21: stacked and side by side, either way). The haptics are duo-wc's `haptic`

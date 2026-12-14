@@ -12,7 +12,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 
 ### Security
 - An audit before the source was published (2026-12-14; docs/hardware/security.md).
-  Host tests only: none of it has been on a phone yet.
+  On one Surface Duo 2 since 2026-12-14: an app gets no calendar without the
+  shell's grant and a grant works once, the log has no positions, the keyboard
+  and Folio run as before. Not tried there: a restart with a PIN, the picture
+  of a huge size, the move of an old PIN.
   - With a PIN the phone comes up locked after every restart. Without home
     encryption, restarting a locked phone opened it.
   - duo-wc no longer logs where the panels are touched.
@@ -24,6 +27,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   - `duo2-android-task events` reads Android's calendar only for the shell.
   Install duo-wc, duo-shell, duo-folio and android together: an older `duoctl`
   knows no `redeem`, and Today then shows no calendar events.
+
+### Folio
+- The dock is a thin line beside an app (20 px instead of 64), and wherever it is
+  pushed towards the edge, with a window open too; a short swipe in or a tap on
+  its grip brings it back. Settings > Dock and app drawer turns the line off.
+- The lock screen is drawn by duo-wc in the theme of the rest and moves: it
+  arrives piece by piece, its line fills with the minute, it follows the finger.
+  Both tried on a phone stacked, without a PIN, with synthetic touches; side by
+  side and the PIN's keys in the simulator only.
 
 ### Development
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window

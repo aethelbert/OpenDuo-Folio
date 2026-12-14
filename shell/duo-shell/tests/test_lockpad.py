@@ -47,6 +47,17 @@ class Keypad(unittest.TestCase):
             self.assertEqual(lockpad.key_at(keys, cx, cy), key)
         self.assertIsNone(lockpad.key_at(keys, 5, 5))
 
+    def test_a_slabs_corner_is_the_key_too(self):
+        # Folio draws the keys as slabs: a finger on a corner is on the key, between two on none
+        for w, h in ((757, 538), (538, 757)):
+            keys = lockpad.keypad(w, h, top=h * 0.36)
+            for key, cx, cy, r in keys:
+                dx, dy = r * lockpad.KEY_W - 1, r * lockpad.KEY_H - 1
+                for x, y in ((-dx, -dy), (dx, -dy), (-dx, dy), (dx, dy)):
+                    self.assertEqual(lockpad.key_at(keys, cx + x, cy + y), key)
+            (_k, x1, y1, r), (_k2, x2, _y2, _r2) = keys[0], keys[1]
+            self.assertIsNone(lockpad.key_at(keys, (x1 + x2) / 2, y1 + r))
+
 
 class Entry(unittest.TestCase):
     def setUp(self):

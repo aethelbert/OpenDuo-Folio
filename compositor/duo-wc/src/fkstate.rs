@@ -269,7 +269,8 @@ impl DuoWc {
                     crate::gesture::Edge::Top => fkplace::Nav::None,
                 };
                 // where Folio's taskbar shows, the keyboard sits above it (crate::taskbar)
-                (p.name.clone(), (nav, crate::taskbar::nav_depth(self.taskbar_shows(&p.name))))
+                let strip = self.taskbar_shows(&p.name).then(|| self.taskbar_depth(&p.name));
+                (p.name.clone(), (nav, crate::taskbar::nav_depth(strip)))
             })
             .collect()
     }

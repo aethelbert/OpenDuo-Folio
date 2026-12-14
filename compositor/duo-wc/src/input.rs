@@ -376,7 +376,9 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.annotate_touch_cancel();
             state.shot_touch_cancel();
             state.power_menu_touch_cancel();
+            state.lock_scene_touch_cancel();
             state.taskbar_drag_cancel();
+            state.taskbar_push_cancel();
             state.held_touches.clear();
             crate::drawer::with(|d| d.inside.clear());
             let swipes: Vec<SwipeTouch> = state.swipes.drain().map(|(_, t)| t).collect();
@@ -480,6 +482,8 @@ pub(crate) fn touch_down(
         return;
     };
     state.note_activity();
+    // A dock out over an app (crate::thinbar) goes when anything else is touched, which has it.
+    state.taskbar_touched(&output, location);
     // The power menu (crate::powermenu): every touch is its, on a locked phone too.
     if state.power_menu_touch_down(slot_id, &output, location) {
         return;
@@ -618,11 +622,18 @@ pub(crate) fn touch_down(
     if !state.lock.locked && state.dock_touch_down(slot_id, &output, location, time) {
         return;
     }
+    state.lock_scene_touch_down(slot_id, &output, location);
     begin_touch(state, slot_id, &output, location, time);
 }
 
 /// A touch point moves (`fx`, `fy` as in [`touch_down`]).
 pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, fy: f64) {
+    // a finger taking the lock screen along (crate::lockscene): the lock client has it too
+    if let Some(output) = state.lock_scene_finger(slot_id) {
+        if let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) {
+            state.lock_scene_touch_motion(at);
+        }
+    }
     if let Some(output) = state.taskbar_drag_output(slot_id) {
         // a finger moving the taskbar's apps across (crate::taskbar)
         let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) else {
@@ -634,6 +645,18 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         };
         // ... which went in off the strip: the swipe from there after all (below)
         state.taskbar_drag_cancel();
+        state.held_touches.insert(slot_id, held);
+    }
+    if let Some(output) = state.taskbar_push_output(slot_id) {
+        // a finger pushing the dock away (crate::thinbar); one that turns in swipes after all
+        let Some(at) = touch_location(state, &output, |w| fx * w as f64, |h| fy * h as f64) else {
+            return;
+        };
+        let Some(held) = state.taskbar_push_turned(slot_id, at) else {
+            state.taskbar_push_motion(slot_id, at);
+            return;
+        };
+        state.taskbar_push_cancel();
         state.held_touches.insert(slot_id, held);
     }
     if state.pen_menu_touching(slot_id)
@@ -736,6 +759,9 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             return;
         }
         state.note_activity();
+        if reach_moved(state, slot_id, location) {
+            return;
+        }
         let mut pulled = None;
         let mut dock = None;
         let mut shade = None;
@@ -837,11 +863,17 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             ) {
                 crate::taskbar::Move::Holding => Verdict::Holding,
                 crate::taskbar::Move::Swipe => Verdict::Swipe,
-                crate::taskbar::Move::Release => Verdict::Release,
+                crate::taskbar::Move::Away => {
+                    state.held_touches.remove(&slot_id);
+                    state.taskbar_push_start(slot_id, &held, location);
+                    return;
+                }
                 crate::taskbar::Move::Slide => {
                     // the slot stays undelivered: the rest of it moves the apps along the strips
                     // (one panel alone has nowhere to move them: it may still turn into a swipe)
-                    if state.taskbar_drag_start(slot_id, &held, location) {
+                    if state.taskbar_row_on(&held.output)
+                        && state.taskbar_drag_start(slot_id, &held, location)
+                    {
                         state.held_touches.remove(&slot_id);
                         return;
                     }
@@ -860,159 +892,10 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
             }
             Verdict::Swipe => {
                 state.held_touches.remove(&slot_id);
-                debug!(
-                    output = held.output,
-                    edge = held.held.edge.name(),
-                    role = held.held.role.name(),
-                    "edge swipe"
-                );
-                // What it does (home from the hardware bottom, whichever edge that is now).
-                let edge = held.held.role;
-                // The keyboard does not move yet: a swipe that
-                // becomes the dock or the overview leaves it where it
-                // is (moving it here woke the on-screen keyboard
-                // under the opening overview); the app grid takes
-                // the panel when the swipe is decided (swipe_finished).
-                // The panel's depth along the swipe (its width for one from a side edge).
-                let panel_h = output_area(state, &held.output)
-                    .map(|a| if held.held.edge.is_side() { a.w } else { a.h })
-                    .unwrap_or(0.0);
-                let swipe = Swipe::new(&held.held, (location.x, location.y));
-                // A drawer of the shell's on this panel's edge (Folio's app
-                // menu, its shade): the swipe drags it with the finger.
-                // An open drawer of the other edge (the shade, when the
-                // swipe comes up from the bottom) is pushed back instead.
-                let now = std::time::Instant::now();
-                // Folio: the top edge pulls duo-wc's own shade (crate::shadestate), here rather than
-                // on the other panel when it is there; a swipe in from the taskbar puts it away
-                // (it brings the drawer, or takes the window, in front).
-                let rust_shade = state.folio_shell() && edge == crate::gesture::Edge::Top && panel_h > 0.0;
-                let shade_was_open = rust_shade && state.shade_on(&held.output);
-                if rust_shade && !shade_was_open {
-                    state.shade_pull(&held.output, swipe.travel());
-                } else if edge == crate::gesture::Edge::Bottom {
-                    state.shade_close("a swipe from the taskbar");
-                }
-                let open_now = crate::drawer::with(|d| d.open_on(&held.output, now));
-                // A pull from the edge of a drawer that is open already: the
-                // shell hears "again" (the shade's second pull: every setting).
-                let again = open_now.filter(|ns| !rust_shade && crate::drawer::for_edge(edge) == Some(*ns));
-                if let Some(ns) = again {
-                    crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "again"));
-                }
-                let open_other = open_now
-                    .filter(|_| again.is_none())
-                    .filter(|ns| crate::drawer::for_edge(edge).is_some_and(|mine| mine != *ns));
-                let drawer_closing = open_other.is_some() && panel_h > 0.0;
-                // Folio (its drawers are there): a swipe up over an app picks the app up (carry
-                // it to the other panel, onto the hinge to span, up to go home); over the home
-                // screen it pulls the app menu.
-                let folio = state.folio_shell();
-                // held sideways (stacked, one screen turned) from the taskbar it grabs the window
-                // too, but from its launcher button it brings the drawer (crate::taskbar)
-                let from = held.strip.then(|| state.taskbar_at(&held.output, held.start)).flatten();
-                let grabs = crate::taskbar::swipe_grabs(
-                    state.bottom_swipe_opens_drawer(&held.output),
-                    held.strip,
-                    from.as_ref(),
-                );
-                // over Folio's multitasking it takes nothing: let go, multitasking goes
-                // (swipe_finished)
-                let over = state.taskview.open;
-                let carry_window = (edge == crate::gesture::Edge::Bottom
-                    && !over
-                    && !drawer_closing
-                    && open_now.is_none()
-                    && folio
-                    && grabs)
-                    .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
-                    .flatten();
-                let drawer = open_other.filter(|_| drawer_closing && !rust_shade).or_else(|| {
-                    crate::drawer::for_edge(edge)
-                        .filter(|_| again.is_none() && carry_window.is_none() && !rust_shade)
-                        .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
-                });
-                let drawer_partners = drawer
-                    .map(|ns| drawer_partners(state, &held.output, ns, drawer_closing))
-                    .unwrap_or_default();
-                // Folio's home screen (or held sideways, anywhere): the swipe pulls the drawer
-                // (crate::dockstate)
-                let dock_pull = folio
-                    && !over
-                    && edge == crate::gesture::Edge::Bottom
-                    && carry_window.is_none()
-                    && drawer.is_none()
-                    && open_now.is_none()
-                    && panel_h > 0.0;
-                if dock_pull {
-                    state.dock_pull(&held.output, swipe.travel(), panel_h);
-                } else if carry_window.is_some() {
-                    // not drawn while a window is carried (a short let-go brings it again)
-                    state.dock_hide("a window is carried");
-                }
-                state.swipes.insert(
-                    slot_id,
-                    SwipeTouch {
-                        swipe,
-                        output: held.output.clone(),
-                        panel_h,
-                        gen: 0,
-                        // A swipe down from the top is decided now:
-                        // the quick menu comes at once (a drawer follows instead).
-                        done: (edge == crate::gesture::Edge::Top && drawer.is_none() && !rust_shade)
-                            || again.is_some()
-                            || shade_was_open,
-                        timer: None,
-                        furthest: swipe.travel(),
-                        drawer,
-                        drawer_closing,
-                        drawer_partners: drawer_partners.clone(),
-                        carry: carry_window.is_some(),
-                        dock: dock_pull,
-                        shade: rust_shade && !shade_was_open,
-                    },
-                );
-                if let Some(ns) = drawer {
-                    let share = swipe.travel() / panel_h;
-                    let shown = if drawer_closing { 1.0 - share } else { share };
-                    let panels: Vec<String> =
-                        std::iter::once(held.output.clone()).chain(drawer_partners.iter().cloned()).collect();
-                    crate::drawer::with(|d| {
-                        for output in &panels {
-                            if drawer_closing {
-                                if let Some(open) = d.get_mut(output, ns) {
-                                    open.grab(now);
-                                }
-                            } else {
-                                d.begin(output, ns, now);
-                            }
-                        }
-                    });
-                    chain_drawers(state, &panels, ns);
-                    drag_drawers(&panels, ns, shown);
-                    if !drawer_closing {
-                        for output in &panels {
-                            crate::ipc::broadcast(state, &crate::drawer::event(output, ns, "opening"));
-                        }
-                    }
-                    state.queue_redraw_all();
-                }
-                if let Some(window) = &carry_window {
-                    // Picked up where the finger is: it shrinks under it (crate::windrag).
-                    let by = crate::windrag::SwipeCarry::new(held.held.edge, held.held.start);
-                    state.drag_begin_by(slot_id, window, location, &held.output, Some(by));
-                }
-                match edge {
-                    crate::gesture::Edge::Bottom => arm_hold(state, slot_id),
-                    crate::gesture::Edge::Top if drawer.is_some() || rust_shade => {}
-                    crate::gesture::Edge::Top => {
-                        if let Some(touch) = state.swipes.get(&slot_id).cloned() {
-                            swipe_finished(state, &touch, SwipeKind::Down);
-                        }
-                    }
-                    crate::gesture::Edge::Left | crate::gesture::Edge::Right => {
-                        update_back_arrow(state, slot_id);
-                    }
+                if state.taskbar_swipe_reaches(&held) {
+                    reach_begin(state, slot_id, &held, location);
+                } else {
+                    swipe_begin(state, slot_id, &held, location);
                 }
                 // The slot stays undelivered: the rest of it is the
                 // compositor's.
@@ -1068,9 +951,213 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
     touch.motion(state, None, &MotionEvent { slot: Some(slot_id).into(), location, time });
 }
 
+/// A touch held at an edge (`held`) is a swipe from it, the finger at `location`: what it takes
+/// with it from now on.
+fn swipe_begin(state: &mut DuoWc, slot_id: u32, held: &HeldTouch, location: Point<f64, Logical>) {
+    debug!(output = held.output, edge = held.held.edge.name(), role = held.held.role.name(), "edge swipe");
+    // What it does (home from the hardware bottom, whichever edge that is now).
+    let edge = held.held.role;
+    // The keyboard does not move yet: a swipe that
+    // becomes the dock or the overview leaves it where it
+    // is (moving it here woke the on-screen keyboard
+    // under the opening overview); the app grid takes
+    // the panel when the swipe is decided (swipe_finished).
+    // The panel's depth along the swipe (its width for one from a side edge).
+    let panel_h = output_area(state, &held.output)
+        .map(|a| if held.held.edge.is_side() { a.w } else { a.h })
+        .unwrap_or(0.0);
+    let swipe = Swipe::new(&held.held, (location.x, location.y));
+    // A drawer of the shell's on this panel's edge (Folio's app
+    // menu, its shade): the swipe drags it with the finger.
+    // An open drawer of the other edge (the shade, when the
+    // swipe comes up from the bottom) is pushed back instead.
+    let now = std::time::Instant::now();
+    state.taskbar_back_in("a swipe");
+    // Folio: the top edge pulls duo-wc's own shade (crate::shadestate), here rather than
+    // on the other panel when it is there; a swipe in from the taskbar puts it away
+    // (it brings the drawer, or takes the window, in front).
+    let rust_shade = state.folio_shell() && edge == crate::gesture::Edge::Top && panel_h > 0.0;
+    let shade_was_open = rust_shade && state.shade_on(&held.output);
+    if rust_shade && !shade_was_open {
+        state.shade_pull(&held.output, swipe.travel());
+    } else if edge == crate::gesture::Edge::Bottom {
+        state.shade_close("a swipe from the taskbar");
+    }
+    let open_now = crate::drawer::with(|d| d.open_on(&held.output, now));
+    // A pull from the edge of a drawer that is open already: the
+    // shell hears "again" (the shade's second pull: every setting).
+    let again = open_now.filter(|ns| !rust_shade && crate::drawer::for_edge(edge) == Some(*ns));
+    if let Some(ns) = again {
+        crate::ipc::broadcast(state, &crate::drawer::event(&held.output, ns, "again"));
+    }
+    let open_other = open_now
+        .filter(|_| again.is_none())
+        .filter(|ns| crate::drawer::for_edge(edge).is_some_and(|mine| mine != *ns));
+    let drawer_closing = open_other.is_some() && panel_h > 0.0;
+    // Folio (its drawers are there): a swipe up over an app picks the app up (carry
+    // it to the other panel, onto the hinge to span, up to go home); over the home
+    // screen it pulls the app menu.
+    let folio = state.folio_shell();
+    // held sideways (stacked, one screen turned) from the taskbar it grabs the window
+    // too, but from its launcher button it brings the drawer (crate::taskbar)
+    let from = held.strip.then(|| state.taskbar_at(&held.output, held.start)).flatten();
+    let grabs =
+        crate::taskbar::swipe_grabs(state.bottom_swipe_opens_drawer(&held.output), held.strip, from.as_ref());
+    // over Folio's multitasking it takes nothing: let go, multitasking goes
+    // (swipe_finished)
+    let over = state.taskview.open;
+    let carry_window = (edge == crate::gesture::Edge::Bottom
+        && !over
+        && !drawer_closing
+        && open_now.is_none()
+        && folio
+        && grabs)
+        .then(|| state.output_by_name(&held.output).and_then(|o| state.topmost_on(&o)))
+        .flatten();
+    let drawer = open_other.filter(|_| drawer_closing && !rust_shade).or_else(|| {
+        crate::drawer::for_edge(edge)
+            .filter(|_| again.is_none() && carry_window.is_none() && !rust_shade)
+            .filter(|ns| panel_h > 0.0 && state.layer_shown(&held.output, &[ns]))
+    });
+    let drawer_partners =
+        drawer.map(|ns| drawer_partners(state, &held.output, ns, drawer_closing)).unwrap_or_default();
+    // Folio's home screen (or held sideways, anywhere): the swipe pulls the drawer
+    // (crate::dockstate)
+    let dock_pull = folio
+        && !over
+        && edge == crate::gesture::Edge::Bottom
+        && carry_window.is_none()
+        && drawer.is_none()
+        && open_now.is_none()
+        && panel_h > 0.0;
+    if dock_pull {
+        state.dock_pull(&held.output, swipe.travel(), panel_h);
+    } else if carry_window.is_some() {
+        // not drawn while a window is carried (a short let-go brings it again)
+        state.dock_hide("a window is carried");
+    }
+    state.swipes.insert(
+        slot_id,
+        SwipeTouch {
+            swipe,
+            output: held.output.clone(),
+            panel_h,
+            gen: 0,
+            // A swipe down from the top is decided now:
+            // the quick menu comes at once (a drawer follows instead).
+            done: (edge == crate::gesture::Edge::Top && drawer.is_none() && !rust_shade)
+                || again.is_some()
+                || shade_was_open,
+            timer: None,
+            furthest: swipe.travel(),
+            drawer,
+            drawer_closing,
+            drawer_partners: drawer_partners.clone(),
+            carry: carry_window.is_some(),
+            dock: dock_pull,
+            shade: rust_shade && !shade_was_open,
+            reach: None,
+        },
+    );
+    if let Some(ns) = drawer {
+        let share = swipe.travel() / panel_h;
+        let shown = if drawer_closing { 1.0 - share } else { share };
+        let panels: Vec<String> =
+            std::iter::once(held.output.clone()).chain(drawer_partners.iter().cloned()).collect();
+        crate::drawer::with(|d| {
+            for output in &panels {
+                if drawer_closing {
+                    if let Some(open) = d.get_mut(output, ns) {
+                        open.grab(now);
+                    }
+                } else {
+                    d.begin(output, ns, now);
+                }
+            }
+        });
+        chain_drawers(state, &panels, ns);
+        drag_drawers(&panels, ns, shown);
+        if !drawer_closing {
+            for output in &panels {
+                crate::ipc::broadcast(state, &crate::drawer::event(output, ns, "opening"));
+            }
+        }
+        state.queue_redraw_all();
+    }
+    if let Some(window) = &carry_window {
+        // Picked up where the finger is: it shrinks under it (crate::windrag).
+        let by = crate::windrag::SwipeCarry::new(held.held.edge, held.held.start);
+        state.drag_begin_by(slot_id, window, location, &held.output, Some(by));
+    }
+    match edge {
+        crate::gesture::Edge::Bottom => arm_hold(state, slot_id),
+        crate::gesture::Edge::Top if drawer.is_some() || rust_shade => {}
+        crate::gesture::Edge::Top => {
+            if let Some(touch) = state.swipes.get(&slot_id).cloned() {
+                swipe_finished(state, &touch, SwipeKind::Down);
+            }
+        }
+        crate::gesture::Edge::Left | crate::gesture::Edge::Right => {
+            update_back_arrow(state, slot_id);
+        }
+    }
+}
+
+/// A swipe in from the thin line the dock is beside an app (crate::thinbar): the dock comes out
+/// with the finger, until it lifts or goes on past it ([`reach_moved`]).
+fn reach_begin(state: &mut DuoWc, slot_id: u32, held: &HeldTouch, location: Point<f64, Logical>) {
+    let panel_h = output_area(state, &held.output)
+        .map(|a| if held.held.edge.is_side() { a.w } else { a.h })
+        .unwrap_or(0.0);
+    let swipe = Swipe::new(&held.held, (location.x, location.y));
+    state.swipes.insert(
+        slot_id,
+        SwipeTouch {
+            swipe,
+            output: held.output.clone(),
+            panel_h,
+            gen: 0,
+            done: false,
+            timer: None,
+            furthest: swipe.travel(),
+            drawer: None,
+            drawer_closing: false,
+            drawer_partners: Vec::new(),
+            carry: false,
+            dock: false,
+            shade: false,
+            reach: Some(held.clone()),
+        },
+    );
+    arm_hold(state, slot_id);
+    state.queue_redraw_all();
+    reach_moved(state, slot_id, location);
+}
+
+/// The finger bringing the dock out is at `location`: past the dock, the swipe is the one it would
+/// have been, from there. True if it is that now.
+fn reach_moved(state: &mut DuoWc, slot_id: u32, location: Point<f64, Logical>) -> bool {
+    let reaching = state.swipes.get(&slot_id).filter(|t| !t.done).and_then(|t| t.reach.clone());
+    let Some(held) = reaching else {
+        return false;
+    };
+    let (inwards, _) =
+        crate::gesture::travel_from(held.held.edge, (held.start.x, held.start.y), (location.x, location.y));
+    if inwards < crate::thinbar::PAST {
+        state.queue_redraw_all();
+        return false;
+    }
+    if let Some(timer) = state.swipes.remove(&slot_id).and_then(|t| t.timer) {
+        state.loop_handle.remove(timer);
+    }
+    swipe_begin(state, slot_id, &crate::thinbar::from_past(&held), location);
+    true
+}
+
 /// A touch point lifts.
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
-    if state.taskbar_drag_end(slot_id) {
+    state.lock_scene_touch_up(slot_id);
+    if state.taskbar_drag_end(slot_id) || state.taskbar_push_end(slot_id) {
         state.touch_slots.remove(&slot_id);
         return;
     }
@@ -1169,7 +1256,11 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         if let Some(timer) = touch.timer {
             state.loop_handle.remove(timer);
         }
-        if touch.swipe.role.is_side() {
+        if touch.reach.is_some() {
+            if !touch.done {
+                state.taskbar_reach_end(&touch.output, touch.swipe.travel());
+            }
+        } else if touch.swipe.role.is_side() {
             let back = touch.swipe.is_back(touch.furthest);
             state.carry.back = None;
             state.queue_redraw_all();
@@ -1224,6 +1315,12 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
         // ... and on: the up below lifts it.
     }
     if let Some(held) = state.held_touches.remove(&slot_id) {
+        // Ran off the glass from the dock's outer half: pushed away all the same.
+        if held.strip && state.taskbar_ran_off(&held) {
+            state.touch_slots.remove(&slot_id);
+            state.taskbar_away(&held.output);
+            return;
+        }
         // Lifted before anything was decided: a tap at the edge. On Folio's taskbar its button's;
         // while Folio's shade is down it is the shade's, while its dock is up the dock's (a tap
         // beside it puts it away), never the app's under them.

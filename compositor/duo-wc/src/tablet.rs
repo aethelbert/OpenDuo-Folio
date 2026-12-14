@@ -604,6 +604,7 @@ pub fn compositor_takes(state: &DuoWc, output: &str, at: Point<f64, Logical>) ->
         || state.osk_takes(output, at)
         || state.shade_takes(output, at)
         || state.dock_takes(output, at)
+        || state.taskbar_covers(output, at)
         || state.output_by_name(output).is_some_and(|o| state.divider_takes(&o, at))
 }
 
@@ -797,6 +798,7 @@ pub fn tip(state: &mut DuoWc, event: TipEv) {
             let Some(at) = location(state, &output, frac) else {
                 return;
             };
+            state.taskbar_touched(&output, at);
             let rubber = PEN.with(|p| {
                 let mut p = p.borrow_mut();
                 p.tip = true;

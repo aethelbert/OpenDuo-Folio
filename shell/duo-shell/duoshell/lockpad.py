@@ -117,6 +117,8 @@ def swipe_unlocks(dx, dy, height):
 # -- the keypad -------------------------------------------------------------------
 
 KEYS = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["back", "0", "ok"]]
+# A key as a slab: half as wide and half as high, in radii of its circle.
+KEY_W, KEY_H = 1.2, 1.1
 
 
 def keypad(width, height, top):
@@ -137,8 +139,11 @@ def keypad(width, height, top):
 
 
 def key_at(keys, x, y):
+    """The key at (x, y): its circle and a little round it, or the slab a look with corners draws
+    it as (lockclient.py's `paint_key`)."""
     for key, cx, cy, r in keys:
-        if (x - cx) ** 2 + (y - cy) ** 2 <= (r * 1.15) ** 2:
+        dx, dy = abs(x - cx), abs(y - cy)
+        if dx**2 + dy**2 <= (r * 1.15) ** 2 or (dx <= r * KEY_W and dy <= r * KEY_H):
             return key
     return None
 

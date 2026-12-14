@@ -100,7 +100,7 @@ pub struct Shade {
     /// Bumped whenever the list changes: a view built from an older one keeps the notification
     /// under the finger where it was ([`anchored`]).
     notes_gen: u64,
-    painter: Painter,
+    pub(crate) painter: Painter,
     icons: Option<IconWorker>,
     pending: HashSet<IconKey>,
     /// 0 away .. 1 there.
@@ -249,7 +249,7 @@ impl DuoWc {
 }
 
 /// The date ("Sunday 13 December").
-fn date() -> String {
+pub fn date() -> String {
     now_as("%A %-d %B")
 }
 
@@ -327,7 +327,7 @@ impl DuoWc {
             return None;
         }
         let g = self.output_by_name(output).and_then(|o| self.space.output_geometry(&o))?;
-        let strip = if self.taskbar_shows(output) { crate::taskbar::THICK } else { 0.0 };
+        let strip = if self.taskbar_shows(output) { self.taskbar_depth(output) } else { 0.0 };
         Some((self.home_edge(output), strip, (g.size.w as f64, g.size.h as f64)))
     }
 
@@ -371,7 +371,8 @@ impl DuoWc {
                     } else {
                         state.shade.painter.set_image(&note_key(&key.app), &pixels, size);
                     }
-                    if state.shade.up() || (key.tint.is_some() && !state.taskbar.hits.is_empty()) {
+                    let locked = state.lock.locked && key.tint.is_none();
+                    if state.shade.up() || locked || (key.tint.is_some() && !state.taskbar.hits.is_empty()) {
                         state.queue_redraw_all();
                     }
                 }));
@@ -403,6 +404,27 @@ impl DuoWc {
             self.shade_want_icon(icon, px, Some(rgb));
         }
         name
+    }
+
+    /// What is waiting, newest first, and how often it has changed (the lock screen shows it too:
+    /// crate::lockscene).
+    pub fn shade_notes(&self) -> (&[Note], u64) {
+        (&self.shade.notes, self.shade.notes_gen)
+    }
+
+    /// The painter's key for the icon of something waiting, `px` square; asked for when it is not
+    /// there yet.
+    pub fn shade_want_note(&mut self, icon: &str, px: u32) -> String {
+        self.shade_start();
+        if !self.shade.painter.has_image(&note_key(icon)) {
+            self.shade_want_icon(icon, px, None);
+        }
+        note_key(icon)
+    }
+
+    /// The line icons asked for, made in the shade's painter.
+    pub fn shade_make(&mut self, icons: crate::paint::Wanted) {
+        self.shade.painter.make(icons);
     }
 
     /// Ask the icon thread for `icon`, once.
@@ -902,7 +924,7 @@ impl DuoWc {
 }
 
 /// The painter's key for a notification's icon.
-fn note_key(icon: &str) -> String {
+pub(crate) fn note_key(icon: &str) -> String {
     format!("shade/{icon}")
 }
 

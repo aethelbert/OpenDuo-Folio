@@ -54,6 +54,75 @@ class Styles(unittest.TestCase):
         self.assertLessEqual(a.clock_size, 300 * 0.28)
 
 
+STATE = {
+    "locked": True,
+    "lock": {
+        "scene": True,
+        "clock": ["DSI-1"],
+        "unlock": ["DSI-2"],
+        "look": {
+            "theme": "affluent",
+            "corner": 8.0,
+            "background": "#202020",
+            "surface": "#2C2C2C",
+            "raised": "#3A3A3A",
+            "text": "#FFFFFF",
+            "muted": "#C5C5C5",
+            "accent": "#60CDFF",
+        },
+    },
+}
+
+
+def state(**look):
+    return {"lock": {**STATE["lock"], "look": {**STATE["lock"]["look"], **look}}}
+
+
+class TheCompositorsScene(unittest.TestCase):
+    """duo-wc draws the lock screen (crate::lockscene); duo-lock what it asks with, in the
+    interface's colours, on the panels duo-wc names."""
+
+    def test_an_older_compositor_has_none(self):
+        for s in (None, {}, {"lock": None}, {"lock": {"scene": False}}, {"locked": True}, []):
+            self.assertIsNone(lockstyle.scene(s))
+
+    def test_the_panels_are_the_compositors(self):
+        roles, _style = lockstyle.scene(STATE)
+        self.assertEqual(roles, {"DSI-1": {"clock"}, "DSI-2": {"unlock"}})
+        both = {"lock": {**STATE["lock"], "clock": ["DSI-2"], "unlock": ["DSI-2"]}}
+        self.assertEqual(lockstyle.scene(both)[0], {"DSI-2": {"clock", "unlock"}})
+
+    def test_the_colours_are_the_interfaces(self):
+        _roles, style = lockstyle.scene(STATE)
+        self.assertTrue(style.clear)
+        self.assertEqual(style.background, (0x20 / 255,) * 3)
+        self.assertEqual(style.text, (1.0, 1.0, 1.0))
+        self.assertEqual(style.key, (0x3A / 255, 0x3A / 255, 0x3A / 255, 1.0))
+        self.assertEqual(style.corner, 8.0)
+        self.assertNotEqual(style.key, style.key_held)
+
+    def test_the_word_on_the_accent_can_be_read(self):
+        self.assertEqual(lockstyle.scene(STATE)[1].on_accent, (0.0, 0.0, 0.0))
+        self.assertEqual(lockstyle.scene(state(accent="#005FB8"))[1].on_accent, (1.0, 1.0, 1.0))
+
+    def test_the_type_is_the_themes(self):
+        self.assertEqual(lockstyle.scene(STATE)[1].font, "Open Sans")
+        self.assertEqual(lockstyle.scene(state(theme="ink"))[1].font, "JetBrains Mono")
+        self.assertEqual(lockstyle.scene(state(theme="tomorrow"))[1].font, "Open Sans")
+
+    def test_a_colour_it_cannot_read_is_the_defaults(self):
+        _roles, style = lockstyle.scene(state(text="white", corner="round"))
+        self.assertEqual((style.text, style.corner), ((1.0, 1.0, 1.0), 8.0))
+        self.assertIsNotNone(lockstyle.scene({"lock": {"scene": True, "unlock": ["DSI-1"]}}))
+
+    def test_without_it_the_lock_paints_all_of_it_as_before(self):
+        for name in ("classic", "folio"):
+            style = lockstyle.get(name)
+            self.assertFalse(style.clear)
+            self.assertIsNone(style.corner)
+            self.assertEqual(style.key, (1.0, 1.0, 1.0, 0.12))
+
+
 class Roles(unittest.TestCase):
     """What each lock panel shows: Folio's lock is one display over both panels (owner
     2026-11-21): the clock and the date once, on the upper panel stacked or the left one side

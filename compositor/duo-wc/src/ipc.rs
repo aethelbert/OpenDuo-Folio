@@ -1348,7 +1348,9 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             });
             // (json!'s recursion is at its limit)
             all["shot"] = state.shot.summary();
+            all["dock"] = state.taskbar_summary();
             all["power_menu"] = state.powermenu.summary();
+            all["lock"] = state.lock_summary();
             all["power_twice"] = state.power_twice.summary();
             Ok(all)
         }

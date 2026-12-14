@@ -1,6 +1,6 @@
 """Settings > App drawer under GTK 4 + libadwaita (tests/run-gtk.sh tests/gtk_dock_page.py):
 its rows show what the file says, and a change goes into the file duo-wc reads (the pinned
-apps, the dock's own part, kept). A picture to $OUT."""
+apps, the drawer's own part, kept). A picture to $OUT."""
 
 import json
 import os
@@ -69,15 +69,19 @@ def main():
     page = win.current
     spin(800)
     t = texts(win)
-    for want in ("App drawer, stacked", "App drawer, side by side", "Icons", "Apps in the drawer"):
+    for want in (
+        "Dock",
+        "App drawer, stacked",
+        "App drawer, side by side",
+        "Icons",
+        "Apps in the drawer",
+    ):
         if not any(want == (s or "") for s in t):
             failures.append("missing: " + want)
     if not any("favourites" in (s or "") for s in t):
         failures.append("the favourites are not explained")
-    if any("dock" in (s or "").lower() for s in t):
-        failures.append(
-            "the dock is still mentioned: %r" % [s for s in t if "dock" in (s or "").lower()]
-        )
+    if not page.thin.get_active():
+        failures.append("the dock is not shown as the thin line it is by default")
     if page.size.get_selected() != 2:
         failures.append("the size shown is not the file's (Large): %d" % page.size.get_selected())
     columns, rows = page.grid_rows["side"]
@@ -89,6 +93,7 @@ def main():
     columns.set_value(4)
     page.shape.set_selected(2)  # circle
     page.labels.set_active(False)
+    page.thin.set_active(False)
     spin(200)
     with open(PATH) as f:
         data = json.load(f)
@@ -96,6 +101,8 @@ def main():
         failures.append("the grid did not reach the file: %r" % data.get("grid"))
     if (data.get("shape"), data.get("labels")) != ("circle", False):
         failures.append("the icons in the file: %r" % data)
+    if data.get("thin_beside_apps") is not False:
+        failures.append("the dock beside an app in the file: %r" % data.get("thin_beside_apps"))
     if data.get("pinned") != ["a.desktop"]:
         failures.append("the favourites were not kept: %r" % data.get("pinned"))
     render(win, os.path.join(OUT, "dock-page.png"))

@@ -704,6 +704,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         || state.pen_menu_animating()
         || state.shot_animating()
         || state.power_menu_animating()
+        || state.lock_scene_animating()
         || state.taskbar_animating();
     let carry = state
         .tty
@@ -725,7 +726,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         .iter()
         .find(|s| s.crtc == crtc)
         .map(|s| s.output.clone())
-        .and_then(|output| state.lock.locked.then(|| state.lock_surface(&output)));
+        .and_then(|output| state.lock.locked.then(|| state.lock_front(&output)));
     let split = state
         .tty
         .surfaces()
@@ -749,6 +750,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         .map(|s| s.output.name())
         .map(|n| state.taskbar_plan(&n))
         .unwrap_or_default();
+    // The plan may have set the dock moving (the line opening, the row making room).
+    animating |= state.taskbar_animating();
     // An ambient screen shows over a lock (only the shell's strip, on black).
     let locked = if ambient { None } else { locked };
     // A spanning window is paced (frame callbacks, presentation feedback) by
@@ -916,6 +919,12 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
                 (&mut state.dock.blur, dock_glass),
             ],
         );
+        // What a locked phone shows, behind the lock client; let in, it leaves in front of
+        // everything (crate::lockscene).
+        if state.ambient.is_none() {
+            let (locked, painter) = (state.lock.locked, &mut state.shade.painter);
+            state.lockscene.put(painter, &mut device.renderer, &output, locked, &mut elements);
+        }
         // Folio's notification shade in front of everything (crate::shadestate)
         if !state.lock.locked && state.ambient.is_none() {
             state.shade.put_in_front(&mut device.renderer, &output, &mut elements);

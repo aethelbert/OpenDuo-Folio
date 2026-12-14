@@ -121,7 +121,7 @@ pub fn elements(
     output: &Output,
     overview: Option<(&mut crate::taskview::Gfx, &mut crate::paint::Painter, &crate::taskview::Plan)>,
     split: Option<(&mut crate::tiling::SplitGfx, &crate::tiling::SplitPlan)>,
-    locked: Option<Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>>,
+    locked: Option<crate::lockscene::Front>,
     ambient: Ambient,
     carry: Option<(&mut crate::fx::Gfx, &crate::windrag::CarryPlan)>,
     front: Option<Element>,
@@ -165,9 +165,11 @@ pub fn elements(
         return elements;
     }
 
-    if let Some(lock_surface) = locked {
-        // Locked: the lock surface and nothing else (no window, no layer).
-        if let Some(surface) = lock_surface {
+    if let Some(front) = locked {
+        // Locked: the lock surface and nothing else (no window, no layer); what is behind it is
+        // put there by crate::lockscene.
+        if let Some(surface) = front.surface {
+            let up = Point::<f64, smithay::utils::Logical>::from((0.0, front.down));
             elements.extend(
                 smithay::backend::renderer::element::surface::render_elements_from_surface_tree::<
                     GlesRenderer,
@@ -175,9 +177,9 @@ pub fn elements(
                 >(
                     renderer,
                     &surface,
-                    (0, 0),
+                    up.to_physical_precise_round::<_, i32>(scale),
                     scale,
-                    1.0,
+                    front.alpha,
                     smithay::backend::renderer::element::Kind::Unspecified,
                 )
                 .into_iter()

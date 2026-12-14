@@ -85,7 +85,23 @@ pub fn display(theme: Theme) -> Type {
 
 /// How wide `text` is in the theme's text at `size` logical px; None without fonts.
 pub fn width(text: &str, size: f64) -> Option<f64> {
-    let face = self::text(crate::look::theme());
+    width_in(&self::text(crate::look::theme()), text, size)
+}
+
+/// How wide `text` is in the theme's display type at `size` logical px; None without fonts.
+pub fn display_width(text: &str, size: f64) -> Option<f64> {
+    width_in(&display(crate::look::theme()), text, size)
+}
+
+/// How far into its width the ink of `c` begins in the theme's display type, as a share of the
+/// size; None without fonts.
+pub fn display_lead(c: char) -> Option<f64> {
+    const PX: f32 = 200.0;
+    let face = display(crate::look::theme());
+    Some(face.fonts.face_for(c)?.metrics(c, PX).xmin as f64 / PX as f64 * face.size)
+}
+
+fn width_in(face: &Type, text: &str, size: f64) -> Option<f64> {
     let px = (size * face.size) as f32;
     let mut w = 0.0;
     for c in text.chars() {

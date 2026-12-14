@@ -487,11 +487,9 @@ impl DuoWc {
                 let g = self.space.output_geometry(o)?;
                 let edge = self.home_edge(&o.name());
                 let full = Rect::new(g.loc.x as f64, g.loc.y as f64, g.size.w as f64, g.size.h as f64);
-                Some(Panel {
-                    name: o.name(),
-                    rect: off_strip(full, edge, self.handle_room(&o.name()) as f64),
-                    edge,
-                })
+                let strip = self.handle_room(&o.name()) > 0;
+                let room = if strip { self.taskbar_depth(&o.name()) } else { 0.0 };
+                Some(Panel { name: o.name(), rect: off_strip(full, edge, room), edge })
             })
             .collect()
     }
@@ -553,6 +551,20 @@ impl DuoWc {
             .filter(|id| !self.dock.prefs.hidden.contains(id) && apps.is_some_and(|a| a.get(id).is_some()))
             .cloned()
             .collect()
+    }
+
+    /// Whether the dock is a thin line beside an app, and on the home screens ([`crate::thinbar`]).
+    pub fn dock_thin(&self) -> (bool, bool) {
+        (self.dock.prefs.thin_beside_apps, self.dock.prefs.thin_at_home)
+    }
+
+    /// Keep another of them.
+    pub fn dock_set_thin(&mut self, (beside_apps, at_home): (bool, bool)) {
+        if self.dock_thin() != (beside_apps, at_home) {
+            self.dock.prefs.thin_beside_apps = beside_apps;
+            self.dock.prefs.thin_at_home = at_home;
+            self.dock_save();
+        }
     }
 
     /// Whether the drawer's painter (the taskbar draws with it too) keeps an image.

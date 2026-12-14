@@ -21,6 +21,8 @@ pub enum Glyph {
     Signal,
     /// The battery, filled to its percent (0..=100).
     Battery(u8),
+    /// The same, standing up (the thin dock down a side).
+    BatteryUp(u8),
     /// Bluetooth.
     Bluetooth,
     /// Airplane mode.
@@ -63,6 +65,8 @@ pub enum Glyph {
     Capture,
     /// Back to where one was.
     Back,
+    /// Up.
+    Up,
     /// Done.
     Check,
     /// Throw away.
@@ -85,6 +89,7 @@ impl Glyph {
             Glyph::Wifi => "wifi".into(),
             Glyph::Signal => "signal".into(),
             Glyph::Battery(p) => format!("battery{}", p.min(100)),
+            Glyph::BatteryUp(p) => format!("batteryup{}", p.min(100)),
             Glyph::Bluetooth => "bluetooth".into(),
             Glyph::Plane => "plane".into(),
             Glyph::Moon => "moon".into(),
@@ -106,6 +111,7 @@ impl Glyph {
             Glyph::Widths => "widths".into(),
             Glyph::Capture => "capture".into(),
             Glyph::Back => "back".into(),
+            Glyph::Up => "up".into(),
             Glyph::Check => "check".into(),
             Glyph::Bin => "bin".into(),
             Glyph::Power => "power".into(),
@@ -214,6 +220,7 @@ pub fn svg(g: Glyph) -> String {
         )
         .to_owned(),
         Glyph::Back => r#"<path d="M14.500 6l-6 6 6 6"/>"#.to_owned(),
+        Glyph::Up => r#"<path d="M6 14.500l6-6 6 6"/>"#.to_owned(),
         Glyph::Check => r#"<path d="M5.500 12.600l4.300 4.300 8.800-9.400"/>"#.to_owned(),
         Glyph::Bin => concat!(
             r#"<path d="M4.800 7h14.400M9.400 7V5.200a1.200 1.200 0 0 1 1.200-1.200h2.800a1.200 1.200 0 0 1 1.200 1.200V7"/>"#,
@@ -236,7 +243,7 @@ pub fn svg(g: Glyph) -> String {
             r#"<circle cx="12" cy="12" r="2.800"/>"#
         )
         .to_owned(),
-        Glyph::Battery(p) => {
+        Glyph::Battery(p) | Glyph::BatteryUp(p) => {
             let inner = 13.6 * (p.min(100) as f64) / 100.0;
             let level = if inner >= 0.6 {
                 format!(
@@ -245,9 +252,13 @@ pub fn svg(g: Glyph) -> String {
             } else {
                 String::new()
             };
-            format!(
+            let drawn = format!(
                 r#"<rect x="2.8" y="7.6" width="17.2" height="8.8" rx="2.2"/><path d="M21.6 10.6v2.8"/>{level}"#
-            )
+            );
+            match g {
+                Glyph::BatteryUp(_) => format!(r#"<g transform="rotate(-90 12 12)">{drawn}</g>"#),
+                _ => drawn,
+            }
         }
     };
     format!(
@@ -284,7 +295,7 @@ pub fn render(g: Glyph, px: u32, rgb: [u8; 3]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const ALL: [Glyph; 34] = [
+    const ALL: [Glyph; 36] = [
         Glyph::Launcher,
         Glyph::Tasks,
         Glyph::Wifi,
@@ -292,6 +303,7 @@ mod tests {
         Glyph::Battery(0),
         Glyph::Battery(64),
         Glyph::Battery(100),
+        Glyph::BatteryUp(64),
         Glyph::Bluetooth,
         Glyph::Plane,
         Glyph::Moon,
@@ -313,6 +325,7 @@ mod tests {
         Glyph::Widths,
         Glyph::Capture,
         Glyph::Back,
+        Glyph::Up,
         Glyph::Check,
         Glyph::Bin,
         Glyph::Power,

@@ -80,6 +80,7 @@ mod keymapsync;
 mod laptopmode;
 mod lineicons;
 mod lock;
+mod lockscene;
 mod mirrorlive;
 mod paint;
 mod penbutton;
@@ -101,6 +102,7 @@ mod taskbar;
 mod taskview;
 mod teardown;
 mod textspy;
+mod thinbar;
 mod tiling;
 mod trackpad;
 mod turnlog;
@@ -237,7 +239,8 @@ pub fn run(options: cli::Options) -> Result<()> {
         .context("failed to add a keyboard")?;
     seat.add_touch();
 
-    let lock = lock::Lock::new(config.session_lock, stored_lock, lock::policy_has_pin());
+    let pin = lock::policy_has_pin();
+    let lock = lock::Lock::new(config.session_lock, stored_lock, pin);
     let mut state = DuoWc {
         running: Arc::new(AtomicBool::new(true)),
         display_handle: display_handle.clone(),
@@ -356,6 +359,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         annotate: Default::default(),
         shot: Default::default(),
         powermenu: Default::default(),
+        lockscene: lockscene::LockScene::new(pin),
         taskbar: Default::default(),
         handle_rooms: Vec::new(),
         handle_tints: Vec::new(),
@@ -652,6 +656,7 @@ pub fn run(options: cli::Options) -> Result<()> {
             state.osk_update();
             // Folio's dock and app drawer (crate::dockstate).
             state.dock_update();
+            state.taskbar_update();
             // Folio's notification shade (crate::shadestate).
             state.shade_update();
             // The pen's menu (crate::penmenu) and the screenshot drawn on (crate::annotate).
@@ -660,6 +665,8 @@ pub fn run(options: cli::Options) -> Result<()> {
             // The screenshot just taken (crate::shotcard), the power key's menu (crate::powermenu).
             state.shot_update();
             state.power_menu_update();
+            // What a locked phone shows (crate::lockscene).
+            state.lock_scene_update();
             ipc::publish(state);
             let _ = state.display_handle.flush_clients();
         })
