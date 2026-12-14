@@ -641,8 +641,9 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   at that moment (docs/hardware/audio.md). Tried on one phone.
 - Kernel: the phone's two loudspeakers may play 6 dB louder (`0155`), and a gain
   limit is now one amplifier's, no longer every amplifier's (`0154`): the
-  earpiece keeps its own. Tried on one phone for one boot, with a minute of loud
-  music; not tried: longer, a call. There is no speaker protection.
+  earpiece keeps its own. The phone's kernel since 2026-12-14,
+  `7.3.4-duo2-g08753cec9`, tried with a minute of loud music; not tried: longer,
+  a call. There is no speaker protection.
 - The updates purged the package of the kernel that `duo2.conf`, the last way
   back, boots: it would have started without its modules (WiFi, touch).
   `duo2-boot obsolete` spares it now, and `scripts/duo2-promote --packaged`

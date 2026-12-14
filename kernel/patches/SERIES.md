@@ -33,15 +33,15 @@ transmitter on TLMM GPIO 39 as a fixed regulator with a regulator-output
 connector, off at boot, switched by `power/duo2-pen-charger` (it needs
 `CONFIG_REGULATOR_USERSPACE_CONSUMER`, in `kernel/config/duo2.config`).
 `0151`-`0152` (2026-12-13, tried that day, packaged and the phone's default
-kernel since 2026-12-14 as `7.3.4-duo2-g8fedc4c09`) are the CPU and LLCC
+kernel on 2026-12-14 as `7.3.4-duo2-g8fedc4c09`) are the CPU and LLCC
 bandwidth monitors: nothing asked for memory speed on the CPUs' behalf, and
 copying memory is two to five times faster with them
 (docs/hardware/app-starts.md). `0153` (2026-12-14) keeps a read of a speaker
 amplifier's temperature from waking the amplifier, which could hang the whole
 phone; `0154` gives each amplifier a gain limit of its own, and `0155` lets the
-two loudspeakers have 6 dB (docs/hardware/audio.md). The three were tried on a
-phone on 2026-12-14 for one boot (`7.3.4-duo2-g08753cec9`); they are **not in
-the phone's default kernel**.
+two loudspeakers have 6 dB (docs/hardware/audio.md). The three were tried on
+2026-12-14, packaged and are the phone's default kernel since that day as
+`7.3.4-duo2-g08753cec9`.
 `duo2-clean` is the
 bring-up series of the kernel promoted on 2026-11-15 (`7.3.4-duo2-g3ba7db140`)
 with the same code: its commit messages rewritten in upstream style and
