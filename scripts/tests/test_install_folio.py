@@ -229,6 +229,15 @@ class Folio(base.PhoneCase):
                 self.assertIn("not everything was copied", r.stdout + r.stderr)
                 self.assertFalse([x for x in self.log() if "flashing" in x or "bootloader" in x])
 
+    def test_the_copy_is_private_and_nothing_beside_the_download_is_run(self):
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "local.env"), "w") as f:
+            f.write("touch %s/ran\n" % self.t)
+        r = self.folio(say="y\ny\n\n")
+        self.assertIn("everything is copied", r.stdout, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.t, "ran")))
+        self.assertEqual(os.stat(os.path.join(self.dir, "my-files")).st_mode & 0o777, 0o700)
+
     def test_a_low_battery_stops_it(self):
         self.state["android"]["battery"] = 59
         self.write_state()

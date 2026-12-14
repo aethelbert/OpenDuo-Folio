@@ -404,6 +404,7 @@ all_copied() { # all_copied DIR: the copy
 save_files() {
     local to=$DIR/my-files used free
     mkdir -p "$to/sdcard"
+    chmod 700 "$to" # photos and messages: the owner's only
     say ""
     say "Everything on the phone will be erased. This can copy your photos, videos,"
     say "downloads and documents to this computer first, and a readable list of your"
@@ -422,6 +423,7 @@ save_files() {
     say "Copying about ${used:-?} GB to $to ..."
     ADB_SERIAL=$SERIAL bash "$FOLIO/backup-userdata.sh" "$to" |
         sed -n 's|^[0-9:]* pull /sdcard/|  |p' || true
+    chmod 700 "$to" # the copying opens it to the group
     if ! all_copied "$to/sdcard"; then
         say ""
         say "Careful: not everything was copied. What went wrong is in $to/backup.log"

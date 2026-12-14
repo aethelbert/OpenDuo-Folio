@@ -12,8 +12,9 @@
 set -u
 
 R=$(cd "$(dirname "$0")/.." && pwd)
+# Only in a checkout: next to a download (install-folio.sh) it could be anybody's.
 # shellcheck source=/dev/null # local.env is the machine's own, never committed
-[ -f "$R/local.env" ] && . "$R/local.env"
+[ -e "$R/.git" ] && [ -f "$R/local.env" ] && . "$R/local.env"
 
 ADB=${ADB:-$(command -v adb || echo "$HOME/android-sdk/platform-tools/adb")}
 S=${ADB_SERIAL:?set ADB_SERIAL to the Duo 2}
