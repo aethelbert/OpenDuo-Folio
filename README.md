@@ -15,6 +15,10 @@ a page is already waiting for the pen.
   <img src="docs/images/folio/home.png" alt="Folio's home with the panels side by side: an ink page of the Journal on the left, the clock and the days on the right, the taskbar along the bottom of both" width="860">
 </p>
 
+**Want it on your phone?** Follow
+**[Put Folio on your Surface Duo 2, step by step](docs/EASY-INSTALL.md)**. No
+experience needed, but read its first box: it erases the phone.
+
 > **Credit where it is due.** OpenDuo is the work of
 > [Andy1210](https://github.com/Andy1210) and its contributors: the kernel
 > series, the Smithay compositor (duo-wc), the shell, Settings and every
@@ -30,8 +34,8 @@ a page is already waiting for the pen.
 
 > **Status: an experiment, on one phone.** Folio is the only shell in this
 > fork's image (its package is `openduo-duo-folio`); OpenDuo's own image does
-> not have it, and there is no release yet. "On the phone" below means one
-> Surface Duo 2, mostly with synthetic touches; what has and has not been tried
+> not have it. Nobody has installed Folio on a freshly erased phone yet. "On the
+> phone" below means one Surface Duo 2, mostly with synthetic touches; what has and has not been tried
 > is written down part by part in the [changelog](CHANGELOG.md) and the
 > components' READMEs. **Do not rely on it as your only phone:** a real call,
 > the SIM PIN dialog and a ringing alarm have not been tried with Folio.
@@ -137,11 +141,14 @@ The written designs and build plans are in
 
 ## Trying it
 
-Folio needs a Surface Duo 2 running OpenDuo first: follow
-[OpenDuo's install guide](docs/INSTALL.md) (it wipes the phone; Android can be
-put back with [docs/RESTORE.md](docs/RESTORE.md)), with the files from
-[OpenDuo's releases](https://github.com/Andy1210/OpenDuo/releases); this
-repository has none of its own yet. Then, from a Linux computer with Docker,
+**The easy way**, with a ready-made download from
+[this repository's releases](https://github.com/aethelbert/OpenDuo-Folio/releases):
+[docs/EASY-INSTALL.md](docs/EASY-INSTALL.md). `scripts/build-release.sh` makes that
+download.
+
+**For developers**, onto a Surface Duo 2 that runs OpenDuo already
+([OpenDuo's install guide](docs/INSTALL.md) wipes the phone; Android can be put
+back with [docs/RESTORE.md](docs/RESTORE.md)): from a Linux computer with Docker,
 this repository and a `local.env` pointing at the phone (`local.env.example`):
 
 ```sh

@@ -52,6 +52,16 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   notifications and ringing too.
 - Bluetooth and other outputs keep their sound and their volume curve as they are.
 
+### Installing Folio
+- A guide for people who are not technical: [docs/EASY-INSTALL.md](docs/EASY-INSTALL.md),
+  linked at the top of the README, and one download for it
+  (`Folio-for-Surface-Duo-2.zip`, made by `scripts/build-release.sh`). The steps on
+  the phone are OpenDuo's, tried there once with OpenDuo's own image; with Folio's
+  image nobody has followed them yet.
+- An image built from this repository keeps getting Debian's updates. It named a
+  package repository that does not exist, and every update check would have failed;
+  that source is switched off until there is one.
+
 ### Development
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window
   on a Linux desktop, both panels and the hinge, the mouse as a finger, a

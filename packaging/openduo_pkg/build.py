@@ -376,13 +376,16 @@ PINNED = [
 ]
 
 
-def sources_text(url):
+def sources_text(url, enabled=True):
+    """enabled=False: a repository that is not there yet. Left on, it would fail every
+    update check, and Debian's security updates with it."""
     return (
         "# OpenDuo's own packages (docs/UPDATES.md); Debian's repositories stay for the base.\n"
         "# The testing channel is a second file beside this one (Settings > Updates,\n"
         "# developer mode: openduo-testing.sources).\n"
-        "Types: deb\nURIs: %s\nSuites: stable\nComponents: main\nArchitectures: arm64\n"
-        "Signed-By: /usr/share/keyrings/openduo-archive-keyring.asc\n" % url
+        "%sTypes: deb\nURIs: %s\nSuites: stable\nComponents: main\nArchitectures: arm64\n"
+        "Signed-By: /usr/share/keyrings/openduo-archive-keyring.asc\n"
+        % ("" if enabled else "# Switched off: nothing is at that address yet.\nEnabled: no\n", url)
     )
 
 
@@ -407,7 +410,7 @@ def cmd_keyring(args):
     os.makedirs(os.path.join(root, "etc/apt/sources.list.d"))
     os.makedirs(os.path.join(root, "etc/apt/preferences.d"))
     with open(os.path.join(root, "etc/apt/sources.list.d/openduo.sources"), "w") as f:
-        f.write(sources_text(args.url.rstrip("/")))
+        f.write(sources_text(args.url.rstrip("/"), enabled=not args.disabled))
     with open(os.path.join(root, "etc/apt/preferences.d/openduo"), "w") as f:
         f.write(preferences_text())
     doc(root, pkg)
@@ -542,6 +545,7 @@ def main(argv):
     ap.add_argument("--os-release")
     ap.add_argument("--key")
     ap.add_argument("--url")
+    ap.add_argument("--disabled", action="store_true", help="keyring: no repository there yet")
     ap.add_argument("--release")
     ap.add_argument("--modules")
     ap.add_argument("--boot")

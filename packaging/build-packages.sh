@@ -12,6 +12,7 @@
 # which and how to build them). From the environment or local.env:
 #   OPENDUO_APT_URL     the repository's URL, for the keyring package's sources
 #                       (without it the keyring package is not built)
+#   OPENDUO_APT_ENABLED no: nothing is at that URL yet, the source is switched off
 #   OPENDUO_KEYRING     the public key for it (default packaging/keyring/; the
 #                       package test passes its throwaway one)
 #   OPENDUO_MAINTAINER  the packages' Maintainer field
@@ -80,8 +81,10 @@ if [ ${#only[@]} -eq 0 ]; then
     if [ -n "${OPENDUO_APT_URL:-}" ]; then
         key=${OPENDUO_KEYRING:-$R/packaging/keyring/openduo-archive-keyring.asc}
         cp "$key" "$O/stage/openduo-archive-keyring.asc"
+        off=()
+        [ "${OPENDUO_APT_ENABLED:-yes}" != no ] || off=(--disabled)
         run "${B[@]}" keyring --key /out/stage/openduo-archive-keyring.asc --url "$OPENDUO_APT_URL" \
-            --out /out/debs --work /out/.work --version "$version" --epoch "$epoch"
+            ${off[@]:+"${off[@]}"} --out /out/debs --work /out/.work --version "$version" --epoch "$epoch"
     else
         echo "no OPENDUO_APT_URL: openduo-archive-keyring not built" >&2
     fi

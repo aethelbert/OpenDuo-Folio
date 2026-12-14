@@ -11,13 +11,17 @@
 #   out/release/install-openduo.sh, udev-rules.sh            the installer and the USB
 #                                                            permission helper (Linux)
 #   out/release/SHA256SUMS                                   every file above
+#   out/release/Folio-for-Surface-Duo-2.zip                  what docs/EASY-INSTALL.md
+#                                                            needs, as one download
 #
 # and scripts/install-openduo.sh puts them on a phone. OpenDuo is installed in
 # the image from its own packages (packaging/build-packages.sh, the kernel's
 # included), so dpkg owns every file and Settings > Updates works from the
 # first boot, against the repository the keyring package names
 # (OPENDUO_APT_URL; default https://<owner>.github.io/<repository>/apt, from the
-# `origin` remote on GitHub: the release workflow's default).
+# `origin` remote on GitHub: the release workflow's default). Folio has no such
+# repository yet: its source is in the image but switched off, so that Debian's
+# updates work (OPENDUO_APT_ENABLED=yes once there is one).
 #
 # The image carries nothing that may not be redistributed and nothing
 # personal, and this script checks it before it compresses anything:
@@ -82,7 +86,7 @@ kver=$(cat "$KROOT/$KOUT/include/config/kernel.release")
 echo "== $name (kernel $kver, updates from $OPENDUO_APT_URL)"
 echo "   disk: $(df -h "$O" | awk 'NR == 2 {print $4 " free"}'), memory: $(free -g | awk '/^Mem/ {print $7 " GiB available"}')"
 
-export OPENDUO_RELEASE=1 OPENDUO_APT_URL
+export OPENDUO_RELEASE=1 OPENDUO_APT_URL OPENDUO_APT_ENABLED=${OPENDUO_APT_ENABLED:-no}
 if [ "${SKIP_BUILD:-}" != 1 ]; then
     echo "== packages"
     "$R/packaging/build-packages.sh"
@@ -116,6 +120,16 @@ rm -f "$O/release-status"
 install -m 0755 "$R/scripts/install-openduo.sh" "$REL/install-openduo.sh"
 install -m 0755 "$R/scripts/udev-rules.sh" "$REL/udev-rules.sh"
 (cd "$REL" && sha256sum -- *.img *.img.xz *.simg *.packages install-openduo.sh udev-rules.sh >SHA256SUMS)
+# One download for docs/EASY-INSTALL.md. Stored, not packed again: the images are.
+printf '%s\n' "Folio for the Surface Duo 2" "" "Do not start here. The steps, in order:" \
+    "https://github.com/aethelbert/OpenDuo-Folio/blob/main/docs/EASY-INSTALL.md" >"$REL/README.txt"
+(cd "$REL" && python3 -I -c '
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_STORED) as z:
+    for f in sys.argv[2:]:
+        z.write(f, "folio/" + f)
+' Folio-for-Surface-Duo-2.zip README.txt SHA256SUMS "$name-rootfs.img.xz" "$name-esp.img.xz" \
+    install-openduo.sh udev-rules.sh)
 chmod -R go-w "$REL"
 ls -la "$REL"
 echo "== done: $REL ($(grep -c '^openduo-' "$REL/$name.packages") OpenDuo packages)"

@@ -316,6 +316,7 @@ What the GitHub repository needs:
 |---|---|---|
 | `OPENDUO_SIGNING_KEY` | secret of the `release` environment | the content of `ci-signing-subkey.asc` |
 | `OPENDUO_APT_URL` | variable, optional | the repository's URL (default `https://<owner>.github.io/<repository>/apt`) |
+| `OPENDUO_APT_ENABLED` | environment, optional | `no`: the source is in the keyring package but switched off, for a fork without a repository yet (`scripts/build-release.sh`'s default here: an enabled source with nothing behind it fails every check, Debian's updates too) |
 | `OPENDUO_MAINTAINER` | variable, optional | the packages' `Maintainer` field |
 
 and GitHub Pages set to deploy from the `gh-pages` branch.

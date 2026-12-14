@@ -191,6 +191,16 @@ class ControlFiles(unittest.TestCase):
             [s["version"] for s in back], [s["version"] for s in up.changelog_sections(md)]
         )
 
+    def test_a_source_that_is_not_there_yet_is_switched_off(self):
+        # an enabled one without a repository behind it fails every check,
+        # Debian's security updates with it
+        url = "https://example.org/openduo/apt"
+        self.assertNotIn("Enabled:", build.sources_text(url))
+        off = build.sources_text(url, enabled=False)
+        self.assertIn("\nEnabled: no\n", off)
+        self.assertIn("\nEnabled: no\n", up.testing_sources(off))
+        self.assertNotIn("\n\n", off)  # one stanza
+
     def test_sources_and_pins(self):
         s = build.sources_text("https://example.org/openduo/apt")
         self.assertIn(
