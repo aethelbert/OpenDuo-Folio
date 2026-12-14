@@ -58,6 +58,7 @@ pub mod trust;
 
 mod annotate;
 mod backend;
+mod backtab;
 mod blur;
 mod boost;
 mod capture;
@@ -360,6 +361,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         shot: Default::default(),
         powermenu: Default::default(),
         lockscene: lockscene::LockScene::new(pin),
+        backtab: Default::default(),
         taskbar: Default::default(),
         handle_rooms: Vec::new(),
         handle_tints: Vec::new(),

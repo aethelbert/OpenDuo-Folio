@@ -55,7 +55,7 @@ smithay::backend::renderer::element::render_elements! {
     Solid=SolidColorRenderElement,
     /// A picture the compositor draws itself (the overview's buttons).
     Icon=MemoryRenderBufferRenderElement<GlesRenderer>,
-    /// A rounded box (crate::fx): a snap preview, a shadow, the back arrow's ring.
+    /// A rounded box (crate::fx): a snap preview, a shadow, the back swipe's tab.
     Shader=smithay::backend::renderer::gles::element::PixelShaderElement,
     /// The turning snapshot of a rotation (crate::rotanim), in front of all.
     Rotate=smithay::backend::renderer::gles::element::TextureShaderElement,
@@ -241,12 +241,8 @@ pub fn elements(
         Some((gfx, plan)) => (Some(gfx), Some(plan)),
         None => (None, None),
     };
-    // In front of everything: the back arrow, then a carried window (with
-    // its shadow).
+    // In front of everything: a carried window (with its shadow).
     if let (Some(gfx), Some(plan)) = (fx_gfx.as_deref_mut(), carry_plan) {
-        if let Some(arrow) = &plan.back {
-            elements.extend(crate::fx::back_arrow_elements(renderer, gfx, arrow, plan.panel_w, scale_f));
-        }
         if let Some((window, rect)) = &plan.ghost {
             elements.extend(crate::fx::window_in(renderer, window, *rect, scale_f, 0.96));
             elements.push(gfx.rounded(

@@ -20,6 +20,7 @@ class Feels(unittest.TestCase):
     def test_a_taskbar_button_is_felt(self):
         # duo-wc's taskbar (2026-12-12): the launcher, multitasking, an app, the status
         self.assertEqual(haptics.event_for("tap"), "button-pressed")
+        self.assertEqual(haptics.event_for("back"), "button-pressed")
 
     def test_a_screenshot_is_the_shutters(self):
         self.assertEqual(haptics.event_for("screenshot"), "screen-capture")

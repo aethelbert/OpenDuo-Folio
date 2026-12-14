@@ -1,6 +1,6 @@
 //! Spring animations: everything the compositor moves (a window carried by
 //! its top, a window flying to where it was dropped, a window opening or
-//! going home, the back arrow) moves on a damped spring, not on a fixed
+//! going home, the back swipe's tab) moves on a damped spring, not on a fixed
 //! curve: a spring can be given a new target halfway (the finger moved on)
 //! and keeps its speed, so nothing jumps.
 //!

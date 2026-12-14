@@ -1,8 +1,7 @@
 //! What the compositor draws itself besides the overview: rounded,
 //! see-through rectangles (the snap preview of a carried window, the shadow
-//! under it), the back arrow at a side edge, and the windows' own pictures
-//! where an animation puts them (a window flying to where it was dropped,
-//! opening, going home).
+//! under it), and the windows' own pictures where an animation puts them (a
+//! window flying to where it was dropped, opening, going home).
 //!
 //! The rounded rectangles are one small GLES pixel shader (a signed distance
 //! to a rounded box: fill, border, soft edge for shadows), compiled once on
@@ -25,7 +24,7 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform
 use tracing::warn;
 
 use crate::icons::Icon;
-use crate::overview::{Dir, Rect};
+use crate::overview::Rect;
 use crate::render::Element;
 
 /// The one accent colour (Adwaita's blue 3, #3584e4: the apps' accent too),
@@ -370,34 +369,6 @@ pub fn window_in(
         .collect()
 }
 
-/// The back arrow at a side edge while a swipe from it goes on.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BackArrow {
-    /// The panel.
-    pub output: String,
-    /// Which side (Left: from the left edge).
-    pub from_left: bool,
-    /// The finger's height on the panel (output-local logical y).
-    pub y: f64,
-    /// How far the swipe has come.
-    pub travel: f64,
-    /// Far enough: letting go goes back.
-    pub armed: bool,
-}
-
-/// The size of the back arrow's disc.
-const BACK_DISC: f64 = 44.0;
-
-/// The back arrow's disc (output-local logical): it comes out of the edge
-/// with the finger, at most a disc and a half in.
-pub fn back_arrow_rect(arrow: &BackArrow, panel_w: f64) -> Rect {
-    let reach = (arrow.travel * 0.45).min(BACK_DISC * 1.6);
-    let size = BACK_DISC * (0.7 + 0.3 * (arrow.travel / crate::gesture::BACK_TRIGGER).min(1.0));
-    let x = if arrow.from_left { reach - size * 0.5 } else { panel_w - reach - size * 0.5 };
-    let x = x.clamp(2.0, (panel_w - size - 2.0).max(2.0));
-    Rect::new(x, arrow.y - size / 2.0, size, size)
-}
-
 /// How the places a carried window can go are drawn: the span pad (faint,
 /// brighter while it is the target) and the preview of where the window
 /// would land. Alphas are the accent's.
@@ -529,40 +500,6 @@ pub fn span_pad_elements(
     out
 }
 
-/// The elements of the back arrow (front to back).
-pub fn back_arrow_elements(
-    renderer: &mut GlesRenderer,
-    gfx: &mut Gfx,
-    arrow: &BackArrow,
-    panel_w: f64,
-    scale: f64,
-) -> Vec<Element> {
-    let r = back_arrow_rect(arrow, panel_w);
-    let mut out = Vec::new();
-    let alpha = (arrow.travel / crate::gesture::BACK_TRIGGER).clamp(0.35, 1.0) as f32;
-    if let Some(e) = gfx.icon(renderer, Icon::Arrow(Dir::Left), r, scale, alpha) {
-        out.push(e);
-    }
-    let ring = Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0);
-    let fill = if arrow.armed { premul(crate::look::accent(), 1.0) } else { [0.0, 0.0, 0.0, 0.0] };
-    out.push(gfx.rounded(
-        renderer,
-        &format!("{}/back", arrow.output),
-        RoundedBox {
-            rect: ring,
-            radius: crate::look::corner(),
-            fill,
-            edge: premul([1.0, 1.0, 1.0, 1.0], 0.25 * alpha),
-            border: if arrow.armed { 0.0 } else { 1.5 },
-            soft: 0.0,
-            invert: false,
-            finish: Default::default(),
-        },
-        scale,
-    ));
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,28 +507,6 @@ mod tests {
     #[test]
     fn premultiplied_colours() {
         assert_eq!(premul([1.0, 0.5, 0.0, 1.0], 0.5), [0.5, 0.25, 0.0, 0.5]);
-    }
-
-    #[test]
-    fn the_back_arrow_comes_out_with_the_finger_and_stays_on_the_panel() {
-        let mut a =
-            BackArrow { output: "DSI-1".into(), from_left: true, y: 300.0, travel: 10.0, armed: false };
-        let near = back_arrow_rect(&a, 538.0);
-        a.travel = 120.0;
-        let far = back_arrow_rect(&a, 538.0);
-        assert!(far.x > near.x && far.w > near.w);
-        assert!(far.x + far.w < 538.0 / 2.0);
-        assert!(near.x >= 2.0);
-        a.from_left = false;
-        let right = back_arrow_rect(&a, 538.0);
-        assert!(right.x > 538.0 / 2.0 && right.x + right.w <= 536.0);
-        assert!((right.y + right.h / 2.0 - 300.0).abs() < 1e-9);
-        // A long way in: it stops.
-        a.travel = 900.0;
-        assert_eq!(
-            back_arrow_rect(&a, 538.0).x,
-            back_arrow_rect(&BackArrow { travel: 400.0, ..a.clone() }, 538.0).x
-        );
     }
 
     #[test]

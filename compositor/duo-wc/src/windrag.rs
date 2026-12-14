@@ -51,7 +51,6 @@ use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_to
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 use tracing::{debug, info, warn};
 
-use crate::fx::BackArrow;
 use crate::overview::Rect;
 use crate::snap::{self, Target};
 use crate::spring::{Params, RectSpring, Spring};
@@ -306,8 +305,6 @@ pub struct Carry {
     /// The window touched last, and when.
     pub last_touch: Option<(u64, Instant)>,
     gen: u64,
-    /// The back arrow while a side swipe goes on.
-    pub back: Option<BackArrow>,
     /// What the effects draw with.
     pub gfx: crate::fx::Gfx,
     /// The snap thresholds.
@@ -338,10 +335,6 @@ pub struct CarryPlan {
     pub moved: HashMap<u64, (Rect, f32)>,
     /// Windows not drawn at all (the carried one, minimized ones at rest).
     pub hidden: HashSet<u64>,
-    /// The back arrow.
-    pub back: Option<BackArrow>,
-    /// The panel's width (for the arrow).
-    pub panel_w: f64,
 }
 
 impl Carry {
@@ -1307,8 +1300,6 @@ impl DuoWc {
             hide_osk: self.osk_hidden(),
             moved: HashMap::new(),
             hidden: HashSet::new(),
-            back: self.carry.back.clone().filter(|b| b.output == output.name()),
-            panel_w: g.size.w as f64,
         };
         for w in self.space.elements() {
             if self.is_minimized(w) && !self.carry.anims.contains_key(&window_data(w).id) {

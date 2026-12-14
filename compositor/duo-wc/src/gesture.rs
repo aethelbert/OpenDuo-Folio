@@ -227,7 +227,7 @@ pub fn hinge_disarmed(arms: Arms, facing: Option<crate::split::Side>) -> Arms {
 }
 
 /// How far inwards a held touch must travel to be a swipe from `edge`
-/// (logical px): the side edges decide sooner, so the back arrow shows up
+/// (logical px): the side edges decide sooner, so the back tab shows up
 /// under the finger.
 pub fn swipe_min(edge: Edge) -> f64 {
     match edge {

@@ -705,6 +705,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         || state.shot_animating()
         || state.power_menu_animating()
         || state.lock_scene_animating()
+        || state.backtab.animating()
         || state.taskbar_animating();
     let carry = state
         .tty
@@ -933,6 +934,8 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
             let size = state.space.output_geometry(&output).map(|g| (g.size.w as f64, g.size.h as f64));
             state.annotate.put_in_front(&mut device.renderer, &output, size, &mut elements);
             state.penmenu.put_in_front(&mut device.renderer, &output, &mut elements);
+            let painter = &mut state.shade.painter;
+            state.backtab.put_in_front(painter, &mut device.renderer, &output, size, &mut elements);
         }
         // the screenshot's flash and card, the power menu: on a locked phone too
         if state.ambient.is_none() {

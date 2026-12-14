@@ -38,6 +38,7 @@ pub fn frame(state: &mut DuoWc) {
         || state.shot_animating()
         || state.power_menu_animating()
         || state.lock_scene_animating()
+        || state.backtab.animating()
         || state.taskbar_animating();
     let x11_popups = state.x11_overlays();
     let outputs: Vec<Option<Output>> = PANEL_NAMES.iter().map(|n| state.output_by_name(n)).collect();
@@ -114,6 +115,7 @@ pub fn frame(state: &mut DuoWc) {
             state.shade.put_in_front(renderer, output, &mut elements);
             state.annotate.put_in_front(renderer, output, size, &mut elements);
             state.penmenu.put_in_front(renderer, output, &mut elements);
+            state.backtab.put_in_front(&mut state.shade.painter, renderer, output, size, &mut elements);
         }
         if ambient == Ambient::Off {
             state.shot.put_in_front(renderer, output, size, &mut elements);

@@ -349,8 +349,11 @@ notifications, dock, lock screen client, the overview's card labels) is
   | top | swipe down (decided at 48 px, the menu comes at once) | the quick menu (`down`), also over a fullscreen app |
   | left / right | swipe inwards and let go past 64 px (not on its way back) | **back** (`back`): the overview closes if open (`to: overview`); else a shell surface on that panel closes (the quick menu, the app grid, a question: `to: shell`); else the panel's front window gets the keyboard and a KEY_BACK (XF86Back: libadwaita, Chromium, Firefox go back; `to: app`); no window: `to: none` (the home screen's edit mode ends) |
 
-  A compositor-drawn arrow follows a side swipe (a dark disc with a
-  chevron, accent-ringed once letting go would go back). Back comes only
+  A small tab with a chevron slides out of the edge with the finger
+  (`backtab.rs`, made of what the theme is made of): it stops 8 px inside and
+  then gives like rubber, turns the accent's colour with a haptic (`back`) once
+  letting go would go back, plain again on the way back, and returns into the
+  edge on a spring. Back comes only
   from the device's own edges, never from an edge that faces the hinge
   (`gesture::roles`; the owner, 2026-12-12: a swipe back "should only
   happen on the absolute screen edges, never from the join between
@@ -1417,7 +1420,7 @@ old short stop with a real finger.
 ## Folio's look: the themes
 
 Everything duo-wc draws for Folio (the notifications' sheet, the taskbar, the app drawer, the
-keyboard, multitasking, the drop zones, the back arrow, laptop mode) shares `look.rs` (which
+keyboard, multitasking, the drop zones, the back swipe's tab, laptop mode) shares `look.rs` (which
 theme, its colours) and `material.rs` (what a thing of it is made of):
 
 - **The theme** comes from `~/.config/duo-folio/colours.json`, which only Duo Settings >

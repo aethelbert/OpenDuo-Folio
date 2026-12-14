@@ -576,6 +576,8 @@ pub struct DuoWc {
     pub shot: crate::shotcard::ShotCard,
     /// The power key's menu (crate::powermenu).
     pub powermenu: crate::powermenu::PowerMenu,
+    /// The back swipe's tab (crate::backtab).
+    pub backtab: crate::backtab::BackTab,
     /// What a locked phone shows (crate::lockscene).
     pub lockscene: crate::lockscene::LockScene,
     /// Folio's taskbar at the device's absolute bottom (crate::taskbar).
@@ -1928,6 +1930,8 @@ impl DuoWc {
             let size = self.space.output_geometry(output).map(|g| (g.size.w as f64, g.size.h as f64));
             self.annotate.put_in_front(&mut device.renderer, output, size, &mut elements);
             self.penmenu.put_in_front(&mut device.renderer, output, &mut elements);
+            let painter = &mut self.shade.painter;
+            self.backtab.put_in_front(painter, &mut device.renderer, output, size, &mut elements);
         }
         // the screenshot's flash and card, the power menu: on a locked phone too
         if self.ambient.is_none() {

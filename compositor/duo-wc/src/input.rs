@@ -404,7 +404,7 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             }
             state.carry.holds.clear();
             state.carry.ignored.clear();
-            state.carry.back = None;
+            state.back_tab_let_go();
             state.tent_taps.clear();
             state.tent_double.reset();
             if let Some(drag) = state.carry.drag.as_mut() {
@@ -801,7 +801,7 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
         if restart {
             arm_hold(state, slot_id);
         }
-        update_back_arrow(state, slot_id);
+        update_back_tab(state, slot_id);
         return;
     }
     if let Some(touch) = crate::drawer::with(|d| d.inside.get(&slot_id).cloned()) {
@@ -1098,7 +1098,7 @@ fn swipe_begin(state: &mut DuoWc, slot_id: u32, held: &HeldTouch, location: Poin
             }
         }
         crate::gesture::Edge::Left | crate::gesture::Edge::Right => {
-            update_back_arrow(state, slot_id);
+            update_back_tab(state, slot_id);
         }
     }
 }
@@ -1262,8 +1262,7 @@ pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
             }
         } else if touch.swipe.role.is_side() {
             let back = touch.swipe.is_back(touch.furthest);
-            state.carry.back = None;
-            state.queue_redraw_all();
+            state.back_tab_let_go();
             if back {
                 swipe_finished(state, &touch, SwipeKind::Back);
             } else {
@@ -1853,26 +1852,18 @@ fn deliver_motion(state: &mut DuoWc, slot_id: u32, location: Point<f64, Logical>
     touch.frame(state);
 }
 
-/// The back arrow follows a side swipe.
-fn update_back_arrow(state: &mut DuoWc, slot_id: u32) {
-    let Some(touch) = state.swipes.get(&slot_id) else {
+/// The back swipe's tab (crate::backtab) goes with the finger.
+fn update_back_tab(state: &mut DuoWc, slot_id: u32) {
+    let Some(touch) = state.swipes.get(&slot_id).filter(|t| t.swipe.role.is_side()) else {
         return;
     };
-    if !touch.swipe.role.is_side() {
-        return;
-    }
     let Some(area) = output_area(state, &touch.output) else {
         return;
     };
-    let travel = touch.swipe.travel().max(0.0);
-    state.carry.back = Some(crate::fx::BackArrow {
-        output: touch.output.clone(),
-        from_left: touch.swipe.edge == crate::gesture::Edge::Left,
-        y: touch.swipe.at.1 - area.y,
-        travel,
-        armed: touch.swipe.is_back(touch.furthest),
-    });
-    state.queue_redraw_all();
+    let (output, swipe) = (touch.output.clone(), touch.swipe);
+    let left = swipe.edge == crate::gesture::Edge::Left;
+    let armed = swipe.is_back(touch.furthest);
+    state.back_tab_follow(&output, left, swipe.at.1 - area.y, swipe.travel().max(0.0), armed);
 }
 
 /// A touch point starts where nothing held it back: on the overview if it is
