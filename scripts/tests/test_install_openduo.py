@@ -68,7 +68,9 @@ def sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-class Installer(unittest.TestCase):
+class PhoneCase(unittest.TestCase):
+    """A pretend phone, its tools and a small release (test_install_folio.py too)."""
+
     def setUp(self):
         self.t = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.t)
@@ -156,6 +158,8 @@ class Installer(unittest.TestCase):
             self.assertNotIn("kill-server", line)
             self.assertNotIn("start-server", line)
 
+
+class Installer(PhoneCase):
     # --- the dry run -----------------------------------------------------------
 
     def test_dry_run_runs_only_the_device_lists(self):

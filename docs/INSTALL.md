@@ -1,7 +1,8 @@
 # Installing OpenDuo on a Surface Duo 2
 
 **New to this? [EASY-INSTALL.md](EASY-INSTALL.md) is the short, plain version, for
-Folio.** This is OpenDuo's full guide.
+Folio, with one script that also does steps 1 and 2 below.** This is OpenDuo's full
+guide.
 
 This guide takes a Surface Duo 2 from stock Android to OpenDuo with one
 script on a computer, `scripts/install-openduo.sh`. Read it to the end, and

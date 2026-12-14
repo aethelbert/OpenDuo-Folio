@@ -15,9 +15,49 @@ a page is already waiting for the pen.
   <img src="docs/images/folio/home.png" alt="Folio's home with the panels side by side: an ink page of the Journal on the left, the clock and the days on the right, the taskbar along the bottom of both" width="860">
 </p>
 
-**Want it on your phone?** Follow
-**[Put Folio on your Surface Duo 2, step by step](docs/EASY-INSTALL.md)**. No
-experience needed, but read its first box: it erases the phone.
+## Install it
+
+One script does nearly everything, and says when you have to do something on the
+phone. No experience needed.
+
+> **It erases everything on the phone. Do not do this to your only phone:** calls
+> work only where the network still has 2G, emergency calls included. Nobody has
+> installed Folio on a freshly erased phone yet.
+
+**What you need**
+
+| | |
+|---|---|
+| Phone | Surface Duo 2 (not the first Duo), on its last Android update (2023.501.541), battery above 60 % |
+| Computer | an ordinary PC with Linux, such as Ubuntu 24.04, with 15 GB free; not Windows or Mac |
+| Cable | USB-C, one that carries data |
+
+**What you do.** Open a terminal on the computer. Get the script:
+
+```sh
+wget -O install-folio.sh https://raw.githubusercontent.com/aethelbert/OpenDuo-Folio/main/scripts/install-folio.sh
+```
+
+See if everything is ready. This changes nothing:
+
+```sh
+bash install-folio.sh --check
+```
+
+Install:
+
+```sh
+bash install-folio.sh
+```
+
+It gets the tools and Folio itself, offers to copy your photos and files, unlocks
+the phone, saves what exists nowhere else, and installs. Before it erases anything
+you have to type `ERASE`.
+
+**[The guide with every step](docs/EASY-INSTALL.md)** has what to press on the phone,
+what you will see, and what to do when something goes wrong.
+
+## About
 
 > **Credit where it is due.** OpenDuo is the work of
 > [Andy1210](https://github.com/Andy1210) and its contributors: the kernel
@@ -35,9 +75,9 @@ experience needed, but read its first box: it erases the phone.
 > **Status: an experiment, on one phone.** Folio is the only shell in this
 > fork's image (its package is `openduo-duo-folio`); OpenDuo's own image does
 > not have it. Nobody has installed Folio on a freshly erased phone yet. "On the
-> phone" below means one Surface Duo 2, mostly with synthetic touches; what has and has not been tried
-> is written down part by part in the [changelog](CHANGELOG.md) and the
-> components' READMEs. **Do not rely on it as your only phone:** a real call,
+> phone" below means one Surface Duo 2, mostly with synthetic touches; what has
+> and has not been tried is written down part by part in the
+> [changelog](CHANGELOG.md) and the components' READMEs. **Do not rely on it as your only phone:** a real call,
 > the SIM PIN dialog and a ringing alarm have not been tried with Folio.
 
 OpenDuo-Folio is not affiliated with, endorsed by or sponsored by Microsoft,
@@ -141,10 +181,9 @@ The written designs and build plans are in
 
 ## Trying it
 
-**The easy way**, with a ready-made download from
-[this repository's releases](https://github.com/aethelbert/OpenDuo-Folio/releases):
-[docs/EASY-INSTALL.md](docs/EASY-INSTALL.md). `scripts/build-release.sh` makes that
-download.
+**On a phone with Android**: [Install it](#install-it), above. The download the script
+fetches is made by `scripts/build-release.sh` and goes up under
+[Releases](https://github.com/aethelbert/OpenDuo-Folio/releases).
 
 **For developers**, onto a Surface Duo 2 that runs OpenDuo already
 ([OpenDuo's install guide](docs/INSTALL.md) wipes the phone; Android can be put

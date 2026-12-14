@@ -7,6 +7,16 @@ the phone's state in $FAKEPHONE (a directory):
                  product, the sda table, other devices on the bus;
                  noperm: the modes in which this user may not open the
                  phone (no udev rule), slow: seconds per MiB copied
+                 android: what Android answers (install-folio.sh asks it;
+                 without this only a reboot is expected there)
+                 unauthorized: so many looks until "Allow" is tapped
+                 comes_back: so many looks until it is in fastboot again
+                 refuses: so many times "no" is chosen for the unlock
+                 asks: so many looks it stays in fastboot, deaf, until the
+                 unlock's question is answered (asks_for: how many, 5);
+                 away: so many looks until
+                 Android's restart is over
+    sdcard/      the files in Android (with "android")
     blk/NAME     the partitions' contents (by-name and sdaN)
     log          every invocation, one per line (the tests read it)
 
@@ -19,6 +29,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 import time
 
@@ -189,11 +201,50 @@ def shell(st, line):
     raise SystemExit("fakephone: shell: %r" % line)
 
 
+def android(st, cmd):
+    """What install-folio.sh and backup-userdata.sh ask of a phone in Android."""
+    a = st["android"]
+    sdcard = os.path.join(D, "sdcard")
+    if cmd[0] == "pull" and cmd[1] == "-a":
+        name = os.path.basename(cmd[2])
+        if name == a.get("pull_fails"):
+            raise SystemExit("fakephone: adb: error: failed to copy")
+        src = cmd[2].replace("/sdcard", sdcard, 1)
+        if os.path.exists(src):
+            shutil.copytree(src, os.path.join(cmd[3], name), dirs_exist_ok=True)
+        return
+    if cmd[0] != "shell":
+        raise SystemExit("fakephone: in Android: adb %s" % cmd)
+    line = " ".join(cmd[1:])
+    if line.startswith("getprop ") and ";" not in line:
+        print(a.get(line.split()[1], ""), end="\r\n")
+    elif line == "dumpsys battery":
+        print("Current Battery Service state:\r\n  level: %d\r\n  scale: 100\r" % a["battery"])
+    elif line.startswith(("content query ", "pm list ", "getprop ")):
+        print("fake")
+    elif "/sdcard" in line:
+        sys.stdout.flush()
+        subprocess.run(["sh", "-c", line.replace("/sdcard", sdcard)], check=False)
+    else:
+        raise SystemExit("fakephone: in Android: shell %r" % line)
+
+
 def adb(st, argv):
     if argv[:1] == ["version"]:
         return print("Android Debug Bridge version 1.0.41 (fake)")
     if argv[:1] == ["devices"]:
         print("List of devices attached")
+        if st.get("leaving"):  # still there for a moment
+            st["leaving"] -= 1
+            print("%s\tdevice usb:1-2 model:Surface_Duo_2 transport_id:7" % st["serial"])
+            return st
+        if st["mode"] == "android" and st.get("away"):
+            st["away"] -= 1
+            return st
+        if st["mode"] == "android" and st.get("unauthorized"):
+            print("%s\tunauthorized usb:1-2 transport_id:7" % st["serial"])
+            st["unauthorized"] -= 1
+            return st
         for o in st.get("others", []):
             print(
                 "%s\tdevice%s"
@@ -213,7 +264,8 @@ def adb(st, argv):
             extra = ""
             if argv[1:] == ["-l"]:
                 extra = (
-                    " usb:1-2 product:duo2-eea model:Surface_Duo_2 device:duo2 transport_id:7"
+                    st.get("says")
+                    or " usb:1-2 product:duo2-eea model:Surface_Duo_2 device:duo2 transport_id:7"
                     if st["mode"] == "android"
                     else " usb:1-2 product:twrp_surfaceduo2 model:TWRP device:recovery transport_id:8"
                 )
@@ -231,7 +283,12 @@ def adb(st, argv):
     if cmd == ["reboot", "bootloader"]:
         st["mode"] = "fastboot"
     elif cmd == ["reboot"]:
-        st["mode"] = "off"
+        if st["mode"] == "recovery" or "android" not in st:
+            st["mode"] = "off"
+        else:
+            st["leaving"], st["away"] = 2, 4
+    elif st["mode"] == "android" and "android" in st:
+        android(st, cmd)
     elif st["mode"] != "recovery":
         raise SystemExit("fakephone: in Android only reboot is expected: %s" % cmd)
     elif cmd[0] == "push" and cmd[2] == "/tmp/parted":
@@ -272,6 +329,17 @@ def fastboot(st, argv):
     if argv[:1] == ["--version"]:
         return print("fastboot version 37.0.0 (fake)")
     if argv == ["devices"]:
+        if st["mode"] == "off" and st.get("comes_back"):
+            st["comes_back"] -= 1
+            if not st["comes_back"]:
+                st["mode"] = "fastboot"
+            return st
+        if st.get("asks"):
+            st["asks"] -= 1
+            if not st["asks"]:
+                st["mode"], st["comes_back"] = "off", 3
+            print("%s\tfastboot" % st["serial"])
+            return st
         if st["mode"] == "fastboot":
             print("%s\tfastboot" % (NOPERM if noperm(st) else st["serial"]))
         return None
@@ -281,10 +349,25 @@ def fastboot(st, argv):
         # the real one waits for ever ("< waiting for SERIAL >")
         raise SystemExit("fakephone: fastboot -s on a device it may not open")
     cmd = argv[2:]
-    if cmd == ["getvar", "product"]:
+    if st.get("asks"):
+        raise SystemExit("fakephone: busy with the question")
+    if cmd == ["reboot"] and "android" in st:
+        st["mode"] = "android"
+    elif cmd == ["getvar", "product"]:
         sys.stderr.write("product: %s\nFinished. Total time: 0.001s\n" % st["product"])
     elif cmd == ["getvar", "unlocked"]:
         sys.stderr.write("unlocked: %s\nFinished. Total time: 0.001s\n" % st["unlocked"])
+    elif cmd == ["flashing", "unlock"]:
+        if st.get("android", {}).get("sys.oem_unlock_allowed") != "1":
+            raise SystemExit("FAILED (remote: 'Flashing Unlock is not allowed')")
+        # the phone asks; whatever is chosen, it restarts, and somebody
+        # brings it back to fastboot with the buttons
+        if st.get("refuses"):
+            st["refuses"] -= 1
+        else:
+            st["unlocked"] = "yes"
+        st["asks"] = st.get("asks_for", 5)
+        sys.stderr.write("OKAY [  0.010s]\nFinished. Total time: 0.010s\n")
     elif cmd[0] == "boot":
         if os.path.basename(cmd[1]) != "surfaceduo2-headless.img":
             raise SystemExit("fakephone: fastboot boot %s" % cmd[1])

@@ -53,8 +53,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Bluetooth and other outputs keep their sound and their volume curve as they are.
 
 ### Installing Folio
-- A guide for people who are not technical: [docs/EASY-INSTALL.md](docs/EASY-INSTALL.md),
-  linked at the top of the README, and one download for it
+- One script from Android to Folio, for people who are not technical:
+  `scripts/install-folio.sh`. It installs the tools, fetches and checks the download,
+  checks the phone (model, Android's version, battery, OEM unlocking), offers to copy
+  the owner's files and counts them against the phone, unlocks after a typed `ERASE`,
+  and runs OpenDuo's installer. `--check` only looks. Tried with a pretend phone
+  (`scripts/tests/test_install_folio.py`); not on a real one.
+- A plain guide for it: [docs/EASY-INSTALL.md](docs/EASY-INSTALL.md), with the
+  requirements and the steps at the top of the README too, and one download
   (`Folio-for-Surface-Duo-2.zip`, made by `scripts/build-release.sh`). The steps on
   the phone are OpenDuo's, tried there once with OpenDuo's own image; with Folio's
   image nobody has followed them yet.

@@ -119,9 +119,14 @@ rm -f "$O/release-status"
 # repository), and so does the helper that gives a Linux user USB access.
 install -m 0755 "$R/scripts/install-openduo.sh" "$REL/install-openduo.sh"
 install -m 0755 "$R/scripts/udev-rules.sh" "$REL/udev-rules.sh"
-(cd "$REL" && sha256sum -- *.img *.img.xz *.simg *.packages install-openduo.sh udev-rules.sh >SHA256SUMS)
-# One download for docs/EASY-INSTALL.md. Stored, not packed again: the images are.
-printf '%s\n' "Folio for the Surface Duo 2" "" "Do not start here. The steps, in order:" \
+# The one script for people who are not technical, and what it calls.
+install -m 0755 "$R/scripts/install-folio.sh" "$REL/install-folio.sh"
+install -m 0755 "$R/scripts/backup-userdata.sh" "$REL/backup-userdata.sh"
+(cd "$REL" && sha256sum -- *.img *.img.xz *.simg *.packages install-openduo.sh udev-rules.sh \
+    install-folio.sh backup-userdata.sh >SHA256SUMS)
+# One download for install-folio.sh (docs/EASY-INSTALL.md). Stored, not packed again: the images are.
+printf '%s\n' "Folio for the Surface Duo 2" "" "Open a terminal in this folder and run:" \
+    "" "    bash install-folio.sh" "" "Read this first (it erases the phone):" \
     "https://github.com/aethelbert/OpenDuo-Folio/blob/main/docs/EASY-INSTALL.md" >"$REL/README.txt"
 (cd "$REL" && python3 -I -c '
 import sys, zipfile
@@ -129,7 +134,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_STORED) as z:
     for f in sys.argv[2:]:
         z.write(f, "folio/" + f)
 ' Folio-for-Surface-Duo-2.zip README.txt SHA256SUMS "$name-rootfs.img.xz" "$name-esp.img.xz" \
-    install-openduo.sh udev-rules.sh)
+    install-openduo.sh udev-rules.sh install-folio.sh backup-userdata.sh)
 chmod -R go-w "$REL"
 ls -la "$REL"
 echo "== done: $REL ($(grep -c '^openduo-' "$REL/$name.packages") OpenDuo packages)"
