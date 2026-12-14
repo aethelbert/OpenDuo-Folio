@@ -42,12 +42,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   touches; side by side and the other themes in the simulator.
 
 ### Sound
-- The phone's own speakers are much louder and fuller: the amplifiers' gains go
-  up 16 dB, to the kernel's cap, and a sound profile made for these speakers
-  (`audio/`: bass by its overtones, an even tone, gentle compression, a limiter)
-  stands before them. The same volume setting is louder than before, for
-  notifications and ringing too. Measured on one phone; not tried: hours of loud
-  playing, a call after it, Bluetooth beside it.
+- The phone's own speakers are much louder and fuller. The amplifiers' gains go up
+  16 dB, to the kernel's cap; their compander, which made loud sound 12 dB quieter
+  than soft sound, is off; and a sound profile made for these speakers (`audio/`:
+  bass by its overtones, an even tone, compression, a limiter) stands before them.
+  Measured on one phone; not tried: hours of loud playing, a call after it.
+- The speakers' volume goes down more gently: 50 % is 6 dB under full, not 18
+  (the volume keys and Settings). The same setting is much louder than before, for
+  notifications and ringing too.
+- Bluetooth and other outputs keep their sound and their volume curve as they are.
 
 ### Development
 - A desktop simulator (`scripts/sim/duo-sim`): duo-wc and duo-shell in a window

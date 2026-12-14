@@ -191,17 +191,13 @@ class Pure(unittest.TestCase):
         self.assertTrue(wwan.radio_settled(100.0, 100.0 + wwan.RADIO_SETTLE, False))
 
     def test_emergency_table_matches_the_shell(self):
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(HERE)),
-            "shell",
-            "duo-shell",
-            "duoshell",
-            "emergencymodel.py",
-        )
-        loader = importlib.machinery.SourceFileLoader("emergencymodel", path)
-        spec = importlib.util.spec_from_loader("emergencymodel", loader)
-        em = importlib.util.module_from_spec(spec)
-        loader.exec_module(em)
+        # (as a part of its package: it has a neighbour it imports)
+        shell = os.path.join(os.path.dirname(os.path.dirname(HERE)), "shell", "duo-shell")
+        sys.path.insert(0, shell)
+        try:
+            em = importlib.import_module("duoshell.emergencymodel")
+        finally:
+            sys.path.remove(shell)
         self.assertEqual(tuple(em.ALWAYS), wwan.EMERGENCY_ALWAYS)
         self.assertEqual(tuple(em.NO_SIM), wwan.EMERGENCY_NO_SIM)
         self.assertEqual(

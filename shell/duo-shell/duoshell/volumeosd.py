@@ -2,8 +2,8 @@
 
 duo-wc announces the keys (volume.py has the rules). Each press changes
 the volume at once in the shell's own copy of it, so the display follows
-the finger, and wpctl is called in the background, one call at a time (a
-held key queues only its latest value). The copy is read back from wpctl
+the finger, and pactl is called in the background, one call at a time (a
+held key queues only its latest value). The copy is read back from pactl
 on a press that comes more than 2 s after the last one.
 
 The display is a pill on the overlay layer below the status bar of the
@@ -105,11 +105,12 @@ class VolumeOsd(Gtk.Window):
 
 class VolumeKeys:
     """The keys' state: the shell's copy of the volume, the repeat timer,
-    the one wpctl call in flight. `osd_for(name)` gives a panel's display
+    the one pactl call in flight. `osd_for(name)` gives a panel's display
     (None for an unknown panel)."""
 
     def __init__(self, osd_for):
         self.osd_for = osd_for
+        self.sink = None  # whose volume it is: a headset may come between two presses
         self.level = None  # (volume, muted)
         self.read_at = 0.0
         self.repeat = None
@@ -121,16 +122,19 @@ class VolumeKeys:
         self.queued = None  # (before, after) waiting for it
 
     def read(self):
-        try:
-            out = subprocess.run(
-                ["wpctl", "get-volume", volume.SINK], capture_output=True, text=True, timeout=1.5
+        def pactl(*args):
+            return subprocess.run(
+                ["pactl", *args], capture_output=True, text=True, timeout=1.5
             ).stdout
+
+        try:
+            self.sink = pactl("get-default-sink").strip()
+            level = volume.read_level(self.sink, pactl("-f", "json", "list", "sinks"))
         except (OSError, subprocess.SubprocessError) as e:
-            log("volume: wpctl: %s" % e)
+            log("volume: pactl: %s" % e)
             return None
-        level = volume.parse_get_volume(out)
         if level is None:
-            log("volume: no default sink (%s)" % out.strip())
+            log("volume: no default sink (%s)" % self.sink)
         return level
 
     def key_event(self, key, pressed, output):
@@ -185,7 +189,7 @@ class VolumeKeys:
     def screen_off(self):
         self.stop_repeat()
 
-    # -- wpctl, one call at a time ------------------------------------------------------
+    # -- pactl, one call at a time ------------------------------------------------------
 
     def apply(self, before, after):
         if self.busy is not None:
@@ -196,7 +200,7 @@ class VolumeKeys:
         self._run(before, after)
 
     def _run(self, before, after):
-        cmds = volume.commands(before, after)
+        cmds = volume.commands(before, after, self.sink)
         if not cmds:
             return
         self.busy_target = after
@@ -214,9 +218,9 @@ class VolumeKeys:
         try:
             proc.wait_finish(result)
             if not proc.get_successful():
-                log("volume: wpctl exited %d" % proc.get_exit_status())
+                log("volume: pactl exited %d" % proc.get_exit_status())
         except GLib.Error as e:
-            log("volume: wpctl: %s" % e.message)
+            log("volume: pactl: %s" % e.message)
         self.busy = None
         if rest:
             # The second call of the same step (mute after the volume).

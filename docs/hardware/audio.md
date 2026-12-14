@@ -15,7 +15,9 @@
 - Stock speaker protection (ADSP module + calibration) is not available; the
   kernel caps the speakers' gains instead (`sm8250.c`: digital -3 dB, amplifier
   0 dB, as for the other WSA883x boards without it), and the speaker profile
-  before them never sends more than -1 dBFS.
+  before them never sends more than full scale. The stock mixer paths have 0 dB
+  digital and the amplifier's full gain, about 20 dB more, with voltage and
+  current sensing on for the protection.
 - Bluetooth audio is host-side BlueZ + PipeWire (A2DP, and HFP over HCI). The
   stock SLIMbus offload is not used.
 
@@ -30,8 +32,28 @@
 - The speakers' sound profile ([audio/](../../audio/README.md)): a filter of
   our own in PipeWire's filter chain, before the speakers' sink only.
 - The ADSP sleeps while PipeWire is idle (runtime PM votes are released).
+- The volume keys and Settings give the speakers a curve of their own (50 % is
+  -6 dB, pactl's is -18 dB); pactl and wpctl show PipeWire's own per cent.
+
+### Bluetooth
+
+Nothing is done to the sound of a Bluetooth device: the speakers' profile and
+their volume curve are not in its way. Codecs for music (PipeWire 1.4.2 of Debian
+with the project's patches; the plugins load, only what a headset offers is
+used): SBC, SBC-XQ, aptX, aptX HD, aptX LL, LDAC, FastStream, Opus. Not there: AAC
+(Debian does not build it) and LE Audio / LC3 and ASHA (the kernel is built
+without `CONFIG_BT_LE`). Which of them works with a real headset was not
+tested one by one.
 
 ## Quirks the code relies on
+
+- **The compander must stay off for the speakers** (`WSA_COMP1/2 Switch` and the
+  amplifiers' `COMP Switch`). Its digital half lifts quiet sound by about 12 dB
+  and takes that back when it gets loud, for an amplifier whose gain goes the
+  other way; `wsa883x.c` keeps that gain fixed. Measured with a tone in 2 dB
+  steps: a fall of 12 dB at about -9 dBFS, and no way back while it grew
+  further. Off, every step is 2 dB. The ThinkPad X13s' UCM has the macro's half
+  off too. The Voice Call verb still has it on (not looked at).
 
 - **24-bit PCM is MSB-aligned.** The DSP wants 24-bit samples in the upper 24
   bits of a 32-bit word; ALSA's `S24_LE` is the lower 24 bits. With `S24_LE`

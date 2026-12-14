@@ -13,20 +13,44 @@ anything below 800 Hz (11 dB less at 500 Hz, 21 dB at 315 Hz). In order:
 
 1. **Bass by its overtones.** Bass from 45 to 220 Hz cannot be heard from these
    speakers; its second to fifth overtones can, and the ear hears the note they
-   belong to.
+   belong to. What the speakers play themselves gets none.
 2. **A steep high-pass at 210 Hz**: what the speakers cannot play only moves
    their membranes and uses up the room for the rest.
 3. **Tone**: more around 460 Hz, less around 4.5 kHz, a little more air.
 4. **Three bands, each compressed gently** (split at 650 Hz and 3.5 kHz): quiet
    things come up, one loud band does not push the others down.
-5. **A limiter** that looks 4 ms ahead: nothing above -1 dBFS leaves it,
+5. **A leveller, then the tips of short hits rounded off**: one drum hit does
+   not turn everything else down, and what lasts stays clean.
+6. **A limiter** that looks 4 ms ahead: nothing above -0.3 dBFS leaves it,
    whatever comes in.
 
-With it go the amplifiers' gains, at the caps the kernel sets for speakers
-without protection: 16 dB more than before. The caps themselves are untouched.
+Three things outside the filter belong to it:
 
-On the computer, through the measured curve, test music at -14 LUFS comes out
-about 10 dB louder to the ear and speech about 4 dB, before those 16 dB.
+- **The amplifiers' gains** stand at the caps the kernel sets for speakers
+  without protection, 16 dB above what they were. The caps are untouched.
+- **The compander is off** (the UCM profile), as on the ThinkPad X13s, which has
+  the same amplifiers. With it on, everything above about -9 dBFS came out 12 dB
+  quieter than what was just below it: the louder the sound, the quieter.
+- **The volume curve**: 50 % takes 6 dB off the speakers, not 18 (the volume
+  keys, `shell/duo-shell/duoshell/volume.py`, and Settings). Other outputs keep
+  the usual curve.
+
+Heard by the phone's microphones (2026-12-14), test music and speech, before and
+after the compander, the curve and the present tuning:
+
+| Volume shown | Music | Speech |
+|---|---|---|
+| 50 % | about +13 dB | about +9 dB |
+| 100 % | about +4 dB | about +2 dB |
+
+At 100 % there is little more to have from software: the caps decide. The stock
+system goes about 20 dB higher and has its DSP watch each speaker's voltage and
+current meanwhile.
+
+The same steps in the same order (bass by overtones, an EQ that takes the hard
+4 kHz down and warms the low end, compressor, limiter) are what others use for
+small speakers: asahi-audio for MacBooks, petm5/surface-audio for the Surface
+Pro 9. No code or curve is from them.
 
 ## How it sits in the system
 
@@ -71,6 +95,8 @@ hwmon devices) while a sound starts or plays: see docs/hardware/audio.md.
 ## Status
 
 Tried on one Surface Duo 2 (2026-12-14): the routing, both speakers, the
-response, the volume unchanged, the sink asleep again afterwards. Not tried:
-how warm the speakers get over long loud playing, Bluetooth and USB outputs
-beside it, a call after it, the image and the package built with it.
+response, the loudness above, the sink asleep again afterwards; a pretended
+headset (an output that outranks the speakers): apps play to it directly, and
+the speakers come back with their volume. Not tried: how warm the speakers get
+over long loud playing, a real Bluetooth or USB output beside it, a call after
+it, the image and the package built with it.

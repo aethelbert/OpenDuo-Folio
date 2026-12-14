@@ -1,3 +1,5 @@
+import json
+import math
 import os
 import sys
 import unittest
@@ -6,14 +8,41 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from duoshell import volume  # noqa: E402
 
+HEADPHONES = "bluez_output.headphones.1"
 
-class Parse(unittest.TestCase):
-    def test_wpctl_output(self):
-        self.assertEqual(volume.parse_get_volume("Volume: 0.30\n"), (0.30, False))
-        self.assertEqual(volume.parse_get_volume("Volume: 0.45 [MUTED]\n"), (0.45, True))
-        self.assertIsNone(volume.parse_get_volume(""))
-        self.assertIsNone(volume.parse_get_volume("Volume: nan\n"))
-        self.assertIsNone(volume.parse_get_volume("Object not found\n"))
+
+def sinks(name, value, muted=False):
+    """What `pactl -f json list sinks` says of an output, beside another one."""
+    other = {"name": "other", "mute": True, "volume": {"mono": {"value": 1}}}
+    sides = {side: {"value": value} for side in ("front-left", "front-right")}
+    return json.dumps([other, {"name": name, "mute": muted, "volume": sides}])
+
+
+class Read(unittest.TestCase):
+    def test_headphones_show_what_is_set(self):
+        self.assertEqual(volume.read_level(HEADPHONES, sinks(HEADPHONES, 32768)), (0.5, False))
+        self.assertEqual(volume.read_level(HEADPHONES, sinks(HEADPHONES, 65536, True)), (1.0, True))
+
+    def test_the_speakers_have_their_own_curve(self):
+        # half way up is 6 dB under full, not 18
+        self.assertEqual(
+            volume.read_level(volume.SPEAKERS, sinks(volume.SPEAKERS, 52016)), (0.5, False)
+        )
+        self.assertAlmostEqual(60 * math.log10(volume.kept(0.5, volume.SPEAKERS)), -6.02, 2)
+        for sink in (volume.SPEAKERS, HEADPHONES):
+            self.assertEqual((volume.kept(0.0, sink), volume.kept(1.0, sink)), (0.0, 1.0))
+
+    def test_what_is_set_is_read_back(self):
+        for sink in (volume.SPEAKERS, HEADPHONES):
+            for units in range(21):
+                level = round(units * volume.STEP, 2)
+                value = round(volume.kept(level, sink) * 65536)
+                self.assertEqual(volume.read_level(sink, sinks(sink, value)), (level, False))
+
+    def test_nothing_to_read(self):
+        self.assertIsNone(volume.read_level("gone", sinks(HEADPHONES, 1)))
+        self.assertIsNone(volume.read_level(HEADPHONES, "Connection refused"))
+        self.assertIsNone(volume.read_level("a", '[{"name": "a", "mute": false, "volume": {}}]'))
 
 
 class Step(unittest.TestCase):
@@ -51,16 +80,20 @@ class Step(unittest.TestCase):
 
 class Commands(unittest.TestCase):
     def test_only_what_changed(self):
-        self.assertEqual(volume.commands((0.30, False), (0.30, False)), [])
+        self.assertEqual(volume.commands((0.30, False), (0.30, False), HEADPHONES), [])
         self.assertEqual(
-            volume.commands((0.30, False), (0.35, False)),
-            [["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "0.35"]],
+            volume.commands((0.30, False), (0.35, False), HEADPHONES),
+            [["pactl", "set-sink-volume", HEADPHONES, "35.00%"]],
         )
         self.assertEqual(
-            volume.commands((0.05, False), (0.0, True)),
+            volume.commands((0.30, False), (0.35, False), volume.SPEAKERS),
+            [["pactl", "set-sink-volume", volume.SPEAKERS, "70.47%"]],
+        )
+        self.assertEqual(
+            volume.commands((0.05, False), (0.0, True), HEADPHONES),
             [
-                ["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "0.00"],
-                ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"],
+                ["pactl", "set-sink-volume", HEADPHONES, "0.00%"],
+                ["pactl", "set-sink-mute", HEADPHONES, "1"],
             ],
         )
 

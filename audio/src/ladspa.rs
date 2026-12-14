@@ -11,9 +11,9 @@ const OUTPUT: c_int = 2;
 const CONTROL: c_int = 4;
 const AUDIO: c_int = 8;
 const BOUNDED: c_int = 1 | 2;
-/// The default is a quarter of the way up (`DEFAULT_LOW`), half of it (`DEFAULT_MIDDLE`).
-const DEFAULT_LOW: c_int = 0x80;
+/// The default is half of the way up (`DEFAULT_MIDDLE`), three quarters of it (`DEFAULT_HIGH`).
 const DEFAULT_MIDDLE: c_int = 0xc0;
+const DEFAULT_HIGH: c_int = 0x100;
 /// It can run in a realtime thread.
 const HARD_RT_CAPABLE: c_int = 4;
 
@@ -74,7 +74,7 @@ static PORT_HINTS: [Hint; PORTS] = [
     NONE,
     NONE,
     NONE,
-    Hint { descriptor: BOUNDED | DEFAULT_LOW, lower: 0.0, upper: Controls::MOST.drive as f32 },
+    Hint { descriptor: BOUNDED | DEFAULT_HIGH, lower: 0.0, upper: Controls::MOST.drive as f32 },
     Hint { descriptor: BOUNDED | DEFAULT_MIDDLE, lower: 0.0, upper: Controls::MOST.bass as f32 },
 ];
 
@@ -200,14 +200,21 @@ mod tests {
         }
         assert_ne!(left, before);
         assert_eq!(left, right);
-        assert!(left.iter().all(|v| v.is_finite() && v.abs() < 0.9));
+        assert!(left.iter().all(|v| v.is_finite() && v.abs() < 1.0));
     }
 
     #[test]
     fn the_defaults_the_host_works_out_are_the_profiles() {
         let usual = Controls::default();
-        // DEFAULT_LOW: 3/4 the lower bound, 1/4 the upper; DEFAULT_MIDDLE: halfway
-        assert_eq!(f64::from(PORT_HINTS[4].upper) * 0.25, usual.drive);
+        // DEFAULT_HIGH: 1/4 the lower bound, 3/4 the upper; DEFAULT_MIDDLE: halfway
+        assert_eq!(f64::from(PORT_HINTS[4].upper) * 0.75, usual.drive);
         assert_eq!(f64::from(PORT_HINTS[5].upper) * 0.5, usual.bass);
+    }
+
+    #[test]
+    fn the_phones_settings_are_the_profiles() {
+        let Controls { drive, bass } = Controls::default();
+        let set = format!("control = {{ \"Drive\" = {drive:.1} \"Bass\" = {bass:.1} }}");
+        assert!(include_str!("../dist/50-duo2-speakers.conf").contains(&set), "no {set}");
     }
 }

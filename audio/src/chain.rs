@@ -14,7 +14,9 @@
 //! 3. **The tone** is evened out: warmth, less of the hard 4 to 5 kHz, a little air.
 //! 4. **Three bands are each kept together** ([`Compressor`]), so quiet things are heard and one
 //!    loud band does not push the others down.
-//! 5. **A limiter** ([`Limiter`]) with its ceiling just below full scale: whatever comes in, no
+//! 5. **What lasts is held under the ceiling, the tips of short hits are rounded off**
+//!    ([`rounded`]): one hit must not turn everything else down.
+//! 6. **A limiter** ([`Limiter`]) with its ceiling just below full scale: whatever comes in, no
 //!    more than that goes out.
 
 use crate::dsp::{gain, pace, Biquad, Compressor, Limiter, Steep};
@@ -30,7 +32,7 @@ pub struct Controls {
 
 impl Default for Controls {
     fn default() -> Self {
-        Controls { drive: 3.0, bass: 1.0 }
+        Controls { drive: 9.0, bass: 1.0 }
     }
 }
 
@@ -55,7 +57,7 @@ const OVERTONES: [f64; 4] = [0.3, 0.5, 0.45, 0.25];
 /// Where the bands meet.
 const BANDS: (f64, f64) = (650.0, 3500.0);
 /// The limiter's ceiling (dBFS).
-pub const CEILING: f64 = -1.0;
+pub const CEILING: f64 = -0.3;
 /// How far ahead it looks (ms): the profile's whole delay.
 pub const AHEAD: f64 = 4.0;
 
@@ -63,7 +65,8 @@ pub const AHEAD: f64 = 4.0;
 /// Chebyshev's polynomials: of a sine each makes exactly one overtone, and as loud as the bass
 /// was, so a soft bass stays a soft one.
 struct Overtones {
-    low: Steep,
+    /// (twice: what the speakers play themselves must not get overtones)
+    low: [Steep; 2],
     from: Biquad,
     envelope: f64,
     attack: f64,
@@ -76,7 +79,7 @@ struct Overtones {
 impl Overtones {
     fn new(rate: f64) -> Self {
         Overtones {
-            low: Steep::split(BASS_TO, rate).0,
+            low: [Steep::split(BASS_TO, rate).0; 2],
             from: Biquad::highpass(BASS_FROM, 0.7, rate),
             envelope: 0.0,
             attack: pace(2.0, rate),
@@ -87,7 +90,7 @@ impl Overtones {
     }
 
     fn run(&mut self, x: f64) -> f64 {
-        let bass = self.low.run(self.from.run(x));
+        let bass = self.low.iter_mut().fold(self.from.run(x), |x, f| f.run(x));
         let level = bass.abs();
         let pace = if level > self.envelope { self.attack } else { self.release };
         self.envelope += (level - self.envelope) * pace;
@@ -107,7 +110,7 @@ impl Overtones {
     }
 
     fn settle(&mut self) {
-        self.low.settle();
+        self.low.iter_mut().for_each(Steep::settle);
         self.from.settle();
         self.above.settle();
         self.below.settle();
@@ -129,8 +132,8 @@ impl Side {
         Side {
             floor: Steep::highpass(FLOOR, rate),
             tone: [
-                Biquad::bell(460.0, 0.8, 8.0, rate),
-                Biquad::bell(4500.0, 0.9, -6.0, rate),
+                Biquad::bell(480.0, 0.7, 7.0, rate),
+                Biquad::bell(4500.0, 0.9, -4.5, rate),
                 Biquad::highshelf(9000.0, 0.7, 2.5, rate),
             ],
             low: Steep::split(BANDS.0, rate),
@@ -155,11 +158,26 @@ impl Side {
     }
 }
 
+/// The most that is left above the ceiling for the limiter to turn down (dB).
+const TIPS: f64 = 4.0;
+
+/// The tips of short hits, rounded off: the limiter would turn everything down for them.
+fn rounded(x: f64) -> f64 {
+    let (top, most) = (gain(CEILING), gain(CEILING + TIPS));
+    let over = x.abs() - top;
+    if over <= 0.0 {
+        return x;
+    }
+    (top + (most - top) * (over / (most - top)).tanh()).copysign(x)
+}
+
 /// The whole of it, both sides.
 pub struct Profile {
     overtones: Overtones,
     sides: [Side; 2],
     bands: [Compressor; 3],
+    /// Holds what lasts under the ceiling, so that only the tips of hits are left to be rounded.
+    level: Compressor,
     limiter: Limiter,
     /// What is set, gone to slowly: a step would be heard.
     drive: f64,
@@ -176,11 +194,12 @@ impl Profile {
             overtones: Overtones::new(rate),
             sides: [Side::new(rate), Side::new(rate)],
             bands: [
-                Compressor::new(-26.0, 2.0, 7.0, 10.0, 180.0, rate),
-                Compressor::new(-26.0, 1.7, 5.5, 5.0, 120.0, rate),
-                Compressor::new(-32.0, 1.7, 6.0, 2.0, 80.0, rate),
+                Compressor::new(-34.0, 2.6, 13.0, 10.0, 160.0, rate),
+                Compressor::new(-34.0, 2.3, 11.0, 5.0, 110.0, rate),
+                Compressor::new(-38.0, 2.2, 11.0, 2.0, 70.0, rate),
             ],
-            limiter: Limiter::new(CEILING, AHEAD, 90.0, rate),
+            level: Compressor::new(CEILING - 2.0, 20.0, 0.0, 4.0, 70.0, rate),
+            limiter: Limiter::new(CEILING, AHEAD, 60.0, rate),
             drive: gain(set.drive),
             bass: set.bass,
             ease: pace(30.0, rate),
@@ -202,7 +221,9 @@ impl Profile {
             out[0] += l[n] * g;
             out[1] += r[n] * g;
         }
-        self.limiter.run(out.map(|v| v * self.drive))
+        let out = out.map(|v| v * self.drive);
+        let g = self.level.run(out[0].abs().max(out[1].abs()));
+        self.limiter.run(out.map(|v| rounded(v * g)))
     }
 
     /// Whole stretches, as PipeWire asks for them. `get` and `put` are the sound's way in and out
@@ -307,6 +328,54 @@ mod tests {
         let loud = through(Controls::default(), sine(700.0, -3.0));
         let (main, third) = (tone(&loud, 700.0), tone(&loud, 2100.0));
         assert!(main > -6.0 && third < main - 45.0, "{main}, its third {third}");
+    }
+
+    /// All that is in the sound besides the tones `hz` (dB against them).
+    fn besides(sound: &[[f64; 2]], hz: &[f64]) -> f64 {
+        let all = sound.iter().map(|s| s[0] * s[0]).sum::<f64>() / sound.len() as f64;
+        let tones = hz.iter().map(|hz| gain(tone(sound, *hz)).powi(2) / 2.0).sum::<f64>();
+        db(((all - tones).max(0.0) / tones).sqrt())
+    }
+
+    #[test]
+    fn only_the_bass_gets_overtones() {
+        // (330 Hz the speakers play themselves; soft, so that nothing else bends it)
+        let soft = through(Controls { drive: 0.0, ..Controls::default() }, sine(330.0, -30.0));
+        assert!(besides(&soft, &[330.0]) < -30.0, "{}", besides(&soft, &[330.0]));
+    }
+
+    #[test]
+    fn music_comes_out_dense_and_loud() {
+        // chords of its own, with a hit every quarter of a second
+        let music = |t: f64| {
+            let chord: f64 = [220.0, 440.0, 660.0, 1320.0, 2500.0, 5000.0]
+                .iter()
+                .map(|hz| (2.0 * PI * hz * t).sin())
+                .sum();
+            let since = t % 0.25;
+            [chord * 0.05 + (2.0 * PI * 400.0 * since).sin() * (-since * 60.0).exp() * 0.5; 2]
+        };
+        let level = |s: &[[f64; 2]]| db((s.iter().map(|s| s[0] * s[0]).sum::<f64>() / s.len() as f64).sqrt());
+        let out = through(Controls::default(), music);
+        let top = db(out.iter().fold(0.0, |m: f64, s| m.max(s[0].abs())));
+        assert!(level(&out) > -11.0 && top - level(&out) < 10.5, "{} dB, its top {top}", level(&out));
+    }
+
+    #[test]
+    fn rounding_leaves_alone_what_is_under_the_ceiling() {
+        let top = gain(CEILING);
+        for x in [0.0, 0.3, -0.5, top, -top] {
+            assert_eq!(rounded(x), x);
+        }
+        let mut last = top;
+        for n in 1..200 {
+            let y = rounded(top + f64::from(n) * 0.05);
+            assert!(
+                y >= last && y <= gain(CEILING + TIPS) && y == -rounded(-top - f64::from(n) * 0.05),
+                "{n}: {y}"
+            );
+            last = y;
+        }
     }
 
     #[test]

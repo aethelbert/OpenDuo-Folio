@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -205,9 +206,19 @@ class Wifi(unittest.TestCase):
 
 class System(unittest.TestCase):
     def test_volume(self):
-        self.assertEqual(system.parse_wpctl_volume("Volume: 0.25"), (25, False))
-        self.assertEqual(system.parse_wpctl_volume("Volume: 0.40 [MUTED]"), (40, True))
-        self.assertEqual(system.parse_wpctl_volume(""), (None, False))
+        def sinks(name, value, muted=False):
+            return json.dumps([{"name": name, "mute": muted, "volume": {"mono": {"value": value}}}])
+
+        self.assertEqual(system.parse_volume("headset", sinks("headset", 16384)), (25, False))
+        self.assertEqual(system.parse_volume("headset", sinks("headset", 26214, True)), (40, True))
+        self.assertEqual(system.parse_volume("headset", ""), (None, False))
+        self.assertEqual(system.parse_volume(None, sinks("headset", 1)), (None, False))
+        # the phone's speakers have their own curve, as under the volume keys
+        for sink in (system.SPEAKERS, "headset"):
+            for percent in range(101):
+                value = round(system.kept_volume(percent, sink) / 100 * 65536)
+                self.assertEqual(system.parse_volume(sink, sinks(sink, value)), (percent, False))
+        self.assertAlmostEqual(system.kept_volume(12.5, system.SPEAKERS), 50)
 
     def test_sinks(self):
         self.assertEqual(

@@ -160,22 +160,37 @@ def posed_conf():
 # -- sound ----------------------------------------------------------------------
 
 
-def parse_wpctl_volume(text):
-    """'Volume: 0.25 [MUTED]' -> (25, True)."""
-    m = re.search(r"Volume:\s*([0-9.]+)", text or "")
-    if not m:
+# The phone's own speakers are quiet: they have a curve of their own, the same as
+# under the volume keys (duoshell/volume.py). Every other output shows pactl's per cent.
+SPEAKERS = "alsa_output.platform-sound.HiFi__Speaker__sink"
+
+
+def kept_volume(percent, sink):
+    """pactl's per cent for what is shown as `percent`."""
+    return (percent / 100) ** (1 / 3) * 100 if sink == SPEAKERS else percent
+
+
+def parse_volume(sink, text):
+    """`pactl -f json list sinks` -> (the per cent to show for `sink`, muted)."""
+    try:
+        found = next(s for s in json.loads(text) if s["name"] == sink)
+        volume = max(side["value"] for side in found["volume"].values()) / 65536
+    except (ValueError, KeyError, TypeError, StopIteration):
         return None, False
-    return round(float(m.group(1)) * 100), "MUTED" in text
+    return round((volume**3 if sink == SPEAKERS else volume) * 100), bool(found.get("mute"))
 
 
 def volume():
-    ok, out = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-    return parse_wpctl_volume(out) if ok else (None, False)
+    ok, out = run(["pactl", "-f", "json", "list", "sinks"])
+    return parse_volume(default_sink(), out) if ok else (None, False)
 
 
 def set_volume(percent):
-    percent = max(0, min(100, int(percent)))
-    return run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%.2f" % (percent / 100)])[0]
+    sink = default_sink()
+    if not sink:
+        return False
+    kept = kept_volume(max(0, min(100, int(percent))), sink)
+    return run(["pactl", "set-sink-volume", sink, "%.2f%%" % kept])[0]
 
 
 def set_mute(muted):

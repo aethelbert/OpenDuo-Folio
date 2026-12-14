@@ -218,12 +218,13 @@ layouts Hungarian + English, completion on).
 - **Volume keys** (`volume.py` pure, `volumeosd.py`): duo-wc never gives the
   keys to an app; it announces them on its event stream (`volume_key`, press
   and release, the panel to show it on). The shell changes the default
-  sink's volume with `wpctl` (PipeWire's software volume; the speakers'
+  sink's volume with `pactl` (PipeWire's software volume; the speakers'
   hardware gains are fixed by the UCM profile, `docs/hardware/audio.md` step 8): 5 %
-  steps on the 5 % grid, never above 100 %, down at the bottom mutes, up
+  steps on the 5 % grid (the phone's own speakers have a gentler curve than
+  other outputs, `audio/README.md`), never above 100 %, down at the bottom mutes, up
   unmutes; held, one step at once, then every 100 ms after 400 ms (at most 60
   per press). The volume moves in the shell's own copy at once (the display
-  follows the finger) and `wpctl` runs in the background, one call at a time;
+  follows the finger) and `pactl` runs in the background, one call at a time;
   the copy is read back on a press more than 2 s after the last. **Display**:
   a pill (icon, bar, per cent) on the overlay layer below the status bar of
   the active panel, gone 1.5 s after the last change; its input region is
@@ -544,7 +545,7 @@ for `pen_input = all`.
 | `duoshell/overviewlabels.py`, `duoshell/overviewmodel.py` | titles and icons on duo-wc's overview cards; what they say and where (pure) |
 | `duoshell/laptopkeys.py`, `duoshell/laptopmodel.py` | the labels on laptop mode's keyboard panel; what each key shows with Shift / Caps Lock / AltGr, the list of layouts' names, which panel is which (pure, `tests/test_laptopmodel.py`) |
 | `duoshell/keyboardmodel.py` | the system's keyboard layouts sent to duo-wc, a layout added on laptop mode's keyboard added back (pure, `tests/test_keyboardmodel.py`) |
-| `duoshell/volumeosd.py`, `duoshell/volume.py` | the volume keys: wpctl calls and the display; the steps, mute, repeat (pure) |
+| `duoshell/volumeosd.py`, `duoshell/volume.py` | the volume keys: pactl calls and the display; the steps, mute, repeat (pure) |
 | `duoshell/pen.py`, `duoshell/penmodel.py` | the pen's top button (duo-wc's `pen_button`: the note app, a screenshot, the shade) and its low-battery notice; pen.conf, the actions, which device is a Surface pen, the once-only battery rule (pure, `tests/test_penmodel.py`) |
 | `duoshell/widgets.py`, `duoshell/swipe.py` | swipe-to-dismiss boxes and icons; the swipe rules (pure) |
 | `duoshell/lockclient.py`, `duoshell/lockpad.py`, `duo-lock` | the lock screen client; swipe, PIN, keypad, back-off (pure) |
