@@ -478,7 +478,7 @@ unlock() {
     part "Part 4 of 5: unlock the phone (this erases it)"
     local how s end since
     while :; do
-        say "The next step ERASES EVERYTHING on the phone. There is no way back from it."
+        say "The next step ERASES EVERYTHING on the phone. What is not copied is gone for good."
         answer "Type ERASE (in capitals) to go on: "
         [ "$ANSWER" = ERASE ] || die "nothing was erased."
         if [ "$MODE" = android ]; then

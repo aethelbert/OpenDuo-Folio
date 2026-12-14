@@ -61,7 +61,8 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   (`scripts/tests/test_install_folio.py`); not on a real one.
 - A plain guide for it: [docs/EASY-INSTALL.md](docs/EASY-INSTALL.md), with the
   requirements and the steps at the top of the README too, and one download
-  (`Folio-for-Surface-Duo-2.zip`, made by `scripts/build-release.sh`). The steps on
+  (`Folio-for-Surface-Duo-2.zip`, made by `scripts/build-release.sh`). Its image
+  starts in a virtual machine up to the parts that need the phone. The steps on
   the phone are OpenDuo's, tried there once with OpenDuo's own image; with Folio's
   image nobody has followed them yet.
 - An image built from this repository keeps getting Debian's updates. It named a
